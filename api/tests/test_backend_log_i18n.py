@@ -306,3 +306,24 @@ class TestAnalysisTextI18n:
                 "coordinates; Span is relatively large"
             ), result
             assert not _HAS_ZH.search(result)
+
+    def test_lp150_scan_per_variant_fully_translated(self):
+        """LP-150：Scan per（少一个 d）夹生写法整句命中，无中文残字，中文逐字不变。"""
+        from app.services.analysis_text_i18n import translate_analysis_text
+
+        expected = (
+            "Conductor left/right position info missing; "
+            "approximated with symmetric coordinates"
+        )
+        cases = (
+            "导线左右位置信息缺失, 当前按对称坐标近似",
+            "导线左右位置信息缺失，当前按对称坐标近似",
+            "导线左右位置信息缺失, 当前Scan per 对称坐标近似",
+            "导线左右位置信息缺失, 当前Scanned per 对称坐标近似",
+            "Conductor left/right position info missing, 当前Scan per 对称坐标近似",
+        )
+        for text in cases:
+            result = translate_analysis_text(text, "en")
+            assert result == expected, (text, result)
+            assert not _HAS_ZH.search(result), (text, result)
+            assert translate_analysis_text(text, "zh") == text

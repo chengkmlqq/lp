@@ -36,8 +36,9 @@ const ANALYSIS_TEXT_EN: Record<string, string> = {
   "当前以反击风险为主": "Back-flashover risk dominates",
   "档距偏大": "Span is relatively large",
   "导线左右位置信息缺失，当前按对称坐标近似": CONDUCTOR_POS_EN,
-  // LP-149：历史/导入数据里已被旧逻辑局部翻译过的夹生句，整句命中优先
+  // LP-149/150：历史/导入数据里已被旧逻辑局部翻译过的夹生句，整句命中优先
   "导线左右位置信息缺失, 当前Scanned per 对称坐标近似": CONDUCTOR_POS_EN,
+  "导线左右位置信息缺失, 当前Scan per 对称坐标近似": CONDUCTOR_POS_EN,
   "按Heidler waveform, intersection method criterion: 2.60/50.00 μs":
     "Scan per Heidler waveform and intersection method criterion: 2.60/50.00 μs",
   "建议结合波头/波尾最不利点继续复核绝缘配合与接地参数": WAVE_RECHECK_EN,
@@ -103,8 +104,8 @@ const RE_COMPLETE_INPUTS = /补齐以下输入可提升结果可信度:\s*(.+)/;
 const RE_WAVE_SCAN = /按(.+?)波形、(.+?)口径扫描\s*([\d.]+)\/([\d.]+)\s*μs/;
 // LP-149：已被旧逻辑局部翻译过的夹生句 按{wave} waveform, {method} criterion: {a}/{b} μs
 const RE_WAVE_SCAN_MIXED = /按\s*(.+?)\s*waveform\s*,\s*(.+?)\s*criterion\s*:\s*([\d.]+)\s*\/\s*([\d.]+)\s*μs/;
-// LP-149：中文逗号/半角逗号 + 当前按/当前Scanned per 两种历史写法
-const RE_CONDUCTOR_POS = /导线左右位置信息缺失\s*[，,]\s*当前\s*(?:按|Scanned\s+per)?\s*对称坐标近似/;
+// LP-149/150：中文逗号/半角逗号 + 当前按/当前Scan per/当前Scanned per 三种历史写法
+const RE_CONDUCTOR_POS = /导线左右位置信息缺失\s*[，,]\s*当前\s*(?:按|Scan(?:ned)?\s+per)?\s*对称坐标近似/;
 const HAS_ZH = /[\u4e00-\u9fff]/;
 
 const WAVEFORM_EN: Record<string, string> = {
@@ -135,10 +136,11 @@ function waveScanText(m: RegExpExecArray): string {
 
 /** 兜底：逐片段替换已知中文残字，未知片段仍原样回落（不留中文残字）。 */
 function translateFragments(segment: string): string {
-  let out = segment.replace(/^按\s*/, "Scan per ");
+  // LP-150：整句兜底先于局部替换，避免「按 → Scan per」把夹生句拆坏后正则失配
+  let out = segment.replace(/[，,]\s*当前\s*(?:按|Scan(?:ned)?\s+per)?\s*对称坐标近似/g, "; approximated with symmetric coordinates");
+  out = out.replace(/^按\s*/, "Scan per ");
   out = out.replace(/waveform,/g, "waveform and");
   out = out.replace(/导线左右位置信息缺失/g, "Conductor left/right position info missing");
-  out = out.replace(/[，,]\s*当前\s*(?:按|Scanned\s+per)?\s*对称坐标近似/g, "; approximated with symmetric coordinates");
   out = out.replace(/建议结合波头\/波尾最不利点继续复核绝缘配合与接地参数/g, WAVE_RECHECK_EN);
   return out;
 }
