@@ -6,7 +6,6 @@ import {
   Alert,
   Button,
   Card,
-  Descriptions,
   Empty,
   Progress,
   Select,
@@ -16,7 +15,6 @@ import {
   Tag,
   Tooltip,
   Typography,
-  type DescriptionsProps,
   type TableColumnsType,
   type TabsProps,
 } from "antd";
@@ -48,13 +46,6 @@ const API_BASE = "/api/v1/wind-farm-calc";
 const RESULT_SORT_BY = "seq";
 const RESULT_ORDER = "asc";
 
-const RISK_COUNT_KEYS: Record<number, keyof WindFarmCalcJobDetail> = {
-  1: "risk_I_count",
-  2: "risk_II_count",
-  3: "risk_III_count",
-  4: "risk_IV_count",
-};
-
 /** 表头显式渲染灰色问号图标，悬浮显示解释文案；与地闪密度详情页表格范式一致。 */
 function columnTitle(label: string, tip: string) {
   return (
@@ -75,15 +66,6 @@ function formatDateTime(value: string | null | undefined): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-function formatDuration(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) return "-";
-  const total = Math.round(seconds);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const secs = total % 60;
-  return hours > 0 ? `${hours}h ${minutes}m ${secs}s` : `${minutes}m ${secs}s`;
-}
-
 function formatNumber(value: number | null | undefined, digits = 5): string {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
   return Number(value).toFixed(digits);
@@ -98,7 +80,7 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
   const { user } = useAuth();
   const { t } = useI18n();
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState("results");
   const [riskFilter, setRiskFilter] = useState<number | undefined>();
   const [suggestionFilter, setSuggestionFilter] = useState<number | undefined>();
   const [page, setPage] = useState(1);
@@ -180,92 +162,21 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
   const titleText = detail?.name || jobId;
   const completed = detail?.status === "completed";
 
-  // 概览按类别拆成三组带边框 Descriptions（参照地闪密度详情页 LP-117）。
-  // 字段值、格式化与 i18n 与拆分前保持一致，每项只归属一组，不丢不重。
-  const taskInfoItems: DescriptionsProps["items"] = detail
-    ? [
-        { key: "stage", label: t("阶段"), children: detail.stage || "-" },
-        { key: "engine_md5", label: t("引擎 MD5"), children: detail.engine_md5 || "-" },
-        { key: "prep_batch", label: t("来源批次"), span: 2, children: detail.prep_batch_id || "-" },
-        ...(detail.error_message
-          ? [
-              {
-                key: "error",
-                label: t("失败原因"),
-                span: 2 as const,
-                children: <Text type="danger">{detail.error_message}</Text>,
-              },
-            ]
-          : []),
-      ]
-    : [];
-
-  const statsItems: DescriptionsProps["items"] = detail
-    ? [
-        { key: "turbine_count", label: t("风机数"), children: detail.turbine_count ?? 0 },
-        { key: "duration", label: t("耗时"), children: formatDuration(detail.duration_seconds) },
-        { key: "circuit_shutdown", label: t("集电线停运"), children: detail.circuit_shutdown_count ?? 0 },
-      ]
-    : [];
-
-  const riskItems: DescriptionsProps["items"] = detail
-    ? [
-        ...[1, 2, 3, 4].map((level) => {
-          const count = (detail[RISK_COUNT_KEYS[level]] as number) ?? 0;
-          return {
-            key: `risk_${level}`,
-            label: `${t("风险")} ${RISK_LABELS[level]}`,
-            children: RISK_COLORS[level] === "red" ? <Text type="danger">{count}</Text> : count,
-          };
-        }),
-        { key: "shutdown", label: t("需停运"), children: detail.shutdown_count ?? 0 },
-        { key: "farm_shutdown", label: t("全场停运"), children: detail.farm_shutdown_count ?? 0 },
-      ]
-    : [];
-
-  // 分页底栏由当前激活 Tab 驱动，仅逐台结果 Tab 需要分页。
-  const activePagination: WindDetailPaginationConfig | null =
-    activeTab === "results"
-      ? {
-          current: page,
-          pageSize,
-          total: resultsQuery.data?.total ?? 0,
-          pageSizeOptions: [20, 50, 100],
-          onChange: (nextPage, nextSize) => {
-            setPage(nextPage);
-            if (nextSize && nextSize !== pageSize) {
-              setPageSize(nextSize);
-              setPage(1);
-            }
-          },
-        }
-      : null;
+  const activePagination: WindDetailPaginationConfig = {
+    current: page,
+    pageSize,
+    total: resultsQuery.data?.total ?? 0,
+    pageSizeOptions: [20, 50, 100],
+    onChange: (nextPage, nextSize) => {
+      setPage(nextPage);
+      if (nextSize && nextSize !== pageSize) {
+        setPageSize(nextSize);
+        setPage(1);
+      }
+    },
+  };
 
   const tabItems: NonNullable<TabsProps["items"]> = [
-    {
-      key: "overview",
-      label: t("概览"),
-      children: (
-        <div className="wind-detail-tab-content">
-          {detail ? (
-            <>
-              <section className="fl-create-form-block" style={{ marginBottom: 0 }}>
-                <div className="fl-create-form-block-title">{t("基本信息 / 任务信息")}</div>
-                <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} items={taskInfoItems} />
-              </section>
-              <section className="fl-create-form-block" style={{ marginBottom: 0 }}>
-                <div className="fl-create-form-block-title">{t("统计结果")}</div>
-                <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} items={statsItems} />
-              </section>
-              <section className="fl-create-form-block" style={{ marginBottom: 0 }}>
-                <div className="fl-create-form-block-title">{t("风险分布")}</div>
-                <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} items={riskItems} />
-              </section>
-            </>
-          ) : null}
-        </div>
-      ),
-    },
     {
       key: "results",
       label: t("逐台结果"),
