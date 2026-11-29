@@ -784,7 +784,7 @@ export function WindDataPrepDetailView(props: {
             className="wind-detail-alert"
             type="error"
             showIcon
-            message={t("数据准备失败")}
+            message={t("数据导入失败")}
             description={detail.error_message}
           />
         ) : null}

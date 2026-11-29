@@ -363,7 +363,7 @@ export default function WindDataPrepListPage() {
     try {
       const response = await fetchWithAuth(API_BASE, { method: "POST", body: formData });
       if (!response.ok) throw new Error(await readApiError(response));
-      message.success(t("已提交数据准备任务，正在后台生成五文件"));
+      message.success(t("已提交数据导入任务，正在后台生成五文件"));
       setWizardOpen(false);
       setTurbineFiles([]);
       setLightningFiles([]);
@@ -850,13 +850,13 @@ export default function WindDataPrepListPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           <Button icon={<PlusOutlined />} type="primary" onClick={() => openWizard()}>
-            {t("新建数据准备")}
+            {t("新建数据导入")}
           </Button>
         }
         items={[
           {
             key: LIST_TAB_KEY,
-            label: <>{t("风电场数据准备")}</>,
+            label: <>{t("数据导入")}</>,
             closable: false,
             children: (
               <div className="modo-page-card admin-lightning-distribution-list-pane">
@@ -914,7 +914,7 @@ export default function WindDataPrepListPage() {
                         <div className="admin-lightning-distribution-card-view-state">
                           <Empty
                             image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={t("暂无数据准备批次，点击「新建数据准备」上传风机与雷电数据")}
+                            description={t("暂无数据导入批次，点击「新建数据导入」上传风机与雷电数据")}
                           />
                         </div>
                       ) : (
@@ -940,7 +940,7 @@ export default function WindDataPrepListPage() {
                       emptyText: (
                         <Empty
                           image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description={t("暂无数据准备批次，点击「新建数据准备」上传风机与雷电数据")}
+                          description={t("暂无数据导入批次，点击「新建数据导入」上传风机与雷电数据")}
                         />
                       ),
                     }}
@@ -965,7 +965,7 @@ export default function WindDataPrepListPage() {
       />
 
       <Modal
-        title={t("新建风电场数据准备")}
+        title={t("新建数据导入")}
         width={760}
         open={wizardOpen}
         destroyOnHidden

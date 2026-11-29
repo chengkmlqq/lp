@@ -338,7 +338,7 @@ export default function WindLightningDensityListPage() {
     (values: CreateFormValues): FormData | null => {
       const prepBatchId = (values.prep_batch_id || "").trim();
       if (!prepBatchId) {
-        message.warning(t("请选择数据准备批次"));
+        message.warning(t("请选择数据导入批次"));
         return null;
       }
       const formData = new FormData();
@@ -377,7 +377,7 @@ export default function WindLightningDensityListPage() {
 
   const handleSubmit = useCallback(async () => {
     if (prepBatchesLoadFailed) {
-      message.warning(t("数据准备批次加载失败，无法提交"));
+      message.warning(t("数据导入批次加载失败，无法提交"));
       return;
     }
     const values = await form.validateFields();
@@ -659,7 +659,7 @@ export default function WindLightningDensityListPage() {
               {t("风电场")}：{record.wind_farm_name || "-"}
             </Text>
             <Text type="secondary" className="text-xs truncate">
-              {t("来源数据准备批次")}：
+              {t("来源数据导入批次")}：
               {record.prep_batch_id
                 ? prepBatchNameById.get(record.prep_batch_id) ?? record.prep_batch_id
                 : "—"}
@@ -853,7 +853,7 @@ export default function WindLightningDensityListPage() {
                         <div className="admin-lightning-distribution-card-view-state">
                           <Empty
                             image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={t("暂无统计批次，点击「新建统计」选择数据准备批次")}
+                            description={t("暂无统计批次，点击「新建统计」选择数据导入批次")}
                           />
                         </div>
                       ) : (
@@ -879,7 +879,7 @@ export default function WindLightningDensityListPage() {
                       emptyText: (
                         <Empty
                           image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description={t("暂无统计批次，点击「新建统计」选择数据准备批次")}
+                          description={t("暂无统计批次，点击「新建统计」选择数据导入批次")}
                         />
                       ),
                     }}
@@ -936,10 +936,10 @@ export default function WindLightningDensityListPage() {
           <div className="fl-create-form-grid">
             <Form.Item
               className="fl-span-2"
-              label={t("数据准备批次")}
+              label={t("数据导入批次")}
               name="prep_batch_id"
-              tooltip={t("输入来自已完成的「风电场数据准备」批次，风机点位与雷电定位文件由批次带入")}
-              rules={[{ required: true, message: t("请选择数据准备批次") }]}
+              tooltip={t("输入来自已完成的「数据导入」批次，风机点位与雷电定位文件由批次带入")}
+              rules={[{ required: true, message: t("请选择数据导入批次") }]}
             >
               <Select
                 showSearch
@@ -948,7 +948,7 @@ export default function WindLightningDensityListPage() {
                 disabled={prepBatchesLoadFailed}
                 optionFilterProp="label"
                 notFoundContent={
-                  prepBatchesQuery.isLoading ? <Spin size="small" /> : t("暂无可用的数据准备批次")
+                  prepBatchesQuery.isLoading ? <Spin size="small" /> : t("暂无可用的数据导入批次")
                 }
                 options={(prepBatchesQuery.data?.items ?? []).map((item) => ({
                   value: item.id,
@@ -961,7 +961,7 @@ export default function WindLightningDensityListPage() {
                 <Alert
                   type="error"
                   showIcon
-                  message={t("数据准备批次加载失败，无法提交")}
+                  message={t("数据导入批次加载失败，无法提交")}
                   action={
                     <Button size="small" onClick={() => void prepBatchesQuery.refetch()}>
                       {t("重试")}

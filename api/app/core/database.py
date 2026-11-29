@@ -1457,6 +1457,27 @@ def rename_wind_lightning_density_menu(db) -> bool:  # noqa: ANN001
     return bool(result.rowcount)
 
 
+def rename_wind_data_prep_menu(db) -> bool:  # noqa: ANN001
+    """把存量菜单「风电场数据准备」改名为「数据导入」（LP-152）。
+
+    幂等：仅更新 code 命中且仍为旧名的行；已是新名或被手工改名则不触碰。
+    与迁移 051_rename_wind_data_prep_menu.sql 等价，挂在启动链路保证
+    已部署环境升级后无需手工执行 SQL 也能生效。该菜单不在 seed_service
+    DEFAULT_MENUS 中，不会被重新 seed 还原。
+    """
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from ..models.menu import Menu  # noqa: PLC0415
+
+    result = db.execute(
+        update(Menu)
+        .where(Menu.code == "admin.wind_data_prep")
+        .where(Menu.name == "风电场数据准备")
+        .values(name="数据导入")
+    )
+    return bool(result.rowcount)
+
+
 # LP-146：ZV 四参数中三段波阻抗的展示名对齐文档/需求方口径（code 与绑定不变）。
 _ZV_PARAM_NAME_RENAMES: dict[str, tuple[str, str]] = {
     "tower_z_1": ("塔材波阻抗1", "主材波阻抗"),
@@ -1540,6 +1561,14 @@ def _auto_seed_baseline() -> None:
                 except Exception:  # noqa: BLE001
                     db.rollback()
                     logger.debug("wind lightning density menu rename skipped", exc_info=True)
+                # LP-152：存量菜单改名（幂等），保证已部署环境升级后显示新名称。
+                try:
+                    if rename_wind_data_prep_menu(db):
+                        db.commit()
+                        logger.info("renamed menu '风电场数据准备' to '数据导入' (LP-152)")
+                except Exception:  # noqa: BLE001
+                    db.rollback()
+                    logger.debug("wind data prep menu rename skipped", exc_info=True)
                 # LP-146：存量 ZV 波阻抗参数定义改名（幂等），保证已部署库显示新名称。
                 try:
                     if rename_zv_impedance_param_definitions(db):

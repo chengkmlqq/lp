@@ -277,7 +277,7 @@ export default function WindFarmCalcListPage() {
   const handleSubmit = useCallback(async () => {
     const values = await form.validateFields();
     if (!values.prep_batch_id) {
-      message.warning(t("请选择数据准备批次"));
+      message.warning(t("请选择数据导入批次"));
       return;
     }
     setSubmitting(true);
@@ -361,7 +361,7 @@ export default function WindFarmCalcListPage() {
               {record.name || record.id}
             </Button>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              {t("数据准备批次")}: {batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}
+              {t("数据导入批次")}: {batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}
             </Text>
           </Space>
         ),
@@ -615,7 +615,7 @@ export default function WindFarmCalcListPage() {
 
           <div className="flex flex-col gap-1 px-4 py-3">
             <Text type="secondary" className="text-xs truncate">
-              {t("数据准备批次")}：{batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}
+              {t("数据导入批次")}：{batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}
             </Text>
             <Text type="secondary" className="text-xs">
               {t("风机数")}：{record.turbine_count}
@@ -678,9 +678,9 @@ export default function WindFarmCalcListPage() {
   const createContent = (
     <Form<{ prep_batch_id: string; name: string }> form={form} layout="vertical">
       <Form.Item
-        label={t("数据准备批次")}
+        label={t("数据导入批次")}
         name="prep_batch_id"
-        rules={[{ required: true, message: t("请选择数据准备批次") }]}
+        rules={[{ required: true, message: t("请选择数据导入批次") }]}
       >
         <Select
           loading={batchesQuery.isLoading}
@@ -765,7 +765,7 @@ export default function WindFarmCalcListPage() {
                         <div className="admin-lightning-distribution-card-view-state">
                           <Empty
                             image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={t("暂无计算任务，点击「新建计算」选择数据准备批次")}
+                            description={t("暂无计算任务，点击「新建计算」选择数据导入批次")}
                           />
                         </div>
                       ) : (
@@ -791,7 +791,7 @@ export default function WindFarmCalcListPage() {
                       emptyText: (
                         <Empty
                           image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description={t("暂无计算任务，点击「新建计算」选择数据准备批次")}
+                          description={t("暂无计算任务，点击「新建计算」选择数据导入批次")}
                         />
                       ),
                     }}
