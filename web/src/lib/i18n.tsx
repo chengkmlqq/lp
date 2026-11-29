@@ -3456,6 +3456,7 @@ export const EN_DICT: Record<string, string> = {
     "Failed to load model data; turn on \"Enter parameters manually\" to continue",
   "h 必须为有限正数": "h must be a finite positive number",
   "R 必须为有限正数": "R must be a finite positive number",
+  "旋转角": "Rotation angle",
 }
 
 export const MENU_LABELS_EN: Record<string, string> = {

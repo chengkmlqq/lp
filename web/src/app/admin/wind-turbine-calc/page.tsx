@@ -366,7 +366,6 @@ export default function WindTurbineCalcListPage() {
       hub_height: undefined,
       receptor_radii: DEFAULT_RADII.join(", "),
       blade_length: undefined,
-      start_current: 1,
       angle_list: DEFAULT_ANGLES.join(", "),
     });
     setCreateOpen(true);
@@ -466,7 +465,6 @@ export default function WindTurbineCalcListPage() {
         hub_height: hubHeight,
         receptor_radii: radii,
         blade_length: bladeLength,
-        start_current: Number(values.start_current),
         angle_list: angles,
       };
       const response = await fetchWithAuth(API_BASE, {
@@ -1077,15 +1075,7 @@ export default function WindTurbineCalcListPage() {
             />
           </Form.Item>
           <Form.Item
-            label={t("起始雷电流 Ic (kA)")}
-            name="start_current"
-            tooltip={t("起始雷电流，单位 kA，必须大于 0")}
-            rules={[{ required: true, message: t("请输入起始雷电流") }, { type: "number", min: 0.0001, message: t("Ic 必须大于 0") }]}
-          >
-            <InputNumber style={{ width: "100%" }} min={0.0001} step={0.1} />
-          </Form.Item>
-          <Form.Item
-            label={t("旋转角列表 (deg)")}
+            label={t("旋转角")}
             name="angle_list"
             tooltip={t("逗号分隔，最多 36 个，默认 0–110 步长 10；角度击距公式只在 0–90° 拟合，其余姿态按外推处理")}
             rules={[{ required: true, message: t("请输入旋转角列表") }]}
