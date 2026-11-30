@@ -1,8 +1,10 @@
 from collections.abc import Generator
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 import logging
 import re
-from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import JSON, create_engine, inspect, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -12,6 +14,61 @@ from .config import get_settings
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
+
+# LP-154：PG 的 ``timestamp without time zone`` 列存的是「会话时区本地墙上时间」，不是 UTC。
+# 写入端 utcnow() 返回 aware UTC，psycopg 落 naive 列时按会话时区（33.2 为
+# Asia/Shanghai +08）换算后丢弃 tzinfo；读出端若直接 replace(tzinfo=UTC)，前端按 +08
+# 再解析就会快 8 小时（任务监控「开始时间」10:13 被显示成 18:13）。
+_DEFAULT_LOCAL_TZ_NAME = "Asia/Shanghai"
+
+
+@lru_cache(maxsize=16)
+def _local_tz_from_name(name: str | None):
+    """把 PG TimeZone 参数值解析为 tzinfo，解析不了时回退 Asia/Shanghai / 固定 +08。
+
+    PG 会话时区由 ``conn.info.parameter_status("TimeZone")`` 给出（如 Asia/Shanghai、
+    Etc/UTC），也可能是 POSIX 偏移写法（如 +08、-05:00），ZoneInfo 不认识后者，单独解析。
+    """
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError, OSError):
+            # PostgreSQL 的 +08 表示 UTC+8，与 Python timezone 的符号方向一致。
+            match = re.fullmatch(r"([+-])(\d{1,2})(?::?(\d{2}))?", name.strip())
+            if match:
+                sign = 1 if match.group(1) == "+" else -1
+                offset = timedelta(
+                    hours=int(match.group(2)),
+                    minutes=int(match.group(3) or 0),
+                )
+                return timezone(sign * offset)
+    try:
+        return ZoneInfo(_DEFAULT_LOCAL_TZ_NAME)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        # 容器缺 tzdata 时仍能按北京时间 +08 处理。
+        return timezone(timedelta(hours=8))
+
+
+def _naive_local_to_utc(dt: "datetime | None", local_tz) -> "datetime | None":
+    """plain timestamp 读出：naive 值按会话时区还原后再转 UTC（LP-154）。
+
+    已是 aware 的值只做 astimezone，绝不 replace——避免把本来正确的时区改错。
+    """
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=local_tz).astimezone(timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _aware_to_utc(dt: "datetime | None") -> "datetime | None":
+    """timestamptz 读出：psycopg 返回会话时区的 aware 值，直接转 UTC（LP-154）。"""
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc)
+    # 理论上不会发生；保守按 UTC 处理，保持 LP-21 对意外 naive 值的行为。
+    return dt.replace(tzinfo=timezone.utc)
 
 # 可移植 JSON 列类型：PostgreSQL 上保持 JSONB（与既有 schema / 迁移完全一致），
 # 其他方言（如单元测试使用的 SQLite）自动回退为通用 JSON，使 Base.metadata.create_all
@@ -96,7 +153,11 @@ def _install_pymysql_utc_decoder() -> None:
     项目内此前逐点 replace(tzinfo=timezone.utc) 的补丁（task_history_signals /
     flower_monitor 等）行为不变；auth_service 唯一的 naive 比较点已同步改为 aware。
     仅影响 pymysql 驱动；SQLite（单测）不受影响。PostgreSQL/psycopg 路径的时区
-    解码由 ``_install_psycopg_utc_decoder`` 单独补全（见 LP-21）。
+    解码由 ``_install_psycopg_utc_decoder`` 单独补全（见 LP-21、LP-154）。
+
+    LP-154 核对：MySQL 侧无需同比修改。PyMySQL 写入 DATETIME 时直接格式化 datetime
+    的墙上时间（不做会话时区换算），而 ORM 的 DateTime(timezone=True) 在 MySQL DDL
+    中编译为 DATETIME（非 TIMESTAMP），因此库里存的仍是 UTC naive，标注 UTC 正确。
     """
     try:
         import pymysql
@@ -124,57 +185,87 @@ def _install_pymysql_utc_decoder() -> None:
     pymysql.converters.convert_datetime = convert_datetime_utc
 
 
-def _install_psycopg_utc_decoder(engine) -> None:
-    """补齐 PostgreSQL/psycopg3 的 UTC 时区解码（与 _install_pymysql_utc_decoder 对齐）。
+def _make_utc_loaders():
+    """构造 PG timestamp / timestamptz 的 UTC 归一化 loader 类（psycopg3 专用）。
 
-    psycopg3 对 ``TIMESTAMPTZ`` 按「服务器会话时区」返回带 tz 的 datetime，对 plain
-    ``TIMESTAMP`` 则总是返回 naive datetime（值恒为 UTC）——psycopg3 没有
-    ``conn.timezone`` 属性（旧文档里 ``conn.timezone`` 的写法对 3.x 无效）。本项目全库
-    时间一律以 ``utcnow()`` 写入 UTC，读出端必须把读回的 datetime 统一标注为 aware UTC，
-    否则 Pydantic 序列化输出「无时区后缀」字符串，前端 ``dayjs`` 按本地时区（+8）解析
-    → 任务监控/详情页时间比实际晚 8 小时（LP-21）。
+    抽成独立工厂便于单测直接实例化 loader，验证「+08 naive → UTC aware」的转换链路。
+    """
+    from psycopg.types.datetime import (
+        TimestampBinaryLoader,
+        TimestampLoader,
+        TimestamptzBinaryLoader,
+        TimestamptzLoader,
+    )
+
+    def _connection_local_tz(loader) -> Any:
+        """取当前连接的会话时区；取不到时回退 Asia/Shanghai。"""
+        connection = getattr(loader, "connection", None)
+        name = None
+        if connection is not None:
+            try:
+                name = connection.info.parameter_status("TimeZone")
+            except Exception:  # noqa: BLE001
+                name = None
+        return _local_tz_from_name(name)
+
+    class _LocalTimestampMixin:
+        """plain timestamp：naive 值按会话时区还原为 UTC。"""
+
+        def _to_utc(self, dt: "datetime | None") -> "datetime | None":
+            return _naive_local_to_utc(dt, _connection_local_tz(self))
+
+    class _UtcTimestampLoader(_LocalTimestampMixin, TimestampLoader):
+        def load(self, data):  # type: ignore[override]
+            return self._to_utc(super().load(data))
+
+    class _UtcTimestampBinaryLoader(_LocalTimestampMixin, TimestampBinaryLoader):
+        def load(self, data):  # type: ignore[override]
+            return self._to_utc(super().load(data))
+
+    class _UtcTimestamptzLoader(TimestamptzLoader):
+        def load(self, data):  # type: ignore[override]
+            return _aware_to_utc(super().load(data))
+
+    class _UtcTimestamptzBinaryLoader(TimestamptzBinaryLoader):
+        def load(self, data):  # type: ignore[override]
+            return _aware_to_utc(super().load(data))
+
+    return (
+        _UtcTimestampLoader,
+        _UtcTimestampBinaryLoader,
+        _UtcTimestamptzLoader,
+        _UtcTimestamptzBinaryLoader,
+    )
+
+
+def _install_psycopg_utc_decoder(engine) -> None:
+    """补齐 PostgreSQL/psycopg3 的时间解码，按列类型分别归一到 aware UTC（LP-21、LP-154）。
+
+    * ``TIMESTAMPTZ``：psycopg3 按「服务器会话时区」返回带 tz 的 datetime，直接
+      ``astimezone(UTC)`` 即可，绝不能对 aware 值再做 ``replace(tzinfo=...)``。
+    * plain ``TIMESTAMP``：psycopg3 返回 naive datetime。本项目写入端用 ``utcnow()``
+      （aware UTC），但 PostgreSQL 对无时区列会按会话时区（33.2 为 Asia/Shanghai +08）
+      换算后丢掉 tzinfo，所以库里存的是「+08 本地墙上时间」而非 UTC。读回时必须按
+      **同一会话时区**标注后再转 UTC，否则前端按 +08 解析就会快 8 小时（LP-154）。
+      这正是 LP-21 用 ``replace(tzinfo=UTC)`` 误判的方向，必须按 loader 类型区分处理。
 
     在每个 PG 连接上注册 ``timestamp`` / ``timestamptz`` 的 loader（覆盖 text 与 binary
-    两种线格式），读回后统一归一到 aware UTC。仅作用于 psycopg 连接；SQLite / MySQL
-    路径（dbapi_conn 无 ``.adapters``）不受任何影响。
+    两种线格式）。仅作用于 psycopg 连接；SQLite / MySQL 路径（dbapi_conn 无
+    ``.adapters``）不受任何影响。
     """
     try:
         from sqlalchemy import event
 
         from psycopg import _oids
-        from psycopg.types.datetime import (
-            TimestampBinaryLoader,
-            TimestampLoader,
-            TimestamptzBinaryLoader,
-            TimestamptzLoader,
-        )
     except ImportError:
         return
 
-    class _UtcDateTimeMixin:
-        @staticmethod
-        def _to_utc(dt: "datetime | None") -> "datetime | None":
-            if dt is None:
-                return None
-            if dt.tzinfo is None:
-                return dt.replace(tzinfo=timezone.utc)
-            return dt.astimezone(timezone.utc)
-
-    class _UtcTimestampLoader(_UtcDateTimeMixin, TimestampLoader):
-        def load(self, data):  # type: ignore[override]
-            return self._to_utc(super().load(data))
-
-    class _UtcTimestampBinaryLoader(_UtcDateTimeMixin, TimestampBinaryLoader):
-        def load(self, data):  # type: ignore[override]
-            return self._to_utc(super().load(data))
-
-    class _UtcTimestamptzLoader(_UtcDateTimeMixin, TimestamptzLoader):
-        def load(self, data):  # type: ignore[override]
-            return self._to_utc(super().load(data))
-
-    class _UtcTimestamptzBinaryLoader(_UtcDateTimeMixin, TimestamptzBinaryLoader):
-        def load(self, data):  # type: ignore[override]
-            return self._to_utc(super().load(data))
+    (
+        _UtcTimestampLoader,
+        _UtcTimestampBinaryLoader,
+        _UtcTimestamptzLoader,
+        _UtcTimestamptzBinaryLoader,
+    ) = _make_utc_loaders()
 
     @event.listens_for(engine, "connect")
     def _register_utc_loaders(dbapi_conn, _record) -> None:
@@ -208,8 +299,8 @@ SessionLocal = sessionmaker(
     expire_on_commit=False,
 )
 
-# PostgreSQL/psycopg 读出端时区解码补齐：将读回的 timestamp / timestamptz
-# 统一标注为 aware UTC，避免前端按本地时区解析时晚 8 小时（LP-21）。
+# PostgreSQL/psycopg 读出端时区解码补齐：plain timestamp 按会话时区还原后转 UTC，
+# timestamptz 直接转 UTC，避免前端按本地时区解析时快/晚 8 小时（LP-21、LP-154）。
 if database_url.startswith("postgresql"):
     _install_psycopg_utc_decoder(engine)
 
