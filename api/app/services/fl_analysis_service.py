@@ -822,6 +822,17 @@ def _raoji_asset_record(asset: Any, scene_type: str) -> dict[str, Any]:
     }
 
 
+# LP-156：EGM 不支持的塔型/电压组合必须在**结果里**显式提示（此前只写 logger，
+# 页面看不到，用户误以为「没算绕击跳闸率」是正常结果）。固定整句，便于前端 i18n
+# 整句命中翻译（analysis-text.ts 的 ANALYSIS_TEXT_EN），不要把塔号/电压拼进去。
+_EGM_UNSUPPORTED_DC = (
+    "该塔型暂不支持绕击跳闸率（直流/特型塔 EGM 程序未移植），已跳过 EGM，仅保留反击与绕击耐雷结果"
+)
+_EGM_UNSUPPORTED_NATIVE = (
+    "该塔型暂不支持绕击跳闸率（EGM 原生引擎未覆盖该电压×程序组合），已跳过 EGM，仅保留反击与绕击耐雷结果"
+)
+
+
 def _compute_egm_trip_rate_with_fallback(
     *,
     tower_no: str,
@@ -833,17 +844,20 @@ def _compute_egm_trip_rate_with_fallback(
     counterstrike_withstand_ka,
     result: dict,
 ) -> float | None:
-    """绕击 EGM 跳闸率：normal / tongtiao 共用的容错封装（LP-19）。
+    """绕击 EGM 跳闸率：normal / tongtiao 共用的容错封装（LP-19 / LP-156）。
 
-    与 C# 行为一致：几何回路数与塔型不符、塔型不可解析、该电压×塔型无 EGM 行、
-    或直流/特型 EGM 未移植（ValueError / NotImplementedError）时，跳过 EGM、记录
-    warning、保留已算出的反击/绕击耐雷结果，绝不让整塔失败；成功时才把
-    shielding_trip_rate / shielding_trip_rate_method 写入 result。
+    与 C# 行为一致：几何回路数与塔型不符、塔型不可解析、该电压×塔型无 EGM 行时
+    （ValueError），跳过 EGM、记日志、保留已算出的反击/绕击耐雷结果，绝不让整塔失败；
+    直流/特型塔未移植（NotImplementedError）与原生引擎未覆盖组合
+    （egm_native.EgmNotImplemented，此前漏捕获会冒泡把整塔记为失败）同样跳过，
+    并额外在 result_warnings 写入显式提示，让页面能看到「该塔型暂不支持绕击跳闸率」。
 
+    成功时才把 shielding_trip_rate / shielding_trip_rate_method 写入 result。
     返回 EGM 跳闸率（供风险等级重算），EGM 跳过时返回 None。两条计算路径都调用
     本函数，避免容错逻辑再次分叉（此前 tongtiao 缺 try/except 导致整塔失败）。
     """
     from .atp_egm_trip_rate import compute_shielding_trip_rate  # noqa: PLC0415
+    from .egm_native import EgmNotImplemented  # noqa: PLC0415
 
     egm_env = os.environ.copy()
     egm_env.setdefault("XDG_RUNTIME_DIR", "/tmp/.xdg")
@@ -858,7 +872,14 @@ def _compute_egm_trip_rate_with_fallback(
             counterstrike_withstand_ka=counterstrike_withstand_ka,
             env=egm_env,
         )
-    except (ValueError, NotImplementedError) as exc:
+    except (NotImplementedError, EgmNotImplemented) as exc:
+        # 塔型/电压组合本身不支持（LP-156 的 7 种直流/特型塔 × 500/800，
+        # 以及 native 尚未对拍验证的组合）→ 结果里显式提示，不能只写日志。
+        logger.warning("[ATP] 绕击 EGM 跳过（塔 %s，不支持的组合）：%s", tower_no, exc)
+        warning = _EGM_UNSUPPORTED_NATIVE if isinstance(exc, EgmNotImplemented) else _EGM_UNSUPPORTED_DC
+        _append_result_warnings(result, [warning])
+        return None
+    except ValueError as exc:
         logger.warning("[ATP] 绕击 EGM 跳过（塔 %s）：%s", tower_no, exc)
         return None
     result["shielding_trip_rate"] = rate

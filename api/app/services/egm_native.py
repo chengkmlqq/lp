@@ -117,6 +117,11 @@ EGM_PARAMS: dict[tuple[int, int], dict] = {
     (110, 3): _p(14, 200.0, True, "用 Web build_cic 输出喂部署 110egm3.exe 重跑逐位一致"),
     (220, 3): _p(14, 200.0, True, "用 Web build_cic 输出喂部署 220egm3.exe 重跑逐位一致"),
     # 500egm3.exe 属于另一套代码族（EGM_double_x + 非 _dan 版 expose，实测只输出 1 个值）→ 不支持
+    # LP-156（2026-12-01）复核：本地无 wine / 无可用的黄金样本，无法对拍；盲目置
+    # verified=True 会让 native 按 14 圆口径静默出数与 exe 不一致，违背本模块「未验证
+    # 一律抛错」的底线，故仍保持 False。任务层已把该组合作为「不支持」显式提示。
+    # 解除条件：在有 wine 的环境用 28 值 cic + 同一 Ic 喂部署 500egm3.exe，逐位对拍
+    # 并确认其单值输出与 native 分量的对应关系后，再改 verified / extraction。
     (500, 3): _p(14, 200.0, False, "TZL500egm3(sihui)/main.c（500egm3.exe 是另一代码族，未移植）"),
     # 330egm3.exe 虽在磁盘上，但 C# tzl_model.txt 的 <sihuita> 段没有 330 → C# 本身不支持，故不进表
     # 注（2026-09-15 实测，2026-11-10 补充）：

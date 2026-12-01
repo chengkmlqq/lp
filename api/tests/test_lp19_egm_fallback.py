@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.services import fl_analysis_service as svc
 from app.services import atp_egm_trip_rate as egm
+from app.services import egm_native
 
 # 让脚本模块（位于 lp/scripts/）可被导入，用于审计函数单测。
 _ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +85,7 @@ def test_fallback_skips_on_value_error_keeps_counterstrike():
 
 
 def test_fallback_skips_on_not_implemented():
+    """直流/特型塔：跳过 EGM 且在结果里显式提示该塔型暂不支持绕击跳闸率（LP-156）。"""
     def boom(**_kwargs):
         raise NotImplementedError("直流/特型塔 EGM 原生引擎尚未移植")
 
@@ -93,8 +95,40 @@ def test_fallback_skips_on_not_implemented():
         rate = svc._compute_egm_trip_rate_with_fallback(**_fallback_kwargs(result=result))
         assert rate is None
         assert "shielding_trip_rate" not in result
+        assert "shielding_trip_rate_method" not in result
+        assert any("该塔型暂不支持绕击跳闸率" in w for w in result["result_warnings"])
+        assert result["result_trustworthy"] is False
     finally:
         restore()
+
+
+def test_fallback_skips_unverified_native_combo_with_explicit_warning():
+    """原生引擎未对拍验证的组合（如 500egm3）：不再冒泡把整塔记为失败，显式提示跳过。"""
+    def boom(**_kwargs):
+        raise egm_native.EgmNotImplemented(
+            "EGM 原生引擎未覆盖（或未通过对拍验证）的组合：电压=500kV egm_type=3"
+        )
+
+    restore = _patch_compute(boom)
+    try:
+        result = {}
+        rate = svc._compute_egm_trip_rate_with_fallback(**_fallback_kwargs(result=result))
+        assert rate is None
+        assert "shielding_trip_rate" not in result
+        assert any("该塔型暂不支持绕击跳闸率" in w for w in result["result_warnings"])
+    finally:
+        restore()
+
+
+def test_fallback_real_dc_tower_surfaces_unsupported_warning():
+    """不打桩：真实选型链路对直流/特型塔抛 NotImplementedError → 结果里出现显式提示。"""
+    result = {}
+    rate = svc._compute_egm_trip_rate_with_fallback(
+        **_fallback_kwargs(voltage_kv=500.0, tower_type="s500zj", base_tower=_geo(1), result=result)
+    )
+    assert rate is None
+    assert "shielding_trip_rate" not in result
+    assert any("该塔型暂不支持绕击跳闸率" in w for w in result["result_warnings"])
 
 
 def test_fallback_writes_rate_on_success():

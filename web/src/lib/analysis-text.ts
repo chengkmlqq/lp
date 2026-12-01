@@ -88,6 +88,11 @@ const ANALYSIS_TEXT_EN: Record<string, string> = {
     "Prioritize shield-wire protection angle and conductor shielding relationship",
   "主要输入参数处于低风险区间":
     "Main input parameters are in the low-risk range",
+  // LP-156：EGM 不支持的塔型/电压组合在结果里显式提示（整句命中优先）
+  "该塔型暂不支持绕击跳闸率（直流/特型塔 EGM 程序未移植），已跳过 EGM，仅保留反击与绕击耐雷结果":
+    "Shielding trip rate is not supported for this tower type (DC/special tower EGM program not ported); EGM skipped; only back-flashover and shielding withstand results retained",
+  "该塔型暂不支持绕击跳闸率（EGM 原生引擎未覆盖该电压×程序组合），已跳过 EGM，仅保留反击与绕击耐雷结果":
+    "Shielding trip rate is not supported for this tower type (native EGM engine does not cover this voltage/program combination); EGM skipped; only back-flashover and shielding withstand results retained",
 };
 
 /** 回退输入字段名（fallback_missing 元素）：中文 → 英文。 */

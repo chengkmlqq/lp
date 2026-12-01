@@ -146,7 +146,7 @@ def test_compute_shielding_trip_rate_passes_tower_type() -> None:
     seen: dict = {}
     original = egm_native.run_egm
 
-    def fake(cic_vals, ic_vals, *, voltage, egm_type, p_chunk=8, threads=None):
+    def fake(cic_vals, ic_vals, *, voltage, egm_type, if_ka=None, p_chunk=8, threads=None):
         seen["egm_type"] = egm_type
         seen["voltage"] = voltage
         return [1.0] * {1: 5, 2: 8, 3: 14}[egm_type]
@@ -167,8 +167,9 @@ def test_compute_shielding_trip_rate_passes_tower_type() -> None:
         egm_native.run_egm = original
     assert seen["egm_type"] == 2
     assert seen["voltage"] == 500
-    # turn1 取 [2][4][6] = 3.0；turn2 取 [3][5][7] = 3.0 → total 6.0 ÷ 2（guxing）= 3.0
-    assert rate == 3.0
+    # turn1 取 [2][4][6] = 3.0；turn2 取 [3][5][7] = 3.0 → total 6.0 ÷ 2（guxing）= 3.0；
+    # 2026-11-06 起跳闸率按概率量钳到 [0,1]（816f1d4），故白天花板为 1.0。
+    assert rate == 1.0
 
 
 def test_compute_shielding_trip_rate_mismatch_raises() -> None:

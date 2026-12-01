@@ -42,8 +42,10 @@ def test_golden_110kv_double_circuit() -> None:
 
 def test_unverified_combo_raises_not_silently_falls_back() -> None:
     """未对拍验证的组合必须明确抛错（禁止静默降级/静默出错）。"""
-    # (110,3) 已于 2026-09-15 逐位验证（57d1a16），从「未验证」清单移除
-    for voltage, egm_type in ((800, 1), (1000, 1), (750, 2), (500, 3)):
+    # (110,3) 已于 2026-09-15 逐位验证（57d1a16）；(1000,1)/(750,2) 于 2026-11-10
+    # 按 500 族数学扩展并标记 verified，故不再属于「未验证」清单（cc64a87）。
+    # 这些组合在 run_egm 入口即抛错，不会触发昂贵的实际计算。
+    for voltage, egm_type in ((800, 1), (500, 3), (800, 4), (500, 5), (500, 6)):
         with pytest.raises(egm_native.EgmNotImplemented) as exc:
             egm_native.run_egm(CIC_66_00, IC_66_00, voltage=voltage, egm_type=egm_type)
         assert "LP_EGM_ENGINE" in str(exc.value)
@@ -64,5 +66,11 @@ def test_supported_table_matches_verified_flag() -> None:
     """supported() 只对 verified 组合为真。"""
     assert egm_native.supported(500, 2) is True
     assert egm_native.supported(110, 3) is True   # 2026-09-15 起 110egm3 已验证（57d1a16）
+    # 115/230/750/1000 为 Web 扩展档（核心数学复用已验证的 35~500 档）
+    assert egm_native.supported(115, 1) is True
+    assert egm_native.supported(230, 3) is True
+    assert egm_native.supported(750, 2) is True
+    assert egm_native.supported(1000, 1) is True
+    # 500egm3 属另一代码族、无对拍样本，LP-156 复核后仍保持未验证
     assert egm_native.supported(500, 3) is False
-    assert egm_native.supported(1000, 1) is False
+    assert egm_native.supported(800, 1) is False
