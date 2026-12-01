@@ -1806,21 +1806,13 @@ _BATCH_ID_PREFIX = "batch"
 
 
 def _batch_id_keep(run: AtpAssetRun) -> dict[str, Any]:
-    """worker 整体替换 result_summary_json 时保留既有批量标记。
+    """worker 整体替换 result_summary_json 时保留既有批量标记 batch_id。
 
     批量测试在 create 阶段把 batch_id 写入 result_summary_json;worker 执行
     完成/失败时整体重建该 JSON,若不保留则批量查询按 batch_id 过滤会丢 run。
-    测试集执行时还会带 test_set_id/test_set_run_id/test_set_case_id/job_kind,
-    同样需要跨 worker 重建保留,否则测试集聚合/回归对比会丢用例归属。
     """
     old = run.result_summary_json or {}
-    from ..models.atp_test_set import TEST_SET_RUN_META_KEYS
-
-    kept: dict[str, Any] = {}
-    for key in TEST_SET_RUN_META_KEYS:
-        if old.get(key):
-            kept[key] = old[key]
-    return kept
+    return {"batch_id": old["batch_id"]} if old.get("batch_id") else {}
 
 
 def create_batch_test_runs(

@@ -27,7 +27,6 @@ from sqlalchemy.orm import Session
 
 from ..models.atp_asset import AtpAssetVersion, AtpAssetRun
 from ..models.atp_test_line import AtpTestLine, AtpTestLineCircuit
-from ..models.atp_test_set import AtpTestSetCase
 from ..models.base import utcnow
 from ..models.dimension_item import DimensionItem
 from ..models.tower_model import TowerModel
@@ -669,18 +668,6 @@ def list_usage(db: Session, test_line_id: str) -> dict[str, Any]:
     )
     for asset in assets:
         items.append({"kind": "asset", "id": asset.id, "code": asset.code, "name": asset.name})
-    cases = list(
-        db.scalars(select(AtpTestSetCase).where(AtpTestSetCase.test_line_id == test_line_id)).all()
-    )
-    for case in cases:
-        items.append(
-            {
-                "kind": "test_set_case",
-                "id": case.id,
-                "code": case.job_kind,
-                "name": case.name or "(未命名用例)",
-            }
-        )
     return {"test_line_id": test_line_id, "items": items, "total": len(items)}
 
 

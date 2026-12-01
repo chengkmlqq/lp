@@ -146,7 +146,7 @@ export type AtpTestLinePreviewResponse = {
 };
 
 export type AtpTestLineUsageItem = {
-  kind: "asset" | "test_set_case" | string;
+  kind: string;
   id: string;
   code: string | null;
   name: string | null;

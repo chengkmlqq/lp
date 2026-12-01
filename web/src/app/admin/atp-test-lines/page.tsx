@@ -685,7 +685,7 @@ export default function AtpTestLinesPage() {
                 title: t("类型"),
                 dataIndex: "kind",
                 width: 110,
-                render: (value: string) => <Tag>{value === "asset" ? t("模型绑定") : t("测试集用例")}</Tag>,
+                render: (value: string) => <Tag>{value === "asset" ? t("模型绑定") : value}</Tag>,
               },
               { title: t("代码"), dataIndex: "code", width: 150 },
               { title: t("名称"), dataIndex: "name" },
