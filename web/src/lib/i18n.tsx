@@ -3909,7 +3909,6 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "参数与校验": "Parameters & validation",
   "文件清单": "Files",
   "原始 file_out.txt": "Raw file_out.txt",
-  "逐台结果": "Per-turbine results",
   "预检结果": "Preflight results",
   "逐角度结果": "Per-angle results",
   // ── LP-69 风电场计算新建表单（单页双列）与引擎预检 ──

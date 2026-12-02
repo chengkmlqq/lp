@@ -11,12 +11,10 @@ import {
   Select,
   Space,
   Table,
-  Tabs,
   Tag,
   Tooltip,
   Typography,
   type TableColumnsType,
-  type TabsProps,
 } from "antd";
 import {
   CalculatorOutlined,
@@ -80,7 +78,6 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
   const { user } = useAuth();
   const { t } = useI18n();
 
-  const [activeTab, setActiveTab] = useState("results");
   const [riskFilter, setRiskFilter] = useState<number | undefined>();
   const [suggestionFilter, setSuggestionFilter] = useState<number | undefined>();
   const [page, setPage] = useState(1);
@@ -176,53 +173,6 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
     },
   };
 
-  const tabItems: NonNullable<TabsProps["items"]> = [
-    {
-      key: "results",
-      label: t("逐台结果"),
-      children: (
-        <Card size="small" className="wind-farm-calc-table-tab-card">
-          <Space style={{ marginBottom: 12 }} wrap>
-            <span>{t("风险等级")}:</span>
-            <Select
-              allowClear
-              style={{ width: 120 }}
-              placeholder={t("全部")}
-              value={riskFilter}
-              onChange={(v) => { setRiskFilter(v); setPage(1); }}
-              options={[1, 2, 3, 4].map((level) => ({ value: level, label: `${t("风险")} ${RISK_LABELS[level]}` }))}
-            />
-            <span>{t("停运建议")}:</span>
-            <Select
-              allowClear
-              style={{ width: 140 }}
-              placeholder={t("全部")}
-              value={suggestionFilter}
-              onChange={(v) => { setSuggestionFilter(v); setPage(1); }}
-              options={[
-                { value: 1, label: t("无") },
-                { value: 2, label: t("停运") },
-                { value: 3, label: t("停运(集电线)") },
-                { value: 4, label: t("停运(风电场)") },
-              ]}
-            />
-          </Space>
-          <Table<WindFarmCalcResultRow>
-            rowKey={(record) => String(record.seq)}
-            size="small"
-            loading={resultsQuery.isLoading}
-            columns={resultColumns}
-            dataSource={resultsQuery.data?.items ?? []}
-            pagination={false}
-            sticky
-            scroll={{ x: 820, y: "calc(100vh - 400px)" }}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无结果")} /> }}
-          />
-        </Card>
-      ),
-    },
-  ];
-
   return (
     <div className="wind-detail-pane">
       <WindDetailHero
@@ -269,12 +219,44 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
         />
       ) : null}
 
-      <Tabs
-        className="admin-atp-models-detail-tabs wind-detail-tabs"
-        items={tabItems}
-        activeKey={activeTab}
-        onChange={(key) => setActiveTab(key)}
-      />
+      <Card size="small" className="wind-farm-calc-table-tab-card">
+        <Space style={{ marginBottom: 12 }} wrap>
+          <span>{t("风险等级")}:</span>
+          <Select
+            allowClear
+            style={{ width: 120 }}
+            placeholder={t("全部")}
+            value={riskFilter}
+            onChange={(v) => { setRiskFilter(v); setPage(1); }}
+            options={[1, 2, 3, 4].map((level) => ({ value: level, label: `${t("风险")} ${RISK_LABELS[level]}` }))}
+          />
+          <span>{t("停运建议")}:</span>
+          <Select
+            allowClear
+            style={{ width: 140 }}
+            placeholder={t("全部")}
+            value={suggestionFilter}
+            onChange={(v) => { setSuggestionFilter(v); setPage(1); }}
+            options={[
+              { value: 1, label: t("无") },
+              { value: 2, label: t("停运") },
+              { value: 3, label: t("停运(集电线)") },
+              { value: 4, label: t("停运(风电场)") },
+            ]}
+          />
+        </Space>
+        <Table<WindFarmCalcResultRow>
+          rowKey={(record) => String(record.seq)}
+          size="small"
+          loading={resultsQuery.isLoading}
+          columns={resultColumns}
+          dataSource={resultsQuery.data?.items ?? []}
+          pagination={false}
+          sticky
+          scroll={{ x: 820, y: "calc(100vh - 400px)" }}
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无结果")} /> }}
+        />
+      </Card>
 
       <WindDetailPaginationFooter pagination={activePagination} />
     </div>
