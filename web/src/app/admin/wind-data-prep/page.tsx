@@ -45,6 +45,7 @@ import {
   MoreOutlined,
   PlusOutlined,
   SearchOutlined,
+  SettingOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -66,7 +67,6 @@ const { Text } = Typography;
 
 const API_BASE = "/api/v1/wind-data-prep";
 const LIST_TAB_KEY = "list";
-const MODEL_TAB_KEY = "models";
 
 const STATUS_META: Record<string, { color: string; label: string }> = {
   pending: { color: "default", label: "待处理" },
@@ -157,6 +157,7 @@ export default function WindDataPrepListPage() {
   const [detailTabsData, setDetailTabsData] = useState<DetailTabData[]>([]);
 
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [mappingModalOpen, setMappingModalOpen] = useState(false);
   const [form] = Form.useForm<WizardValues>();
   // 地形模式需响应式控制 tif 上传区显隐（替代原分步里只在父级渲染时读取快照的写法）
   const terrainMode = Form.useWatch("terrain_mode", form);
@@ -849,9 +850,14 @@ export default function WindDataPrepListPage() {
         onEdit={handleTabsEdit}
         className="modo-page-tabs"
         tabBarExtraContent={
-          <Button icon={<PlusOutlined />} type="primary" onClick={() => openWizard()}>
-            {t("新建数据导入")}
-          </Button>
+          <Space>
+            <Button icon={<PlusOutlined />} type="primary" onClick={() => openWizard()}>
+              {t("导入")}
+            </Button>
+            <Button icon={<SettingOutlined />} onClick={() => setMappingModalOpen(true)}>
+              {t("参数映射")}
+            </Button>
+          </Space>
         }
         items={[
           {
@@ -952,17 +958,20 @@ export default function WindDataPrepListPage() {
               </div>
             ),
           },
-          {
-            key: MODEL_TAB_KEY,
-            label: <>{t("型号参数映射")}</>,
-            closable: false,
-            children: (
-              <WindModelMappingPanel active={activeTabKey === MODEL_TAB_KEY} />
-            ),
-          },
           ...detailTabs,
         ]}
       />
+
+      <Modal
+        title={t("参数映射")}
+        width={1100}
+        open={mappingModalOpen}
+        onCancel={() => setMappingModalOpen(false)}
+        styles={{ body: { maxHeight: "70vh", overflowY: "auto" } }}
+        footer={null}
+      >
+        <WindModelMappingPanel active={mappingModalOpen} />
+      </Modal>
 
       <Modal
         title={t("新建数据导入")}

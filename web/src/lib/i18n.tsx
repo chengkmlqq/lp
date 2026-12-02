@@ -3342,8 +3342,8 @@ export const EN_DICT: Record<string, string> = {
     "Risk level (I–IV) recomputed by the backend from V and S; the server result takes precedence. See the overview notice for differences from the original GBK value",
   "依据该风机风险等级给出的处置建议：无 / 停运 / 集电线停运 / 风电场停运": "Action recommendation based on the turbine's risk level: none / shutdown / collector-line shutdown / wind-farm shutdown",
   "该风机所在的集电回路编号；为空表示未分配回路": "Collector circuit the turbine belongs to; empty means no circuit assigned",
-  // ── LP-134 数据准备页：型号参数映射 Tab（机组型号/叶片型号在线维护） ──
-  "型号参数映射": "Model parameter mapping",
+  // ── LP-134 数据准备页：参数映射弹窗（机组型号/叶片型号在线维护） ──
+  "参数映射": "Parameter mapping",
   "轮毂中心高度": "Hub center height",
   "轮毂中心高度(m)": "Hub center height (m)",
   "叶片长度(m)": "Blade length (m)",

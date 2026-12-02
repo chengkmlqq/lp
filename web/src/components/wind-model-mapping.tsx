@@ -98,12 +98,12 @@ function formatMeters(value: number | null | undefined): string {
 }
 
 type WindModelMappingPanelProps = {
-  /** 仅当「型号参数映射」Tab 激活时拉取数据；每次切回该 Tab 时刷新。 */
+  /** 仅当「参数映射」弹窗打开时拉取数据；每次打开弹窗时刷新。 */
   active: boolean;
 };
 
 /**
- * 风电数据准备页「型号参数映射」Tab：
+ * 风电数据准备页「参数映射」弹窗：
  * 维护 机组型号 → 轮毂中心高度、叶片型号 → 叶片长度 两组映射。
  * 无 wind_data_prep.manage 权限时表格只读，隐藏新增/编辑/删除/启停入口。
  */
@@ -160,7 +160,7 @@ function WindModelSection({ config, active, canManage }: WindModelSectionProps) 
     },
   });
 
-  // 切回该 Tab 时刷新（首次挂载由 useQuery 自行拉取，无需重复请求）。
+  // 重新打开弹窗时刷新（首次挂载由 useQuery 自行拉取，无需重复请求）。
   const wasActiveRef = useRef(false);
   useEffect(() => {
     if (active && wasActiveRef.current) {
