@@ -71,6 +71,8 @@ def test_supported_table_matches_verified_flag() -> None:
     assert egm_native.supported(230, 3) is True
     assert egm_native.supported(750, 2) is True
     assert egm_native.supported(1000, 1) is True
-    # 500egm3 属另一代码族、无对拍样本，LP-156 复核后仍保持未验证
+    # 500egm3 属另一代码族：LP-156 已对拍（2026-12-02），exe 对 28 值 cic 只输出
+    # 单值 0.000000，C# case3 要求 >=14 分量故丢弃 → 实际返回 0；native 的 14 分量
+    # 口径无法与之逐位对齐，保持未验证 + 显式提示即与 C# 可观测行为一致。
     assert egm_native.supported(500, 3) is False
     assert egm_native.supported(800, 1) is False

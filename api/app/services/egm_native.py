@@ -116,13 +116,17 @@ EGM_PARAMS: dict[tuple[int, int], dict] = {
                                  "（旧版导线击距）", wire_formula="legacy"),
     (110, 3): _p(14, 200.0, True, "用 Web build_cic 输出喂部署 110egm3.exe 重跑逐位一致"),
     (220, 3): _p(14, 200.0, True, "用 Web build_cic 输出喂部署 220egm3.exe 重跑逐位一致"),
-    # 500egm3.exe 属于另一套代码族（EGM_double_x + 非 _dan 版 expose，实测只输出 1 个值）→ 不支持
-    # LP-156（2026-12-01）复核：本地无 wine / 无可用的黄金样本，无法对拍；盲目置
-    # verified=True 会让 native 按 14 圆口径静默出数与 exe 不一致，违背本模块「未验证
-    # 一律抛错」的底线，故仍保持 False。任务层已把该组合作为「不支持」显式提示。
-    # 解除条件：在有 wine 的环境用 28 值 cic + 同一 Ic 喂部署 500egm3.exe，逐位对拍
-    # 并确认其单值输出与 native 分量的对应关系后，再改 verified / extraction。
-    (500, 3): _p(14, 200.0, False, "TZL500egm3(sihui)/main.c（500egm3.exe 是另一代码族，未移植）"),
+    # 500egm3.exe 属于另一套代码族（EGM_double_x + 非 _dan 版 expose），输出契约与
+    # 35~220 的 egm3 完全不同：后者输出 14 个圆分量，前者实测只输出 1 个标量。
+    # LP-156（2026-12-02）已完成对拍：用 build_cic(egm_type=3) 生成的 28 值 cic +
+    # build_ic 的 7 值 Ic 直接喂 Windows 版 500egm3.exe，result_main.txt 仅一行
+    # `0.000000`（单值）；而 C# rjtzl_AC_GroundAngle2 的 case 3 要求 result 数组
+    # >= 14 个值，长度不足直接 break → 不产生分量 → 500kV 四回塔在 C# 实际也返回 0。
+    # 因此「native 输出 14 分量」与 exe/C# 的 0 无法逐位对齐，置 verified=True 反而
+    # 会静默给出与 C# 不同的数；保持 False 并由任务层显式提示「不支持」才是真正对齐
+    # C# 的可观测行为。解除条件：拿到 500egm3.exe 的 C 源码并完成单标量代码族移植，
+    # 且产品决策接受 Web 与 C# 口径分叉时再改 verified/extraction。
+    (500, 3): _p(14, 200.0, False, "TZL500egm3(sihui)/main.c（已对拍：exe 单标量输出、C# 解析丢弃 → 实际 0）"),
     # 330egm3.exe 虽在磁盘上，但 C# tzl_model.txt 的 <sihuita> 段没有 330 → C# 本身不支持，故不进表
     # 注（2026-09-15 实测，2026-11-10 补充）：
     #   1) 1000egm1/egm2 属 EGMd1_x 新代码族（6 参数 Ic、单标量 y4、电流区间 0→Ic+100）。
