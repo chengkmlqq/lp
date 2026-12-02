@@ -54,7 +54,7 @@ import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { WindTurbineCalcDetailView } from "@/components/wind-turbine-calc-detail-view";
-import { getJson, readApiError } from "@/lib/api";
+import { downloadFileWithAuth, getJson, readApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type {
   WindTurbineCalcCreateResponse,
@@ -530,9 +530,13 @@ export default function WindTurbineCalcListPage() {
     [closeDetailTab, fetchWithAuth, message, modal, refreshList, t],
   );
 
-  const handleExportCsv = useCallback((record: WindTurbineCalcJobSummary) => {
-    window.location.href = `${API_BASE}/${record.id}/export?type=csv`;
-  }, []);
+  const handleExportCsv = useCallback(async (record: WindTurbineCalcJobSummary) => {
+    try {
+      await downloadFileWithAuth(`${API_BASE}/${record.id}/export?type=csv`, `wind-turbine-${record.id}.csv`);
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  }, [message]);
 
   const columns = useMemo<TableColumnsType<WindTurbineCalcJobSummary>>(
     () => [
