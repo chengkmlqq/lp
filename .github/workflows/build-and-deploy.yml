@@ -17,6 +17,17 @@ env:
   REGISTRY: ${{ vars.REGISTRY || 'crpi-u265r07n4blchcqo.cn-shanghai.personal.cr.aliyuncs.com' }}
   REGISTRY_NAMESPACE: ${{ vars.REGISTRY_NAMESPACE || 'ck-registry' }}
 
+# ───── 多架构说明（2026-12-03，50 环境为 ARM64/aarch64） ─────
+# 支持双架构的镜像：base / api / web / ctb-worker（纯 Python / Node，官方基础镜像有 arm64 版）。
+# 仅 amd64 的镜像：wine-base / worker / matlab 系列。原因：
+#   * wine-base 基于 tobix/pywine:3.10（老镜像，只有 amd64）；
+#   * worker 跑 Windows 32 位 exe（tpbig.exe / mytpbig.exe），arm64 的 wine64 无法执行，
+#     需要 wine32:i386（Debian arm64 源无此包）或 qemu-i386。
+#   * MATLAB MCR 的 Linux arm64 支持不完整（R2023a/R2025a 主要发布 glnxa64）。
+# 这些镜像继续以单架构 amd64 推送，latest 标签是单架构 manifest；
+# 双架构镜像的 latest 是多架构 manifest，amd64 机器拉取行为不变（自动选 amd64 层）。
+# 注意：双架构 arm64 层通过 QEMU 交叉构建，编译型依赖（GDAL 绑定）构建时间显著变长。
+
 jobs:
   # ───── 后端单元测试（纯 Python，不构建镜像，秒级~分钟级反馈） ─────
   #
@@ -40,6 +51,9 @@ jobs:
           NS="${{ env.REGISTRY_NAMESPACE }}"
           echo "image=${{ env.REGISTRY }}/${NS}/fquiz-base" >> "$GITHUB_OUTPUT"
 
+      - name: 安装 QEMU（arm64 交叉构建）
+        uses: docker/setup-qemu-action@v3
+
       - name: 安装 Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -55,7 +69,7 @@ jobs:
         with:
           context: ./api
           file: ./api/Dockerfile.base
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           pull: true
           push: true
           provenance: false
@@ -292,6 +306,9 @@ jobs:
           NS="${{ env.REGISTRY_NAMESPACE }}"
           echo "image=${{ env.REGISTRY }}/${NS}/fquiz-api" >> "$GITHUB_OUTPUT"
 
+      - name: 安装 QEMU（arm64 交叉构建）
+        uses: docker/setup-qemu-action@v3
+
       - name: 安装 Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -307,7 +324,7 @@ jobs:
         with:
           context: ./api
           file: ./api/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           pull: true
           push: true
           provenance: false
@@ -336,6 +353,9 @@ jobs:
           NS="${{ env.REGISTRY_NAMESPACE }}"
           echo "image=${{ env.REGISTRY }}/${NS}/fquiz-web" >> "$GITHUB_OUTPUT"
 
+      - name: 安装 QEMU（arm64 交叉构建）
+        uses: docker/setup-qemu-action@v3
+
       - name: 安装 Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -351,7 +371,7 @@ jobs:
         with:
           context: .
           file: ./web/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           pull: true
           push: true
           provenance: false
@@ -379,6 +399,9 @@ jobs:
           NS="${{ env.REGISTRY_NAMESPACE }}"
           echo "image=${{ env.REGISTRY }}/${NS}/ctb-worker" >> "$GITHUB_OUTPUT"
 
+      - name: 安装 QEMU（arm64 交叉构建）
+        uses: docker/setup-qemu-action@v3
+
       - name: 安装 Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -394,7 +417,7 @@ jobs:
         with:
           context: ./services/ctb-worker
           file: ./services/ctb-worker/Dockerfile.worker
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           pull: true
           push: true
           provenance: false
