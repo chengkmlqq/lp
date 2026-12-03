@@ -327,6 +327,14 @@ def export_atp_assets_endpoint(
         pattern="^(legacy|atp_tree)$",
         description="legacy=LP 互导包；atp_tree=D 盘 ATP 目录树（激活版本，直接供 C# 使用）",
     ),
+    include_egm: bool | None = Query(
+        default=None,
+        description="是否按电压附带 EGM 绕击程序（默认 atp_tree=true、legacy=false）",
+    ),
+    include_incompatible_egm: bool = Query(
+        default=False,
+        description="是否附带与 C# 调用契约错配的 EGM 程序（1000kV EGMd1 族），默认不带",
+    ),
     _: CurrentUser = Depends(require_any_permission("atp.read", "atp.run", "atp.manage")),
     db: Session = Depends(get_db),
 ):
@@ -345,6 +353,8 @@ def export_atp_assets_endpoint(
         arrester_config=arrester_config,
         shield_wire=shield_wire,
         layout=layout,
+        include_egm=include_egm,
+        include_incompatible_egm=include_incompatible_egm,
     )
     return StreamingResponse(
         io.BytesIO(data),

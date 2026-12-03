@@ -58,11 +58,14 @@ from ..schemas.atp_asset import (
 from .atp_export_layout import (
     ATP_ROOT_DEFAULT,
     ATP_TREE_LAYOUT,
+    EGM_EXE_GLOB,
     LEGACY_LAYOUT,
     SUPPORTED_EXPORT_LAYOUTS,
     atp_tree_relative_dir,
+    egm_program_source,
     rewrite_atp_model_bytes,
     safe_member_path,
+    voltage_directory,
 )
 from .legacy_atp_adapter import build_legacy_atp_status_checks
 from .push_service import publish_topic
@@ -2831,6 +2834,83 @@ def list_asset_files(db: Session, *, asset_id: str) -> AtpAssetFileListResponse:
     )
 
 
+def _resolve_wine_atp_root() -> Path:
+    """wine 引擎 ATP 根目录（``settings.wine_allowed_root/ATP``）。
+
+    容器里 ``./data/wine`` → ``/app/data/wine/ATP``；本机开发对应 ``api/data/wine/ATP``。
+    EGM 程序是只读引擎文件，不从对象存储读、也不进 ``atp_asset`` 表。
+    """
+    return (Path(settings.wine_allowed_root).expanduser() / "ATP").resolve(strict=False)
+
+
+def _collect_export_voltages(assets: list[AtpAssetVersion]) -> set[str]:
+    """从本次命中的资产收集涉及的电压目录名（115/230 保持独立，不归并到 110/220）。"""
+    voltages: set[str] = set()
+    for asset in assets:
+        try:
+            voltages.add(voltage_directory(asset.voltage_level))
+        except ValueError:
+            continue
+    return voltages
+
+
+def _read_egm_programs(
+    voltages: set[str],
+    *,
+    wine_atp_root: Path,
+    include_incompatible: bool = False,
+) -> tuple[list[tuple[str, bytes]], dict[str, Any]]:
+    """只读收集各电压的 EGM 绕击程序，返回 ``(zip 条目, manifest.egm_programs)``。
+
+    exe 是二进制引擎文件，不参与 ``$INCLUDE`` 路径重写、不受 80 列约束；512MB 上限
+    由导出主流程累加字节数时统一兜底。源目录缺文件时标注 ``missing_in_source``，
+    不中断整包导出。
+    """
+    by_voltage: dict[str, Any] = {}
+    payloads: list[tuple[str, bytes]] = []
+    for voltage in sorted(voltages):
+        source = egm_program_source(voltage, include_incompatible=include_incompatible)
+        entry: dict[str, Any] = {
+            "status": source["status"],
+            "source_voltage": source["source_voltage"],
+            "directory": source["directory"],
+            "files": [],
+            "notes": list(source["notes"]),
+        }
+        family = source["source_voltage"]
+        if family:
+            source_dir = wine_atp_root / family / f"{family}egm"
+            exe_paths = (
+                sorted(p for p in source_dir.glob(EGM_EXE_GLOB) if p.is_file())
+                if source_dir.is_dir()
+                else []
+            )
+            for exe in exe_paths:
+                try:
+                    content = exe.read_bytes()
+                except OSError as exc:
+                    entry["notes"].append(f"读取 {exe.name} 失败：{exc}")
+                    continue
+                payloads.append((f"{source['directory']}/{exe.name}", content))
+                entry["files"].append(exe.name)
+            if not entry["files"]:
+                entry["status"] = "missing_in_source"
+                entry["source_voltage"] = None
+                entry["notes"].append(
+                    f"wine 引擎目录未找到 {family}/{family}egm/{EGM_EXE_GLOB}"
+                )
+        by_voltage[voltage] = entry
+
+    manifest = {
+        "enabled": True,
+        "include_incompatible": include_incompatible,
+        "source": "wine_allowed_root/ATP/{family}/{family}egm",
+        "file_count": len(payloads),
+        "by_voltage": by_voltage,
+    }
+    return payloads, manifest
+
+
 def export_assets_zip(
     db: Session,
     *,
@@ -2840,6 +2920,8 @@ def export_assets_zip(
     arrester_config: str | list[str] | None = None,
     shield_wire: str | list[str] | None = None,
     layout: str = LEGACY_LAYOUT,
+    include_egm: bool | None = None,
+    include_incompatible_egm: bool = False,
 ) -> tuple[bytes, str]:
     """按维度过滤批量导出 ATP 模型，返回 ``(zip 字节, 文件名)``。
 
@@ -2853,7 +2935,10 @@ def export_assets_zip(
       ``D:\\ATP\\{电压}\\{塔型}\\{场景}\\{措施}\\``（C# 不做运行时路径重构，见
       ``atp_export_layout.rewrite_atp_model_bytes``）；改写条数与超 80 列告警
       记入清单 ``include_rewrite``。
-      清单文件改名 ``_lp_export_manifest.json``，避免混进 C# 使用的模型目录。
+      ``include_egm`` 默认随 ``atp_tree`` 开启（legacy 永不带），按电压从 wine 引擎
+      目录只读带出 ``{电压}/{电压}egm/rjtzl_egm*.exe``，供 C# 解压后直接运行；
+      750 厂商从未发布、1000 与 C# 调用契约错配，均跳过并在清单 ``egm_programs``
+      标注。清单文件改名 ``_lp_export_manifest.json``，避免混进 C# 使用的模型目录。
 
     维度过滤：每维既接单值字符串也接字符串数组；同维 OR、跨维 AND，空白=不过滤。
     仅导出 status=enabled 的模型；存储缺失写入 manifest 的 ``missing``，不中断整包。
@@ -2965,6 +3050,18 @@ def export_assets_zip(
                 }
             )
 
+    # EGM 绕击程序按电压共享、与塔型/场景无关：只在 atp_tree 布局且未显式关闭时
+    # 带出；legacy 互导包永不塞入二进制 exe。750/1000 的特例在 _read_egm_programs
+    # 内标注并跳过（1000 可经 include_incompatible_egm 显式带出）。
+    egm_payloads: list[tuple[str, bytes]] = []
+    egm_manifest: dict[str, Any] | None = None
+    if layout == ATP_TREE_LAYOUT and include_egm is not False:
+        egm_payloads, egm_manifest = _read_egm_programs(
+            _collect_export_voltages(assets),
+            wine_atp_root=_resolve_wine_atp_root(),
+            include_incompatible=include_incompatible_egm,
+        )
+
     buf = io.BytesIO()
     manifest_entries: list[dict[str, Any]] = []
     missing: list[dict[str, str]] = []
@@ -3059,6 +3156,18 @@ def export_assets_zip(
                     }
                 )
 
+        # EGM exe 是二进制引擎文件，不参与路径重写、不受 80 列约束；与模型文件
+        # 共用 512MB 上限兜底和导出文件计数。
+        for archive_name, content in egm_payloads:
+            total_bytes += len(content)
+            if total_bytes > EXPORT_MAX_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="导出数据量超过 512MB 上限，请缩小筛选范围（按电压等级/塔形）后重试",
+                )
+            archive.writestr(archive_name, content)
+            total_files += 1
+
         if layout == ATP_TREE_LAYOUT:
             manifest_name = "_lp_export_manifest.json"
             manifest_schema = "lp.atp.export/atp-tree/1"
@@ -3092,6 +3201,12 @@ def export_assets_zip(
                                 "rewritten_files": include_rewritten_files,
                                 "rewritten_lines": include_rewritten_lines,
                                 "warnings": include_rewrite_warnings,
+                            },
+                            # include_egm=False 时仍保留字段，值为「未启用」。
+                            "egm_programs": egm_manifest or {
+                                "enabled": False,
+                                "include_incompatible": include_incompatible_egm,
+                                "by_voltage": {},
                             },
                         }
                         if layout == ATP_TREE_LAYOUT

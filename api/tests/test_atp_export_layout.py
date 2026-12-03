@@ -7,6 +7,7 @@ import pytest
 from app.services.atp_export_layout import (
     ATP_ROOT_DEFAULT,
     atp_tree_relative_dir,
+    egm_program_source,
     rewrite_atp_include_paths,
     rewrite_atp_model_bytes,
     safe_member_path,
@@ -139,3 +140,49 @@ def test_rewrite_model_bytes_keeps_gbk_text_and_crlf():
     decoded = content.decode("gbk")
     assert "C 中文注释\r\n" in decoded
     assert "$INCLUDE,D:\\ATP\\110\\ganzi\\fanji\\M123\\short.lib,X0129A\r\n" in decoded
+
+
+# ── EGM 程序电压映射（供 C# 直接运行） ──
+
+
+def test_egm_program_source_standard_voltage():
+    source = egm_program_source("500")
+    assert source["status"] == "ok"
+    assert source["source_voltage"] == "500"
+    assert source["directory"] == "500/500egm"
+    assert source["notes"] == []
+
+
+@pytest.mark.parametrize(
+    ("model_voltage", "family"),
+    [("115", "110"), ("230", "220")],
+)
+def test_egm_program_source_maps_nonstandard_voltage_to_neighbor(model_voltage, family):
+    source = egm_program_source(model_voltage)
+    assert source["status"] == "mapped"
+    assert source["source_voltage"] == family
+    # 模型目录保持独立，EGM 程序只是按邻档带出
+    assert source["directory"] == f"{model_voltage}/{model_voltage}egm"
+    assert family in source["notes"][0]
+
+
+def test_egm_program_source_750_is_missing_in_source():
+    source = egm_program_source("750")
+    assert source["status"] == "missing_in_source"
+    assert source["source_voltage"] is None
+    assert source["directory"] == "750/750egm"
+    assert "厂商从未发布" in source["notes"][0]
+
+
+def test_egm_program_source_1000_incompatible_by_default():
+    source = egm_program_source("1000")
+    assert source["status"] == "incompatible"
+    assert source["source_voltage"] is None
+    assert "include_incompatible_egm" in source["notes"][0]
+
+
+def test_egm_program_source_1000_included_explicitly():
+    source = egm_program_source("1000", include_incompatible=True)
+    assert source["status"] == "incompatible_included"
+    assert source["source_voltage"] == "1000"
+    assert source["directory"] == "1000/1000egm"

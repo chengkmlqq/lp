@@ -290,3 +290,90 @@ def rewrite_atp_model_bytes(
             }
         ],
     }
+
+
+# ─────────────────────────────────────────────────────────────
+# EGM 绕击程序（按电压共享的引擎文件，与塔型/场景无关）
+# ─────────────────────────────────────────────────────────────
+#
+# C# 解压后按 ``D:\\ATP\\{电压}\\{电压}egm\\rjtzl_egm*.exe`` 直接运行绕击程序，
+# 所以 atp_tree 包除模型文件外还要按电压带上这些 exe。它们是全站一套的引擎文件，
+# 不随模型入库（否则 1693 个模型组会重复），导出时从 wine 引擎目录只读带出。
+
+# 只取厂商发布的 rjtzl_egm*.exe（egm1/2/3 + 特型 egm4/5/DC/zhiliu）。
+EGM_EXE_GLOB = "rjtzl_egm*.exe"
+
+# 115/230 模型目录独立保留（见 voltage_directory），但厂商从未出过这两个电压的
+# EGM 程序：按绝缘配合邻档 110/220 带出，与 atp_egm_trip_rate._EGM_GATE_VOLTAGE
+# 的 C# tzl_model 闸门口径一致。zip 内目录仍写模型电压，映射关系记入 manifest。
+EGM_VOLTAGE_FAMILY: dict[str, str] = {"115": "110", "230": "220"}
+
+# 750：厂商从未发布 rjtzl_egm*.exe（750 目录只有 ATP 仿真工程），不硬造。
+EGM_NO_VENDOR_EXE = frozenset({"750"})
+# 1000：exe 在盘上但属 EGMd1_x 新代码族，与 tzl_model.txt 的 500 族调用契约
+# 互相错配（源码实证，见 egm_native.EGM_PARAMS 注释），默认不带。
+EGM_INCOMPATIBLE = frozenset({"1000"})
+
+
+def egm_program_source(
+    model_voltage: str,
+    *,
+    include_incompatible: bool = False,
+) -> dict[str, Any]:
+    """解析某电压在导出包里该带哪一套 EGM 程序。
+
+    ``model_voltage`` 必须是 ``voltage_directory`` 的结果（纯数字，115/230 不归并）。
+
+    返回 ``{"status", "source_voltage", "directory", "notes"}``，status 取值：
+
+    * ``ok`` —— 厂商原版直接可用；
+    * ``mapped`` —— 程序取自邻档（115→110、230→220），zip 目录仍用模型电压；
+    * ``missing_in_source`` —— 厂商从未发布，跳过；
+    * ``incompatible`` —— 盘上有 exe 但与 C# 调用契约错配，默认跳过；
+    * ``incompatible_included`` —— 同上，但按显式开关带出（结果不可信）。
+    """
+    family = EGM_VOLTAGE_FAMILY.get(model_voltage, model_voltage)
+    directory = f"{model_voltage}/{model_voltage}egm"
+    if model_voltage in EGM_NO_VENDOR_EXE:
+        return {
+            "status": "missing_in_source",
+            "source_voltage": None,
+            "directory": directory,
+            "notes": ["厂商从未发布该电压的 rjtzl_egm*.exe，不硬造，跳过"],
+        }
+    if model_voltage in EGM_INCOMPATIBLE:
+        if include_incompatible:
+            return {
+                "status": "incompatible_included",
+                "source_voltage": family,
+                "directory": directory,
+                "notes": [
+                    "EGMd1_x 新代码族，与 tzl_model.txt 的 500 族调用契约错配；"
+                    "按显式开关带出，C# 运行结果不可信"
+                ],
+            }
+        return {
+            "status": "incompatible",
+            "source_voltage": None,
+            "directory": directory,
+            "notes": [
+                "EGMd1_x 新代码族，与 tzl_model.txt 的 500 族调用契约错配；"
+                "默认不带，需显式开关 include_incompatible_egm"
+            ],
+        }
+    if family != model_voltage:
+        return {
+            "status": "mapped",
+            "source_voltage": family,
+            "directory": directory,
+            "notes": [
+                f"厂商无 {model_voltage} 的 EGM 程序，按绝缘配合邻档 {family} 带出"
+                f"（模型目录仍为 {model_voltage}）"
+            ],
+        }
+    return {
+        "status": "ok",
+        "source_voltage": family,
+        "directory": directory,
+        "notes": [],
+    }

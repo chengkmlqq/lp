@@ -31,6 +31,7 @@ from app.models.param_category import SystemParamCategory
 from app.models.platform_data_job import PlatformDataJob
 from app.models.system_param import SystemParam
 from app.services import platform_data_service as svc
+from app.services import atp_asset_service as atp_svc  # noqa: E402
 from app.services.atp_asset_service import _publish_change as _atp_publish_change  # noqa: E402
 from app.services.atp_asset_service import export_assets_zip  # noqa: E402
 from app.services.storage_driver import StoragePathNotFoundError, build_storage_driver  # noqa: E402
@@ -577,6 +578,182 @@ def test_schema_version_mismatch_failed():
     job = _run_import(db, bad)
     assert job.status == "failed"
     assert "bundle_schema_version" in (job.error_message or "")
+    db.close()
+
+
+# ── ATP 目录树导出：按电压附带 EGM 绕击程序 ──
+
+
+def _seed_voltage_asset(db: Session, voltage: str) -> None:
+    """建一个启用且激活的模型，电压目录名跟随 ``voltage``（如 500/115/750）。"""
+    code = f"ATP-{voltage}-egm"
+    asset = AtpAssetVersion(
+        code=code,
+        version_code=f"{code}-v1",
+        name=f"{voltage} EGM test",
+        description="",
+        status="enabled",
+        voltage_level=f"{voltage}kV",
+        tower_type="ganzi",
+        scene_type="fanji",
+        arrester_config="noM",
+        shield_wire="with",
+        version="v1",
+        is_active=True,
+        is_published=True,
+        model_format="legacy",
+        storage_mount_code="main",
+        storage_root_path=f"/atp/{code}",
+        create_user="seed",
+        update_user="seed",
+    )
+    db.add(asset)
+    db.commit()
+    mount = db.scalar(select(FileStorageMount).where(FileStorageMount.code == "main"))
+    driver = build_storage_driver(mount.backend, mount)
+    driver.ensure_directory(asset.storage_root_path)
+    driver.write_file(
+        f"{asset.storage_root_path}/work.atp",
+        content=f"ATP {voltage}".encode(),
+        content_type="text/plain",
+    )
+
+
+def _fake_wine_root(tmp_path, exes_by_family: dict[str, list[str]]):
+    """造 wine 引擎根目录：服务内部会再拼 ``/ATP/{family}/{family}egm``。"""
+    root = tmp_path / "wine"
+    for family, names in exes_by_family.items():
+        egm_dir = root / "ATP" / family / f"{family}egm"
+        egm_dir.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (egm_dir / name).write_bytes(f"EXE-{family}-{name}".encode())
+    return root
+
+
+def _patch_wine_root(monkeypatch, root) -> None:
+    monkeypatch.setattr(atp_svc.settings, "wine_allowed_root", str(root))
+
+
+def test_atp_tree_export_bundles_egm_programs_with_voltage_mapping(monkeypatch, tmp_path):
+    db = _new_session()
+    _seed_storage(db)
+    for voltage in ("500", "115", "230", "750", "1000"):
+        _seed_voltage_asset(db, voltage)
+    root = _fake_wine_root(
+        tmp_path,
+        {
+            "500": ["rjtzl_egm1.exe", "rjtzl_egm2.exe", "rjtzl_egm3.exe"],
+            "110": ["rjtzl_egm1.exe", "rjtzl_egm2.exe"],
+            "220": ["rjtzl_egm1.exe", "rjtzl_egm2.exe"],
+            "1000": ["rjtzl_egm1.exe", "rjtzl_egm2.exe"],
+        },
+    )
+    _patch_wine_root(monkeypatch, root)
+
+    content, filename = export_assets_zip(db, layout="atp_tree")
+    assert filename.startswith("atp-tree-")
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        names = set(z.namelist())
+        assert "500/500egm/rjtzl_egm1.exe" in names
+        assert z.read("500/500egm/rjtzl_egm1.exe") == b"EXE-500-rjtzl_egm1.exe"
+        assert "115/115egm/rjtzl_egm1.exe" in names
+        # 115/230 程序取自邻档，但 zip 目录仍按模型电压自成一套
+        assert z.read("115/115egm/rjtzl_egm1.exe") == b"EXE-110-rjtzl_egm1.exe"
+        assert "230/230egm/rjtzl_egm2.exe" in names
+        assert z.read("230/230egm/rjtzl_egm2.exe") == b"EXE-220-rjtzl_egm2.exe"
+        assert not any(name.startswith("750/") and name.endswith(".exe") for name in names)
+        assert not any(name.startswith("1000/") and name.endswith(".exe") for name in names)
+        manifest = json.loads(z.read("_lp_export_manifest.json"))
+
+    egm = manifest["egm_programs"]
+    assert egm["enabled"] is True
+    assert egm["include_incompatible"] is False
+    assert egm["file_count"] == 7
+    assert egm["by_voltage"]["500"]["status"] == "ok"
+    assert egm["by_voltage"]["500"]["files"] == [
+        "rjtzl_egm1.exe",
+        "rjtzl_egm2.exe",
+        "rjtzl_egm3.exe",
+    ]
+    assert egm["by_voltage"]["115"]["status"] == "mapped"
+    assert egm["by_voltage"]["115"]["source_voltage"] == "110"
+    assert egm["by_voltage"]["230"]["status"] == "mapped"
+    assert egm["by_voltage"]["230"]["source_voltage"] == "220"
+    assert egm["by_voltage"]["750"]["status"] == "missing_in_source"
+    assert egm["by_voltage"]["1000"]["status"] == "incompatible"
+    # 模型文件与原有清单元数据不受影响
+    assert "500/ganzi/fanji/noM/work.atp" in names
+    assert manifest["atp_root"] == "D:\\ATP"
+    assert manifest["include_rewrite"]["rewritten_lines"] == 0
+    db.close()
+
+
+def test_atp_tree_export_1000_egm_with_explicit_switch(monkeypatch, tmp_path):
+    db = _new_session()
+    _seed_storage(db)
+    _seed_voltage_asset(db, "1000")
+    root = _fake_wine_root(tmp_path, {"1000": ["rjtzl_egm1.exe", "rjtzl_egm2.exe"]})
+    _patch_wine_root(monkeypatch, root)
+
+    content, _filename = export_assets_zip(
+        db, layout="atp_tree", include_incompatible_egm=True
+    )
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        names = set(z.namelist())
+        assert "1000/1000egm/rjtzl_egm1.exe" in names
+        assert z.read("1000/1000egm/rjtzl_egm2.exe") == b"EXE-1000-rjtzl_egm2.exe"
+        manifest = json.loads(z.read("_lp_export_manifest.json"))
+
+    egm = manifest["egm_programs"]
+    assert egm["include_incompatible"] is True
+    assert egm["by_voltage"]["1000"]["status"] == "incompatible_included"
+    assert egm["by_voltage"]["1000"]["files"] == ["rjtzl_egm1.exe", "rjtzl_egm2.exe"]
+    db.close()
+
+
+def test_atp_tree_export_include_egm_false_and_missing_source(monkeypatch, tmp_path):
+    db = _new_session()
+    _seed_storage(db)
+    _seed_voltage_asset(db, "500")
+    root = _fake_wine_root(tmp_path, {"500": ["rjtzl_egm1.exe"]})
+    _patch_wine_root(monkeypatch, root)
+
+    # 显式关闭：不读引擎目录，也不写 exe
+    content, _filename = export_assets_zip(db, layout="atp_tree", include_egm=False)
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        assert not any(name.endswith(".exe") for name in z.namelist())
+        manifest = json.loads(z.read("_lp_export_manifest.json"))
+    assert manifest["egm_programs"]["enabled"] is False
+    assert manifest["egm_programs"]["by_voltage"] == {}
+
+    # 源目录不存在（或没有匹配 exe）：标注 missing_in_source，不中断整包
+    empty_root = tmp_path / "empty"
+    _patch_wine_root(monkeypatch, empty_root)
+    content, _filename = export_assets_zip(db, layout="atp_tree")
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        assert not any(name.endswith(".exe") for name in z.namelist())
+        assert "500/ganzi/fanji/noM/work.atp" in z.namelist()
+        manifest = json.loads(z.read("_lp_export_manifest.json"))
+    entry = manifest["egm_programs"]["by_voltage"]["500"]
+    assert entry["status"] == "missing_in_source"
+    assert entry["files"] == []
+    assert "wine 引擎目录未找到" in entry["notes"][-1]
+    db.close()
+
+
+def test_legacy_export_never_includes_egm(monkeypatch, tmp_path):
+    db = _new_session()
+    _seed_storage(db)
+    _seed_voltage_asset(db, "500")
+    root = _fake_wine_root(tmp_path, {"500": ["rjtzl_egm1.exe"]})
+    _patch_wine_root(monkeypatch, root)
+
+    # 即便显式传 True，legacy 互导包也不塞二进制 exe
+    content, _filename = export_assets_zip(db, layout="legacy", include_egm=True)
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        assert not any(name.endswith(".exe") for name in z.namelist())
+        manifest = json.loads(z.read("manifest.json"))
+    assert "egm_programs" not in manifest
     db.close()
 
 
