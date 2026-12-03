@@ -1607,9 +1607,13 @@ def _auto_seed_baseline() -> None:
 
     幂等、守卫异常，不阻断服务启动。多 uvicorn worker 并发启动时各自跑
     lifespan，会同时读到"缺失"而各插一条（2026-11-09 线上 voltage_level
-    115/230 双写重复的根因）。用 MySQL advisory lock 抢进程级互斥：抢到的
+    115/230 双写重复的根因）。用 advisory lock 抢进程级互斥：抢到的
     worker 执行播种，其余直接跳过（幂等，缺失由下次启动或 seed-defaults 端点兜底）。
     legacy ``app.language`` 参数行的删除也放在同一把锁内。
+
+    PostgreSQL 下必须用 pg_advisory_xact_lock：MySQL 的 GET_LOCK 在 PG 不存在，
+    抛错后会把事务置为 aborted 且未 rollback，导致后续 seed 全部
+    ``InFailedSqlTransaction`` 失败（2026-12-03 全新空库首次启动暴露）。
     """
     from ..services.dimension_seed import seed_dimensions  # noqa: PLC0415
     from ..services.param_category_seed import seed_param_categories  # noqa: PLC0415
@@ -1620,11 +1624,27 @@ def _auto_seed_baseline() -> None:
             try:
                 from sqlalchemy import text
 
-                lock_acquired = db.execute(
-                    text("SELECT GET_LOCK('lp:seed_baseline', 0)")
-                ).scalar()
+                dialect = db.bind.dialect.name if db.bind is not None else ""
+                if dialect == "postgresql":
+                    # 事务级 advisory lock：随 commit/rollback 自动释放；
+                    # try_lock 非阻塞，抢不到就跳过（另一个 worker 正在播种）。
+                    # key 取 'lp-seed' 的固定散列，需落在 bigint 范围内。
+                    lock_acquired = bool(
+                        db.execute(
+                            text("SELECT pg_try_advisory_xact_lock(:key)"),
+                            {"key": 0x4C5053454544},  # 0x4C50 'LP' + 'SEED' ASCII
+                        ).scalar()
+                    )
+                elif dialect == "mysql":
+                    lock_acquired = bool(
+                        db.execute(text("SELECT GET_LOCK('lp:seed_baseline', 0)")).scalar()
+                    )
+                else:
+                    # SQLite 等无 advisory lock：无锁直跑（幂等种子本身可容忍）
+                    lock_acquired = None
             except Exception:
-                # PG/SQLite 无 GET_LOCK：无锁直跑（幂等种子本身可容忍）
+                # 方言探测失败：先回滚脏事务，再无锁直跑
+                db.rollback()
                 lock_acquired = None
             if lock_acquired is False:
                 logger.info("seed baseline lock busy, another worker is seeding; skip")
@@ -1669,7 +1689,9 @@ def _auto_seed_baseline() -> None:
                     db.rollback()
                     logger.debug("ZV impedance param rename skipped", exc_info=True)
             finally:
-                if lock_acquired:
+                # PG 用事务级 advisory lock，随 commit/rollback 自动释放，无需显式 RELEASE。
+                # MySQL 需显式释放 GET_LOCK。
+                if lock_acquired and (db.bind is not None and db.bind.dialect.name == "mysql"):
                     try:
                         from sqlalchemy import text
 
