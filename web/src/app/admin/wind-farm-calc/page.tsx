@@ -309,13 +309,43 @@ export default function WindFarmCalcListPage() {
         okButtonProps: { danger: true },
         cancelText: t("返回"),
         onOk: async () => {
-          const response = await fetchWithAuth(`${API_BASE}/${record.id}/cancel`, { method: "POST" });
-          if (!response.ok) {
-            message.error(await readApiError(response));
-            return;
+          try {
+            const response = await fetchWithAuth(`${API_BASE}/${record.id}/cancel`, { method: "POST" });
+            if (!response.ok) {
+              message.error(await readApiError(response));
+              return;
+            }
+            // 后端在 worker 已不在时会直接把任务写成 cancelled；否则软撤销只发请求，
+            // 需要轮询确认状态是否真的变了，不能只弹「已发送取消请求」就结束。
+            let latestStatus = record.status;
+            try {
+              const payload = (await response.json()) as { status?: string };
+              if (payload.status) latestStatus = payload.status;
+            } catch {
+              // 兼容不返回 JSON 的旧后端，继续按详情轮询
+            }
+            const deadline = Date.now() + 8000;
+            while (latestStatus === "pending" || latestStatus === "processing") {
+              if (Date.now() >= deadline) break;
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+              try {
+                const detail = await getJson<{ status: string }>(`${API_BASE}/${record.id}`);
+                latestStatus = detail.status;
+              } catch {
+                // 单次查询失败不阻断轮询
+              }
+            }
+            refreshList();
+            if (latestStatus === "cancelled") {
+              message.success(t("任务已取消"));
+            } else {
+              message.warning(
+                t("已发送取消请求，任务状态暂未更新（可能已停止）。若仍未更新请稍后刷新或联系管理员"),
+              );
+            }
+          } catch (error) {
+            message.error((error as Error).message);
           }
-          message.success(t("已发送取消请求"));
-          refreshList();
         },
       });
     },

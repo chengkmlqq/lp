@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -491,3 +492,154 @@ def test_worker_signals_extracts_queues_from_task_consumer() -> None:
 
     sender = SimpleNamespace(consumer=SimpleNamespace(task_consumer=_TaskConsumer()))
     assert worker_signals._extract_queue_names(sender) == ["wind_farm_calc", "celery"]
+
+
+# ---------------------------------------------------------------------------
+# 僵尸任务（LP-164）：软撤销依赖 worker 轮询，worker/任务已不在时 API 必须兜底
+# ---------------------------------------------------------------------------
+def _zombie_job_db(*, status: str = "processing", task_id: str | None = "celery-1", cancel_requested: bool = False):  # type: ignore[no-untyped-def]
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import Base
+    from app.models.base import utcnow
+    from app.models.wind_farm_calc import WindFarmCalcJob
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    job = WindFarmCalcJob(
+        id="job-zombie",
+        name="僵尸任务",
+        prep_batch_id="batch-x",
+        status=status,
+        stage="running",
+        progress=64,
+        task_id=task_id,
+        cancel_requested=cancel_requested,
+        started_at=utcnow() - timedelta(seconds=600),
+    )
+    db.add(job)
+    db.commit()
+    return db, job
+
+
+def test_cancel_job_finalizes_when_celery_revoked(monkeypatch) -> None:
+    """Celery 已 REVOKED：软撤销无人轮询，取消时直接写 cancelled。"""
+    db, job = _zombie_job_db()
+    revoked: list[str] = []
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "REVOKED")
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: True)
+    monkeypatch.setattr(service, "_revoke_task", lambda task_id: revoked.append(task_id))
+
+    response = service.cancel_job(db, job.id, actor_user_id="tester")
+
+    assert response.status == "cancelled"
+    assert job.status == "cancelled" and job.stage == "cancelled"
+    assert job.finished_at is not None and job.duration_seconds is not None
+    assert job.cancel_requested is True
+    assert revoked == ["celery-1"]
+
+
+def test_cancel_job_finalizes_when_no_task_id(monkeypatch) -> None:
+    """派发失败导致没有 task_id：任务永远不会被 worker 轮询，直接写终态。"""
+    db, job = _zombie_job_db(task_id=None)
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: True)
+    called: list[str] = []
+    monkeypatch.setattr(service, "_revoke_task", lambda task_id: called.append(task_id))
+
+    service.cancel_job(db, job.id, actor_user_id="tester")
+
+    assert job.status == "cancelled"
+    assert job.finished_at is not None
+    assert called == []
+
+
+def test_cancel_job_finalizes_when_worker_offline(monkeypatch) -> None:
+    """worker 离线：即使 Celery 状态是 STARTED，也没人回写取消标志。"""
+    db, job = _zombie_job_db()
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: False)
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "STARTED")
+    monkeypatch.setattr(service, "_revoke_task", lambda task_id: None)
+
+    response = service.cancel_job(db, job.id, actor_user_id="tester")
+
+    assert response.status == "cancelled"
+    assert job.status == "cancelled" and job.finished_at is not None
+
+
+def test_cancel_job_keeps_normal_flow_when_task_active(monkeypatch) -> None:
+    """worker 仍在跑且任务活跃：保留原流程（只置标志 + 软撤销，等 worker 回写）。"""
+    db, job = _zombie_job_db()
+    revoked: list[str] = []
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "PROGRESS")
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: True)
+    monkeypatch.setattr(service, "_revoke_task", lambda task_id: revoked.append(task_id))
+
+    response = service.cancel_job(db, job.id, actor_user_id="tester")
+
+    assert response.status == "processing"
+    assert job.status == "processing" and job.finished_at is None
+    assert job.cancel_requested is True
+    assert revoked == ["celery-1"]
+
+
+def test_task_is_stalled_ignores_unknown_state_with_live_worker(monkeypatch) -> None:
+    """结果后端抖动返回 None 且 worker 在线时，不把正在跑的任务误判为僵尸。"""
+    db, job = _zombie_job_db()
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: True)
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: None)
+    assert service._task_is_stalled(db, job) is False
+
+
+def test_list_jobs_corrects_revoked_zombie(monkeypatch) -> None:
+    """列表查询兜底：Celery REVOKED 但 DB processing 的任务自动纠正。"""
+    db, job = _zombie_job_db()
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "REVOKED")
+
+    result = service.list_jobs(db)
+
+    assert result.total == 1
+    assert result.items[0].status == "cancelled"
+    db.refresh(job)
+    assert job.status == "cancelled" and job.finished_at is not None
+
+
+def test_get_job_detail_corrects_failed_zombie(monkeypatch) -> None:
+    """详情查询兜底：Celery FAILURE 但 DB processing 的任务纠正为 failed。"""
+    db, job = _zombie_job_db()
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "FAILURE")
+
+    detail = service.get_job_detail(db, job.id)
+
+    assert detail.status == "failed"
+    assert "Celery FAILURE" in (detail.error_message or "")
+    db.refresh(job)
+    assert job.stage == "failed"
+
+
+def test_delete_job_allows_stalled_processing_after_cancel(monkeypatch) -> None:
+    """已发取消且无执行者：processing 任务也能删除，不再死锁。"""
+    db, job = _zombie_job_db(cancel_requested=True)
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: False)
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "REVOKED")
+
+    service.delete_job(db, job.id, actor_user_id="tester")
+
+    assert job.is_deleted is True
+    assert job.status == "cancelled"
+
+
+def test_delete_job_still_blocks_live_task(monkeypatch) -> None:
+    """任务确实在跑时仍拒绝删除，避免删掉正在写库的任务。"""
+    from fastapi import HTTPException
+
+    db, job = _zombie_job_db(cancel_requested=True)
+    monkeypatch.setattr(service, "wind_worker_online", lambda db: True)
+    monkeypatch.setattr(service, "celery_task_state", lambda task_id: "PROGRESS")
+
+    with pytest.raises(HTTPException) as exc:
+        service.delete_job(db, job.id, actor_user_id="tester")
+
+    assert exc.value.status_code == 409
+    assert job.is_deleted is False

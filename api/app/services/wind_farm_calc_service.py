@@ -63,6 +63,9 @@ PREP_FILE_FIELDS = {
 
 _ACTIVE_STATUSES = ("pending", "processing")
 
+# Celery 终态：worker 不会再执行该任务，DB 若仍停在 processing/pending 即为僵尸。
+_CELERY_TERMINAL_STATES = frozenset({"SUCCESS", "FAILURE", "REVOKED", "EXPIRED", "IGNORED"})
+
 
 def _settings():
     return get_settings()
@@ -293,6 +296,98 @@ def _celery_worker_for_queue(queue_name: str) -> str | None:
     return None
 
 
+def celery_task_state(task_id: str | None) -> str | None:
+    """读取 Celery 任务状态；无 task_id 或结果后端不可用时返回 None。
+
+    独立成函数以便单测注入 REVOKED / 未知 id 等场景，也避免查询、取消、删除路径
+    直接耦合 celery_app。
+    """
+    if not task_id:
+        return None
+    try:
+        from ..core.celery_app import celery_app as _celery_app
+
+        raw = _celery_app.AsyncResult(task_id).state
+    except Exception:  # noqa: BLE001 - 结果后端不可用不应阻塞查询/取消/删除
+        return None
+    return str(raw).upper() if raw else None
+
+
+def wind_worker_online(db: Session | None) -> bool:
+    """是否有在线且订阅 wind_farm_calc 队列的 worker。
+
+    注册表心跳可能有滞后或根本没记录队列，注册表查不到时一律用 Celery 控制消息兜底，
+    避免把仍在运行的任务误判为「worker 离线」而直接写成已取消。
+    """
+    worker_name, _ = _online_wind_workers(db)
+    if worker_name is None:
+        worker_name = _celery_worker_for_queue(_settings().wind_farm_calc_queue or "wind_farm_calc")
+    return worker_name is not None
+
+
+def _finalize_terminal_job(
+    db: Session, job: WindFarmCalcJob, *, status: str, error_message: str
+) -> None:
+    """API 兜底把僵尸任务写成终态：worker 已不在，不会再有人轮询取消标志回写。"""
+    job.status = status
+    job.stage = "cancelled" if status == "cancelled" else "failed"
+    job.error_message = error_message[:3000]
+    now = utcnow()
+    job.finished_at = now
+    if job.started_at:
+        # SQLite 测试库会把 DateTime(timezone=True) 读成 naive，统一到同一时区再相减。
+        started = job.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=now.tzinfo)
+        job.duration_seconds = round(max(0.0, (now - started).total_seconds()), 3)
+    job.update_date = now
+    db.commit()
+
+
+def _task_is_stalled(db: Session, job: WindFarmCalcJob) -> bool:
+    """任务是否已无真实执行者：无 task_id / Celery 终态 / 执行 worker 离线。
+
+    软撤销 terminate=False 只能阻止尚未开始的任务；运行中的任务靠 worker 轮询
+    cancel_requested 自行收尾。若 worker/任务已不存在，则需要由 API 直接写终态。
+    """
+    if not job.task_id:
+        return True
+    if not wind_worker_online(db):
+        return True
+    return celery_task_state(job.task_id) in _CELERY_TERMINAL_STATES
+
+
+def reconcile_stale_jobs(db: Session, jobs: list[WindFarmCalcJob]) -> int:
+    """对比 Celery 与 DB：Celery 已终止但 DB 仍 pending/processing 的自动纠正。
+
+    仅在状态明确为终态时才纠正，避免结果后端短暂抖动把正在跑的任务误判为失败。
+    """
+    changed = 0
+    for job in jobs:
+        if job.status not in _ACTIVE_STATUSES:
+            continue
+        state = celery_task_state(job.task_id)
+        if state not in _CELERY_TERMINAL_STATES:
+            continue
+        if state == "REVOKED":
+            _finalize_terminal_job(
+                db, job, status="cancelled",
+                error_message="任务已撤销（Celery REVOKED），状态已自动同步",
+            )
+        elif state == "SUCCESS":
+            _finalize_terminal_job(
+                db, job, status="failed",
+                error_message="任务已完成但结果未落库（Celery SUCCESS），请重新提交",
+            )
+        else:
+            _finalize_terminal_job(
+                db, job, status="failed",
+                error_message=f"任务已结束（Celery {state}）但状态未回写，已自动同步",
+            )
+        changed += 1
+    return changed
+
+
 def get_engine_info(db: Session | None = None) -> WindFarmCalcEngineInfo:
     """引擎信息 = 共享卷 exe（API 检查） + 执行 worker 的 Wine（worker 探测缓存）。"""
     configured = _settings().wind_farm_calc_executable or ""
@@ -436,6 +531,19 @@ def list_jobs(
     limit: int = 20,
     offset: int = 0,
 ) -> WindFarmCalcJobListResponse:
+    # 列表是前端 4s 轮询入口：先纠正僵尸任务再统计，避免「计算中」永不结束、也删不掉。
+    active_rows = (
+        db.execute(
+            select(WindFarmCalcJob).where(
+                WindFarmCalcJob.is_deleted.is_(False),
+                WindFarmCalcJob.status.in_(_ACTIVE_STATUSES),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    reconcile_stale_jobs(db, list(active_rows))
+
     filters: list[Any] = [WindFarmCalcJob.is_deleted.is_(False)]
     if keyword:
         pattern = f"%{keyword.strip()}%"
@@ -469,6 +577,7 @@ def list_jobs(
 
 def get_job_detail(db: Session, job_id: str) -> WindFarmCalcJobDetail:
     job = _get_job_or_404(db, job_id)
+    reconcile_stale_jobs(db, [job])
     return WindFarmCalcJobDetail(
         **_summary(job).model_dump(),
         engine_path=job.engine_path,
@@ -585,6 +694,19 @@ def get_log_info(db: Session, job_id: str) -> WindFarmCalcLogResponse:
 # ---------------------------------------------------------------------------
 # 创建 / 取消 / 删除
 # ---------------------------------------------------------------------------
+def _revoke_task(task_id: str) -> None:
+    """软撤销（terminate=False）：只阻止尚未开始的任务；运行中的任务由 worker 轮询取消标志收尾。
+
+    不启用 terminate=True，避免误杀同 worker 上的其它任务。
+    """
+    try:
+        from ..core.celery_app import celery_app as _celery_app
+
+        _celery_app.control.revoke(task_id, terminate=False)
+    except Exception:  # noqa: BLE001 - broker 不可用时仍有 cancel_requested 标志兜底
+        pass
+
+
 def _dispatch_task(job_id: str) -> str | None:
     from ..core.celery_app import celery_app as _celery_app
 
@@ -689,13 +811,16 @@ def cancel_job(db: Session, job_id: str, *, actor_user_id: str) -> WindFarmCalcC
     job.update_user = actor_user_id
     job.update_date = utcnow()
     db.commit()
-    if job.task_id:
-        try:
-            from ..core.celery_app import celery_app as _celery_app
 
-            _celery_app.control.revoke(job.task_id, terminate=False)
-        except Exception:  # noqa: BLE001 - revoke 失败时工作进程仍会轮询取消标志
-            pass
+    # 软撤销依赖 worker 轮询取消标志；worker/任务已不存在时没人回写，必须在此直接写终态。
+    stalled = _task_is_stalled(db, job)
+    if job.task_id:
+        _revoke_task(job.task_id)
+    if stalled:
+        _finalize_terminal_job(
+            db, job, status="cancelled",
+            error_message="任务已停止（Celery 任务已终止或执行 worker 离线），已按取消处理",
+        )
     write_audit_log(
         db,
         action="wind_farm_calc.cancel",
@@ -709,9 +834,16 @@ def cancel_job(db: Session, job_id: str, *, actor_user_id: str) -> WindFarmCalcC
 def delete_job(db: Session, job_id: str, *, actor_user_id: str) -> None:
     job = _get_job_or_404(db, job_id)
     if job.status in _ACTIVE_STATUSES:
-        raise HTTPException(
-            status_code=http_status.HTTP_409_CONFLICT, detail="任务仍在运行，请先取消再删除"
-        )
+        # 已发取消且实际无执行者的僵尸任务：先纠正为 cancelled，再放行删除，避免死锁。
+        if job.cancel_requested and _task_is_stalled(db, job):
+            _finalize_terminal_job(
+                db, job, status="cancelled",
+                error_message="任务已停止，按已取消处理，允许删除",
+            )
+        else:
+            raise HTTPException(
+                status_code=http_status.HTTP_409_CONFLICT, detail="任务仍在运行，请先取消再删除"
+            )
     job.is_deleted = True
     job.update_user = actor_user_id
     job.update_date = utcnow()
