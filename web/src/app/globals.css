@@ -5850,7 +5850,48 @@ body {
   min-height: var(--admin-atp-params-table-body-min-height, 180px);
 }
 
+/* LP-162: 测试线路管理页对齐线路管理 / atp 参数页布局（ModoTabs + list-pane + 分页钉底） */
+.admin-atp-test-lines-list-pane {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 12px;
+}
 
+.admin-atp-test-lines-table-view {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* antd v6：Table loading 为 .ant-spin > .ant-spin-container 单层包裹；
+   保持 flex 链不断，分页才能由 margin-top:auto 推到面板底部。 */
+.admin-atp-test-lines-list-pane .admin-atp-test-lines-table-view .ant-table-wrapper,
+.admin-atp-test-lines-list-pane .admin-atp-test-lines-table-view .ant-spin,
+.admin-atp-test-lines-list-pane .admin-atp-test-lines-table-view .ant-spin-container {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.admin-atp-test-lines-list-pane .admin-atp-test-lines-table-view .ant-table {
+  flex: 0 0 auto;
+}
+
+.admin-atp-test-lines-list-pane .admin-atp-test-lines-table-view .ant-table-body {
+  min-height: var(--admin-atp-test-lines-table-body-min-height, 180px);
+}
+
+.admin-atp-test-lines-list-pane .admin-atp-test-lines-table-view .ant-table-pagination {
+  margin: auto 0 8px !important;
+  flex-shrink: 0;
+}
 
 /* LP-322: 双视图页面列表分页条与卡片分页一致，贴面板底 8px。
    列表视图容器的 flex 撑高把 .ant-table-wrapper 拉满，而 JS 表体高度按 antd 默认

@@ -8,7 +8,7 @@
  *
  * 页面结构：筛选栏 → 列表（分页钉底）→ 编辑抽屉 / 派生弹窗 / 装配预览 / 引用清单。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   Alert,
   App,
@@ -37,6 +37,7 @@ import type { ColumnsType } from "antd/es/table";
 
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
+import { ModoTabs } from "@/components/biz/modo-tabs";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
 import { AtpTestLineDeriveModal } from "@/components/atp-test-lines/atp-test-line-derive-modal";
@@ -59,7 +60,11 @@ import {
 
 const { Text } = Typography;
 
+const LIST_TAB_KEY = "list";
 const TABLE_MIN_SCROLL_Y = 180;
+const TABLE_ESTIMATED_HEADER_HEIGHT = 56;
+const TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
+const TABLE_BOTTOM_GAP = 8;
 
 type Filters = {
   keyword: string;
@@ -92,6 +97,7 @@ export default function AtpTestLinesPage() {
   const [keywordInput, setKeywordInput] = useState("");
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
+  const { current: paginationCurrent, pageSize: paginationPageSize } = pagination;
   const [tableScrollY, setTableScrollY] = useState(TABLE_MIN_SCROLL_Y);
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
 
@@ -120,20 +126,45 @@ export default function AtpTestLinesPage() {
     tower_type: "tower_type",
   });
 
-  // 表格高度自适应视口（口径与其它管理页一致：锚点底边推导）
+  // 表格高度自适应视口：口径与线路管理 / atp 参数页一致，按列表面板 padding-box 底边推导。
+  // 不用 anchor 自身高度反推（会被表体 min-height 撑大 → 正反馈），也不用 window.innerHeight
+  // （漏掉标签栏与面板底部 padding → 多余滚动条 / 分页不贴底）。
+  const updateTableScrollHeight = useCallback(() => {
+    if (typeof window === "undefined") {
+      return TABLE_MIN_SCROLL_Y;
+    }
+    const anchor = tableScrollAnchorRef.current;
+    if (!anchor) {
+      return TABLE_MIN_SCROLL_Y;
+    }
+    const anchorTop = anchor.getBoundingClientRect().top;
+    const pane = anchor.closest<HTMLElement>(".admin-atp-test-lines-list-pane");
+    const container = pane ?? document.documentElement;
+    const containerRect = container.getBoundingClientRect();
+    const containerPadBottom = Number.parseFloat(getComputedStyle(container).paddingBottom) || 0;
+    const header = anchor.querySelector<HTMLElement>(".ant-table-header");
+    const paginationEl = anchor.querySelector<HTMLElement>(".ant-table-pagination");
+    const headerHeight = header?.getBoundingClientRect().height ?? TABLE_ESTIMATED_HEADER_HEIGHT;
+    const paginationHeight = paginationEl?.getBoundingClientRect().height ?? TABLE_ESTIMATED_PAGINATION_HEIGHT;
+    const available = containerRect.bottom - containerPadBottom - anchorTop - TABLE_BOTTOM_GAP;
+    // 表格内建分页：预留 16px 上间距 + 4px 余量，分页由 CSS margin-top:auto 钉在面板底部
+    const nextHeight = Math.floor(available - headerHeight - paginationHeight - 16 - 4);
+    return Math.max(TABLE_MIN_SCROLL_Y, nextHeight);
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const measure = () => {
-      const anchor = tableScrollAnchorRef.current;
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      const available = window.innerHeight - rect.top - 190;
-      setTableScrollY(Math.max(TABLE_MIN_SCROLL_Y, Math.floor(available)));
+    const onViewportChange = () => {
+      window.requestAnimationFrame(() => setTableScrollY(updateTableScrollHeight()));
     };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
+    window.addEventListener("resize", onViewportChange);
+    return () => window.removeEventListener("resize", onViewportChange);
+  }, [updateTableScrollHeight]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setTableScrollY(updateTableScrollHeight()));
+    return () => window.cancelAnimationFrame(frame);
+  }, [updateTableScrollHeight, rows.length, loading, paginationCurrent, paginationPageSize]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -463,130 +494,29 @@ export default function AtpTestLinesPage() {
   );
 
   return (
-    <div className="modo-page-card">
-      <div className="admin-filter-bar">
-        <Form layout="inline">
-          <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-            <Input
-              allowClear
-              value={keywordInput}
-              placeholder={t("代码/名称/说明")}
-              onChange={(event) => setKeywordInput(event.currentTarget.value)}
-              onPressEnter={() => {
-                setFilters((prev) => ({ ...prev, keyword: keywordInput }));
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-            />
-          </Form.Item>
-
-          <Form.Item label={t("电压")} style={{ marginBottom: 0 }}>
-            <AutoComplete
-              allowClear
-              style={{ width: 100 }}
-              placeholder={t("全部")}
-              value={filters.voltage_level}
-              options={optionMap.voltage_level ?? []}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, voltage_level: value || undefined }));
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-            />
-          </Form.Item>
-
-          <Form.Item label={t("塔型")} style={{ marginBottom: 0 }}>
-            <AutoComplete
-              allowClear
-              style={{ width: 120 }}
-              placeholder={t("全部")}
-              value={filters.tower_type}
-              options={optionMap.tower_type ?? []}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, tower_type: value || undefined }));
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-            />
-          </Form.Item>
-
-          <Form.Item label={t("避雷线")} style={{ marginBottom: 0 }}>
-            <Select
-              allowClear
-              style={{ width: 118 }}
-              placeholder={t("全部")}
-              value={filters.shield_wire}
-              options={SHIELD_WIRE_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, shield_wire: value }));
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-            />
-          </Form.Item>
-
-          <Form.Item label={t("状态")} style={{ marginBottom: 0 }}>
-            <Select
-              allowClear
-              style={{ width: 100 }}
-              placeholder={t("全部")}
-              value={filters.status}
-              options={(Object.keys(TEST_LINE_STATUS_META) as AtpTestLineStatus[]).map((key) => ({
-                value: key,
-                label: t(TEST_LINE_STATUS_META[key].label),
-              }))}
-              onChange={(value) => {
-                setFilters((prev) => ({ ...prev, status: value }));
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-            />
-          </Form.Item>
-
-          <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-            <Button
-              type="primary"
-              htmlType="button"
-              icon={<SearchOutlined />}
-              loading={loading}
-              className="admin-search-btn"
-              onClick={() => {
-                setFilters((prev) => ({ ...prev, keyword: keywordInput }));
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-            >
-              {t("查询")}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ModoTabs
+        type="editable-card"
+        hideAdd
+        activeKey={LIST_TAB_KEY}
+        className="modo-page-tabs"
+        tabBarExtraContent={
+          <Space size={8}>
+            <Button type="primary" htmlType="button" icon={<PlusOutlined />} onClick={() => void openEditor()}>
+              {t("手工新建")}
             </Button>
-          </Form.Item>
-
-          {hasFilter ? (
-            <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-              <Button
-                htmlType="button"
-                onClick={() => {
-                  setKeywordInput("");
-                  setFilters(EMPTY_FILTERS);
-                  setPagination((prev) => ({ ...prev, current: 1 }));
-                }}
-              >
-                {t("清除筛选")}
-              </Button>
-            </Form.Item>
-          ) : null}
-
-          <Form.Item style={{ marginBottom: 0, marginInlineStart: "auto" }}>
-            <Space>
-              <Button htmlType="button" icon={<PlusOutlined />} onClick={() => void openEditor()}>
-                {t("手工新建")}
-              </Button>
-              <Button
-                type="primary"
-                htmlType="button"
-                disabled={!canManage}
-                onClick={() => {
-                  setDeriveInitial(
-                    filters.voltage_level || filters.tower_type || filters.shield_wire
-                      ? {
-                          voltage_level: filters.voltage_level,
-                          tower_type: filters.tower_type,
-                          shield_wire: filters.shield_wire,
-                        }
-                      : null,
+            <Button
+              htmlType="button"
+              disabled={!canManage}
+              onClick={() => {
+                setDeriveInitial(
+                  filters.voltage_level || filters.tower_type || filters.shield_wire
+                    ? {
+                        voltage_level: filters.voltage_level,
+                        tower_type: filters.tower_type,
+                        shield_wire: filters.shield_wire,
+                      }
+                    : null,
                   );
                   setDeriveOpen(true);
                 }}
@@ -594,46 +524,166 @@ export default function AtpTestLinesPage() {
                 {t("派生")}
               </Button>
             </Space>
-          </Form.Item>
-        </Form>
-      </div>
+        }
+        items={[
+          {
+            key: LIST_TAB_KEY,
+            label: t("测试线路列表"),
+            closable: false,
+            children: (
+              <div className="modo-page-card admin-atp-test-lines-list-pane">
+                <div className="admin-filter-bar">
+                  <Form layout="inline">
+                    <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                      <Input
+                        allowClear
+                        value={keywordInput}
+                        placeholder={t("代码/名称/说明")}
+                        onChange={(event) => setKeywordInput(event.currentTarget.value)}
+                        onPressEnter={() => {
+                          setFilters((prev) => ({ ...prev, keyword: keywordInput }));
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                      />
+                    </Form.Item>
 
-      {listError ? (
-        <Alert type="error" showIcon style={{ marginBottom: 12 }} message={t("加载失败")} description={listError} />
-      ) : null}
+                    <Form.Item label={t("电压")} style={{ marginBottom: 0 }}>
+                      <AutoComplete
+                        allowClear
+                        style={{ width: 100 }}
+                        placeholder={t("全部")}
+                        value={filters.voltage_level}
+                        options={optionMap.voltage_level ?? []}
+                        onChange={(value) => {
+                          setFilters((prev) => ({ ...prev, voltage_level: value || undefined }));
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                      />
+                    </Form.Item>
 
-      <div ref={tableScrollAnchorRef} className="flex min-h-0 flex-1 flex-col">
-        <Table<AtpTestLineSummary>
-          rowKey="id"
-          size="small"
-          loading={loading || detailLoading}
-          dataSource={rows}
-          columns={columns}
-          tableLayout="fixed"
-          scroll={{ x: 1500, y: tableScrollY }}
-          pagination={modoTablePagination({
-            current: pagination.current,
-            pageSize: pagination.pageSize,
-            total: Math.max(total, 1),
-            onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
-          })}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <Space direction="vertical" size={4}>
-                    <Text type="secondary">{t("还没有测试线路。")}</Text>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      {t("建议从「派生」开始：按真实杆塔或按模型派生，几何一次填全。")}
-                    </Text>
-                  </Space>
-                }
-              />
+                    <Form.Item label={t("塔型")} style={{ marginBottom: 0 }}>
+                      <AutoComplete
+                        allowClear
+                        style={{ width: 120 }}
+                        placeholder={t("全部")}
+                        value={filters.tower_type}
+                        options={optionMap.tower_type ?? []}
+                        onChange={(value) => {
+                          setFilters((prev) => ({ ...prev, tower_type: value || undefined }));
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item label={t("避雷线")} style={{ marginBottom: 0 }}>
+                      <Select
+                        allowClear
+                        style={{ width: 118 }}
+                        placeholder={t("全部")}
+                        value={filters.shield_wire}
+                        options={SHIELD_WIRE_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))}
+                        onChange={(value) => {
+                          setFilters((prev) => ({ ...prev, shield_wire: value }));
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item label={t("状态")} style={{ marginBottom: 0 }}>
+                      <Select
+                        allowClear
+                        style={{ width: 100 }}
+                        placeholder={t("全部")}
+                        value={filters.status}
+                        options={(Object.keys(TEST_LINE_STATUS_META) as AtpTestLineStatus[]).map((key) => ({
+                          value: key,
+                          label: t(TEST_LINE_STATUS_META[key].label),
+                        }))}
+                        onChange={(value) => {
+                          setFilters((prev) => ({ ...prev, status: value }));
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
+                      <Button
+                        type="primary"
+                        htmlType="button"
+                        icon={<SearchOutlined />}
+                        loading={loading}
+                        className="admin-search-btn"
+                        onClick={() => {
+                          setFilters((prev) => ({ ...prev, keyword: keywordInput }));
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                      >
+                        {t("查询")}
+                      </Button>
+                    </Form.Item>
+
+                    {hasFilter ? (
+                      <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
+                        <Button
+                          htmlType="button"
+                          onClick={() => {
+                            setKeywordInput("");
+                            setFilters(EMPTY_FILTERS);
+                            setPagination((prev) => ({ ...prev, current: 1 }));
+                          }}
+                        >
+                          {t("清除筛选")}
+                        </Button>
+                      </Form.Item>
+                    ) : null}
+                  </Form>
+                </div>
+
+                {listError ? (
+                  <Alert type="error" showIcon style={{ marginBottom: 12 }} message={t("加载失败")} description={listError} />
+                ) : null}
+
+                <div
+                  ref={tableScrollAnchorRef}
+                  className="admin-atp-test-lines-table-view"
+                  style={{ "--admin-atp-test-lines-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
+                >
+                  <Table<AtpTestLineSummary>
+                    rowKey="id"
+                    size="small"
+                    loading={loading || detailLoading}
+                    dataSource={rows}
+                    columns={columns}
+                    tableLayout="fixed"
+                    scroll={{ x: 1500, y: tableScrollY }}
+                    pagination={modoTablePagination({
+                      current: pagination.current,
+                      pageSize: pagination.pageSize,
+                      total: Math.max(total, 1),
+                      onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
+                    })}
+                    locale={{
+                      emptyText: (
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description={
+                            <Space direction="vertical" size={4}>
+                              <Text type="secondary">{t("还没有测试线路。")}</Text>
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                {t("建议从「派生」开始：按真实杆塔或按模型派生，几何一次填全。")}
+                              </Text>
+                            </Space>
+                          }
+                        />
+                      ),
+                    }}
+                  />
+                </div>
+              </div>
             ),
-          }}
-        />
-      </div>
+          },
+        ]}
+      />
 
       <AtpTestLineEditor
         open={editorOpen}
