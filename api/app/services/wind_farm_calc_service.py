@@ -63,6 +63,18 @@ PREP_FILE_FIELDS = {
 
 _ACTIVE_STATUSES = ("pending", "processing")
 
+# 进度阶段的日志文案（与 report(percent, stage) 的 stage 对应）
+_STAGE_LABELS = {
+    "fetching": "取数",
+    "preflight": "预检",
+    "running": "核心计算",
+    "parsing": "解析结果",
+    "saving": "保存结果",
+    "done": "完成",
+    "cancelled": "已取消",
+    "failed": "失败",
+}
+
 # Celery 终态：worker 不会再执行该任务，DB 若仍停在 processing/pending 即为僵尸。
 _CELERY_TERMINAL_STATES = frozenset({"SUCCESS", "FAILURE", "REVOKED", "EXPIRED", "IGNORED"})
 
@@ -934,16 +946,27 @@ def run_job(
     job.started_at = utcnow()
     db.commit()
 
+    def log(text: str) -> None:
+        if on_log:
+            on_log(text)
+
+    # 进度与日志联动：阶段切换或每推进 10% 写一条，避免日志与页面进度条脱节。
+    last_logged = [-1, ""]
+
     def report(percent: int, stage: str) -> None:
         job.progress = int(max(0, min(100, percent)))
         job.stage = stage
         db.commit()
         if on_progress:
             on_progress(job.progress, stage)
-
-    def log(text: str) -> None:
-        if on_log:
-            on_log(text)
+        if (
+            stage != last_logged[1]
+            or job.progress - last_logged[0] >= 10
+            or job.progress >= 100
+        ):
+            last_logged[0] = job.progress
+            last_logged[1] = stage
+            log(f"[进度] {_STAGE_LABELS.get(stage, stage)} {job.progress}%")
 
     engine = resolve_engine(job.engine_path)
     if not engine:
@@ -973,6 +996,16 @@ def run_job(
     params = checked.params
     assert params is not None
 
+    # 逐风机元信息（编号/经纬度/回路）提前取出，供 stdout 过程日志与结果明细复用。
+    prep_turbines = {
+        row.seq: row
+        for row in db.execute(
+            select(WindDataPrepTurbine)
+            .where(WindDataPrepTurbine.batch_id == batch.id)
+            .order_by(WindDataPrepTurbine.seq.asc())
+        ).scalars().all()
+    }
+
     stdout_path = workdir / "stdout.log"
     output_path = workdir / "file_out.txt"
     env = {**os.environ}
@@ -982,10 +1015,56 @@ def run_job(
     command = [wine_binary, engine]
     log(f"启动计算：exe={engine}，工作目录={workdir}，N={params.n}，S={params.s}")
 
-    state: dict[str, Any] = {"marks": 0, "lines": 0, "tail": deque(maxlen=25)}
+    state: dict[str, Any] = {
+        "marks": 0,
+        "lines": 0,
+        "tail": deque(maxlen=25),
+        "done": 0,
+        "turbine_started": False,
+        "turbine_started_at": 0.0,
+    }
     state_lock = threading.Lock()
     total_marks = max(1, checked.grid_rows * calc.CURRENT_LEVELS)
     last_reported = -1
+
+    def _log_turbine_start(seq: int) -> None:
+        prep = prep_turbines.get(seq)
+        label = f"编号 {prep.turbine_no}" if prep and prep.turbine_no else f"序号 {seq}"
+        coord = f"，经度 {prep.lon:.6f}，纬度 {prep.lat:.6f}" if prep is not None else ""
+        log(f"[风机 {seq}/{params.n}] 开始计算（{label}{coord}）")
+
+    def _emit_turbine_progress(marks: int) -> None:
+        """按 stdout 的 ``I = `` 标记推断逐风机进度并输出结构化日志。
+
+        样本核对（50 台风机）：核心程序每台打印 150 个雷电流档位标记
+        ``I = 1.000000`` … ``I = 150.000000``，总标记数 = N × CURRENT_LEVELS，
+        因此每累计 CURRENT_LEVELS 个标记即完成一台风机。
+        """
+        if marks <= 0:
+            return
+        with state_lock:
+            first = not state["turbine_started"]
+            if first:
+                state["turbine_started"] = True
+                state["turbine_started_at"] = time.monotonic()
+            prev_done = int(state["done"])
+            done = min(params.n, marks // calc.CURRENT_LEVELS)
+            if done > prev_done:
+                state["done"] = done
+        if first:
+            _log_turbine_start(1)
+        if done > prev_done:
+            for seq in range(prev_done + 1, done + 1):
+                elapsed = time.monotonic() - state["turbine_started_at"]
+                log(
+                    f"[风机 {seq}/{params.n}] 完成"
+                    f"（雷电流档位扫描 {calc.CURRENT_LEVELS}/{calc.CURRENT_LEVELS}，"
+                    f"耗时 {elapsed:.1f}s）"
+                )
+                state["turbine_started_at"] = time.monotonic()
+            nxt = done + 1
+            if nxt <= params.n:
+                _log_turbine_start(nxt)
 
     def read_stdout(pipe: Any) -> None:
         try:
@@ -997,6 +1076,8 @@ def run_job(
                         state["lines"] += 1
                         state["marks"] += calc.count_progress_marks(line)
                         state["tail"].append(line)
+                        marks = state["marks"]
+                    _emit_turbine_progress(marks)
         except Exception:  # noqa: BLE001 - 读取线程异常由主流程的 returncode 判定
             pass
 
@@ -1084,15 +1165,6 @@ def run_job(
         parsed = calc.parse_file_out(
             output_path.read_bytes(), s=params.s, expected_n=params.n
         )
-        turbine_meta = {
-            row.seq: (row.turbine_no, row.circuit)
-            for row in db.execute(
-                select(WindDataPrepTurbine)
-                .where(WindDataPrepTurbine.batch_id == batch.id)
-                .order_by(WindDataPrepTurbine.seq.asc())
-            ).scalars().all()
-        }
-
         stdout_key = f"wind-farm-calc/{job_id}/stdout.log"
         output_key = f"wind-farm-calc/{job_id}/file_out.txt"
         minio_storage.put_object(stdout_key, stdout_path.read_bytes(), content_type="text/plain")
@@ -1104,7 +1176,9 @@ def run_job(
         db.execute(WindFarmCalcResult.__table__.delete().where(WindFarmCalcResult.job_id == job.id))
         rows = []
         for row in parsed.rows:
-            turbine_no, circuit_no = turbine_meta.get(row.seq, (None, None))
+            prep = prep_turbines.get(row.seq)
+            turbine_no = prep.turbine_no if prep else None
+            circuit_no = prep.circuit if prep else None
             rows.append(
                 {
                     "id": uuid4().hex,
@@ -1124,6 +1198,15 @@ def run_job(
         if rows:
             db.execute(WindFarmCalcResult.__table__.insert(), rows)
 
+        # 结果解析完成后逐台输出明细，与详情页结果表/导出列一致，便于用户核对。
+        for idx, item in enumerate(rows, 1):
+            level = calc.RISK_LABELS.get(item["risk_level"], str(item["risk_level"]))
+            label = item["turbine_no"] or f"seq={item['seq']}"
+            log(
+                f"[结果 {idx}/{len(rows)}] 风机 {label}："
+                f"V={item['value_v']:.6f}，风险={level}，建议={item['suggestion_text']}"
+            )
+
         job.turbine_count = len(rows)
         job.risk_I_count = sum(1 for r in rows if r["risk_level"] == 1)
         job.risk_II_count = sum(1 for r in rows if r["risk_level"] == 2)
@@ -1134,13 +1217,11 @@ def run_job(
         job.farm_shutdown_count = sum(1 for r in rows if r["suggestion_code"] == 4)
         job.risk_mismatch_count = parsed.risk_mismatch_count
         job.status = "completed"
-        job.stage = "done"
-        job.progress = 100
         job.error_message = None
         job.finished_at = utcnow()
         job.duration_seconds = round(max(0.0, time.monotonic() - started), 3)
         job.update_date = utcnow()
-        db.commit()
+        report(100, "done")  # 内部 commit：所有字段一次落库，并同步写进度日志
         log(
             f"计算完成：{len(rows)} 台风机，风险 I/II/III/IV = "
             f"{job.risk_I_count}/{job.risk_II_count}/{job.risk_III_count}/{job.risk_IV_count}，"

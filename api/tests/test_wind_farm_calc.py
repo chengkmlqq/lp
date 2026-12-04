@@ -446,6 +446,111 @@ def test_service_run_job_end_to_end(tmp_path, monkeypatch) -> None:
     assert "停运(风电场)" in rows[1].raw_line
 
 
+def test_service_run_job_logs_per_turbine_progress_and_results(tmp_path, monkeypatch) -> None:
+    """LP-166：stdout 每 150 个 I= 标记视为一台风机，输出开始/完成与结果明细日志。"""
+    import io
+    import subprocess
+    from pathlib import Path
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import Base
+    from app.models.wind_data_prep import WindDataPrepBatch, WindDataPrepTurbine
+    from app.models.wind_farm_calc import WindFarmCalcJob
+
+    class FakePopen:
+        """假 Wine 子进程：两台风机各打印 150 个雷电流档位标记。"""
+
+        def __init__(self, command, cwd, stdout, stderr, env, start_new_session):  # type: ignore[no-untyped-def]
+            self.pid = 424243
+            self.returncode = None
+            self.stdout = io.BytesIO(
+                b"".join(
+                    f"I = {i}.000000\n".encode()
+                    for _ in range(2)
+                    for i in range(1, calc.CURRENT_LEVELS + 1)
+                )
+            )
+            Path(cwd, "file_out.txt").write_bytes(
+                _gbk_out(
+                    (1, "119.34", "25.23", "0.4", "I", "无"),
+                    (2, "119.35", "25.24", "2.0", "IV", "停运(风电场)"),
+                )
+            )
+            self._polled = False
+
+        def poll(self):  # type: ignore[no-untyped-def]
+            if not self._polled:
+                self.returncode = 0
+                self._polled = True
+            return self.returncode
+
+        def wait(self, timeout=None):  # type: ignore[no-untyped-def]
+            return self.poll()
+
+    exe = tmp_path / "wind_farm" / "FengLiFangLei-10.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"MZ")
+    fake_settings = SimpleNamespace(
+        wine_allowed_root=str(tmp_path),
+        wind_farm_calc_executable="wind_farm/FengLiFangLei-10.exe",
+        wind_farm_calc_queue="wind_farm_calc",
+        wine_binary_path="wine",
+        wind_farm_calc_exe_soft_timeout_seconds=60,
+        wind_farm_calc_exe_hard_timeout_seconds=120,
+    )
+    store: dict[str, bytes] = {}
+    monkeypatch.setattr(service, "get_settings", lambda: fake_settings)
+    monkeypatch.setattr(service, "_fetch_prep_files", lambda batch: _files(n=2))
+    monkeypatch.setattr(service.minio_storage, "put_object", lambda key, data, **kw: store.__setitem__(key, data))
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    db.add(WindDataPrepBatch(id="batch-log", name="测试批次", status="completed"))
+    db.add_all([
+        WindDataPrepTurbine(
+            id="t1", batch_id="batch-log", seq=1, turbine_no="WTG-01",
+            lon=119.34, lat=25.23, circuit=1,
+        ),
+        WindDataPrepTurbine(
+            id="t2", batch_id="batch-log", seq=2, turbine_no="WTG-02",
+            lon=119.35, lat=25.24, circuit=2,
+        ),
+    ])
+    db.add(WindFarmCalcJob(
+        id="job-log", name="测试计算", prep_batch_id="batch-log",
+        status="pending", stage="fetching", progress=0,
+    ))
+    db.commit()
+
+    logs: list[str] = []
+    progresses: list[tuple[int, str]] = []
+    result = service.run_job(
+        db, "job-log", task_id="fake-task",
+        on_progress=lambda p, s: progresses.append((p, s)), on_log=logs.append,
+    )
+
+    assert result["status"] == "completed"
+    joined = "\n".join(logs)
+    # 逐风机开始/完成（按 150 个雷电流档位标记推断）
+    assert "[风机 1/2] 开始计算（编号 WTG-01，经度 119.340000，纬度 25.230000）" in joined
+    assert "[风机 1/2] 完成（雷电流档位扫描 150/150" in joined
+    assert "[风机 2/2] 开始计算（编号 WTG-02，经度 119.350000，纬度 25.240000）" in joined
+    assert "[风机 2/2] 完成（雷电流档位扫描 150/150" in joined
+    # 进度与日志联动
+    assert any(line.startswith("[进度]") for line in logs)
+    assert progresses[-1] == (100, "done")
+    # 结果明细与详情页/导出一致
+    assert "[结果 1/2] 风机 WTG-01：V=0.400000，风险=I，建议=无" in joined
+    assert "[结果 2/2] 风机 WTG-02：V=2.000000，风险=IV，建议=停运(风电场)" in joined
+    # 既有汇总日志与原始 stdout 保留
+    assert any(line.startswith("计算完成：2 台风机") for line in logs)
+    assert store["wind-farm-calc/job-log/stdout.log"].count(b"I = ") == 300
+
+
 def test_probe_wine_engine_task_writes_cache(monkeypatch) -> None:
     """探测任务在 worker 内跑 `wine --version`，并把结果写回 Redis 缓存。"""
     from app.services.wine_probe import WineProbeResult
