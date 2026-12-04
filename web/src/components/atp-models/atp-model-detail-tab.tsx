@@ -42,7 +42,6 @@ import { packModelFilesZip } from "@/lib/atp-model-pack";
 import { publishStateMeta, resolvePublishState } from "@/lib/atp-model-state";
 import type {
   AtpAssetFileListResponse,
-  AtpAssetRunStatus,
   AtpAssetStatus,
   AtpAssetSummary,
   AtpAssetVersionCompareResponse,
@@ -82,21 +81,6 @@ function statusMeta(status: AtpAssetStatus, t: (s: string) => string): { text: s
       return { text: t("草稿"), chipClass: "is-muted" };
     default:
       return null;
-  }
-}
-
-function runStatusMeta(status: AtpAssetRunStatus | null, t: (s: string) => string): { text: string; className: string } {
-  switch (status) {
-    case "success":
-      return { text: t("成功"), className: "is-success" };
-    case "failed":
-      return { text: t("失败"), className: "is-danger" };
-    case "running":
-      return { text: t("运行中"), className: "is-running" };
-    case "pending":
-      return { text: t("排队中"), className: "is-running" };
-    default:
-      return { text: t("未运行"), className: "is-muted" };
   }
 }
 
@@ -422,7 +406,6 @@ export function AtpModelDetailTab({
   // 发布生命周期四态（2026-11-10）：新建 / 变更 / 已发布 / 下线
   const publishState = asset ? resolvePublishState(asset) : "new";
   const publishMeta = publishStateMeta(publishState, t);
-  const runStatus = runStatusMeta(asset?.last_run_status ?? null, t);
 
   const fileColumns: ColumnsType<AtpAssetFileListResponse["items"][number]> = [
     {
@@ -816,14 +799,6 @@ export function AtpModelDetailTab({
                       <div>
                         <dt>{t("避雷线")}</dt>
                         <dd>{asset.shield_wire === "without" ? t("无避雷线") : t("有避雷线")}</dd>
-                      </div>
-                      <div>
-                        <dt>{t("最近运行")}</dt>
-                        <dd>
-                          {asset.last_run_status
-                            ? `${runStatus.text} · ${formatDateTime(asset.last_run_date)}`
-                            : "-"}
-                        </dd>
                       </div>
                       <div>
                         <dt>{t("创建时间")}</dt>

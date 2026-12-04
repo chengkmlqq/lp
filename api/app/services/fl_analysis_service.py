@@ -1631,8 +1631,8 @@ def clean_job_run_artifacts(job_id: str) -> None:
     - legacy：     ``{atp_run_root}/{job_id}``
 
     每个任务跑完后至少命中其中一类；两类都尝试删除（``ignore_errors=True``，
-    目录不存在或删除失败都不会抛出）。资产测试运行目录由
-    ``atp_asset_test_service.cleanup_test_run_dir`` 单独负责，此处不处理。
+    目录不存在或删除失败都不会抛出）。资产测试运行目录已随模型测试功能下线，
+    此处不再涉及。
     """
     from .atp_asset_service import _resolve_engine_workdir
 

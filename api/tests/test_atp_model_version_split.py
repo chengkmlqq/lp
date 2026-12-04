@@ -2,7 +2,6 @@
 
 覆盖验收标准里能在 SQLite 内存库验证的部分：
   * ORM 拆分：AtpModel(atp_model) + AtpAssetVersion(atp_asset_version) + 新列/约束；
-  * 一步改名后 atp_asset_run.asset_id 外键指向新表且数据零孤儿；
   * /models 按模型聚合（1429 版本 → N 模型）、展示版本优先级、筛选/分页；
   * 决策 2：主表 code 去 -vN 且去重、版本表 version_code 原样保留旧 code；
   * 双写过渡：atp_model 存在时 create/fork 回填 model_id + version_code，
@@ -24,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 warnings.filterwarnings("ignore", category=Warning)
 
 from app.core.database import Base  # noqa: E402
-from app.models.atp_asset import AtpAsset, AtpAssetRun, AtpAssetVersion, AtpModel  # noqa: E402
+from app.models.atp_asset import AtpAsset, AtpAssetVersion, AtpModel  # noqa: E402
 from app.models.dimension_item import DimensionItem  # noqa: E402
 from app.models.dimension_type import DimensionType  # noqa: E402
 from app.models.user import User  # noqa: E402
@@ -39,7 +38,7 @@ def _utcnow() -> datetime:
 def _make_db(*, with_model_table: bool = True):
     engine = create_engine("sqlite+pysqlite:///:memory:")
     tables = [
-        AtpAssetVersion.__table__, AtpAssetRun.__table__,
+        AtpAssetVersion.__table__,
         DimensionItem.__table__, DimensionType.__table__, User.__table__,
     ]
     if with_model_table:
@@ -90,21 +89,6 @@ def test_orm_split_and_rename() -> None:
     model_cols = {c.name for c in AtpModel.__table__.columns}
     assert {"id", "code", "name", "description", "status", "voltage_level",
             "tower_type", "scene_type", "arrester_config", "shield_wire"} <= model_cols
-
-
-def test_fk_after_rename_points_to_version_table() -> None:
-    """三张外键表 FK 目标改指 atp_asset_version.id；asset_id 数据零孤儿。"""
-    fk_targets = {fk.target_fullname for fk in AtpAssetRun.__table__.foreign_keys}
-    assert "atp_asset_version.id" in fk_targets
-    db = _make_db(with_model_table=True)
-    v = _version(code="FK-1")
-    db.add(v)
-    db.flush()
-    db.add(AtpAssetRun(asset_id=v.id, status="pending"))
-    db.commit()
-    # 零孤儿：能 join 上版本行
-    assert db.scalar(select(func.count()).select_from(AtpAssetRun)) == 1
-    assert db.get(AtpAssetVersion, v.id) is not None
 
 
 # ───────────────────────── 决策 2：code 规则 ─────────────────────────

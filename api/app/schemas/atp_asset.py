@@ -6,8 +6,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 AtpAssetStatus = Literal["draft", "enabled", "disabled", "archived"]
-AtpAssetRunnerKind = Literal["atp", "egm", "hybrid"]
-AtpAssetRunStatus = Literal["pending", "running", "success", "failed"]
 AtpAssetEngineMode = Literal["wine", "native"]
 # ATPDraw 产物形态（2026-11-02）：决定仿真走 dat→lib 还是 pch 随包链路
 #   legacy: $INCLUDE + .lib（6.x/7.0/7.1）
@@ -61,8 +59,6 @@ class AtpAssetSummary(BaseModel):
     # 支持多个，展示在模型卡片左下角；PATCH 也可单独维护。
     tags: list[str] = Field(default_factory=list)
     shield_wire: str = "with"
-    # 模型级绑定的测试线路（单塔基准）：非空时测试默认用它
-    test_line_id: str | None = None
     # ATPDraw 产物形态（上传时判定，2026-11-02）
     model_format: AtpAssetModelFormat = "legacy"
     model_format_label: str | None = None
@@ -79,9 +75,6 @@ class AtpAssetSummary(BaseModel):
     test_date: datetime | None = None
     storage_mount_code: str | None = None
     storage_root_path: str | None = None
-    run_count: int = 0
-    last_run_status: AtpAssetRunStatus | None = None
-    last_run_date: datetime | None = None
     create_date: datetime
     create_user: str | None = None
     update_date: datetime
@@ -167,7 +160,6 @@ class AtpAssetCreateRequest(BaseModel):
     # 新建默认未发布，需在模型管理页显式「发布」后才参与仿真定位
     is_published: bool = False
     shield_wire: str = Field(default="with", max_length=16)
-    test_line_id: str | None = Field(default=None, max_length=32)
     storage_mount_code: str | None = Field(default=None, max_length=64)
     storage_root_path: str | None = Field(default=None, max_length=2048)
     # 标签（2026-11-10）：新建时即可配置，最多 8 个；发布接口不再接收标签
@@ -246,7 +238,6 @@ class AtpAssetUpdateRequest(BaseModel):
     release_notes: str | None = Field(default=None, max_length=1000)
     # 标签（2026-11-10）：整组覆盖；不传 = 不动，传 [] = 清空
     tags: list[str] | None = Field(default=None, max_length=MAX_TAGS)
-    test_line_id: str | None = Field(default=None, max_length=32)
     storage_mount_code: str | None = Field(default=None, max_length=64)
     storage_root_path: str | None = Field(default=None, max_length=2048)
 
@@ -293,54 +284,6 @@ class AtpAssetFileUploadResponse(BaseModel):
     success: bool = True
 
 
-class AtpAssetRunSummary(BaseModel):
-    id: str
-    asset_id: str
-    asset_code: str
-    asset_name: str
-    status: AtpAssetRunStatus
-    engine_mode: AtpAssetEngineMode
-    runner_kind: AtpAssetRunnerKind
-    task_id: str | None = None
-    storage_mount_code: str | None = None
-    storage_root_path: str | None = None
-    materialized_root_path: str | None = None
-    engine_command: str | None = None
-    working_dir: str | None = None
-    timeout_seconds: int
-    exit_code: int | None = None
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
-    duration_ms: int | None = None
-    error_message: str | None = None
-    stdout_size: int = 0
-    stderr_size: int = 0
-    create_date: datetime
-    create_user: str | None = None
-    # 操作人可读名（username 映射），前端「操作人」列展示；无则回落 create_user
-    create_user_name: str | None = None
-    # 测试运行的结果摘要（requested_stages / stages 判据 / compare.params_source 等）：
-    # 用于列表进度条回显与参数来源列；详情接口同样返回
-    result_summary_json: dict[str, Any] = Field(default_factory=dict)
-
-
-class AtpAssetRunDetail(AtpAssetRunSummary):
-    stdout_text: str | None = None
-    stderr_text: str | None = None
-    output_manifest_json: dict[str, Any] = Field(default_factory=dict)
-
-
-class AtpAssetRunListResponse(BaseModel):
-    items: list[AtpAssetRunSummary]
-    total: int
-
-
-class AtpAssetRunRequest(BaseModel):
-    timeout_seconds: int | None = Field(default=None, ge=1)
-    extra_args: list[str] = Field(default_factory=list, max_length=32)
-    environment: dict[str, str] = Field(default_factory=dict, max_length=16)
-
-
 class AtpEngineStatusResponse(BaseModel):
     mode: AtpAssetEngineMode
     available: bool
@@ -353,117 +296,3 @@ class AtpEngineStatusResponse(BaseModel):
     checks: dict[str, dict[str, Any]] = Field(default_factory=dict)
     error: str | None = None
 
-
-AtpAssetTestStage = Literal["materialize", "geometry", "simulate", "all"]
-AtpAssetTestParamsSource = Literal["template", "tower"]
-
-
-class AtpAssetTestRunRequest(BaseModel):
-    """ATP 资产「单模型测试」请求。
-
-    分段：``materialize``（物化 + 引擎文件）→ ``geometry``（DAT→LIB）→
-    ``simulate``（单次 ATP）。请求子集时依赖段会自动补齐
-    （simulate ⇒ geometry ⇒ materialize），产物记录里会区分「请求的段」。
-
-    对拍口径（必须显式给，禁止各自默认）：
-    ``current_ka`` 固定雷电流、``base_tower``/``profile`` 参数来源、
-    ``params_raw`` 与 C# harness 原样对照的输入串。
-    """
-
-    stages: list[AtpAssetTestStage] = Field(
-        default_factory=lambda: ["materialize", "geometry", "simulate"]
-    )
-    tower_kind: str | None = None
-    tower_no: str | None = None
-    voltage_kv: int | None = None
-    scene: str | None = None
-    # 用「测试线路（单塔基准）」执行：后端按快照装配 base_tower/profile。
-    # 2026-11-03 起这是**唯一**几何/工况来源；留空时按资产维度自动反查，
-    # 反查不到直接失败并引导去「测试线路」页创建。
-    test_line_id: str | None = None
-    # ⚠️ 以下字段 2026-11-03 起弃用（来源收敛为测试线路，见 create_test_run 校验）：
-    # 保留字段是为了让旧客户端/旧用例 params_json 能被解析，服务层会显式拒绝并
-    # 给出迁移提示，而不是静默忽略造成"看起来在跑、实际参数变了"。
-    # 从线路杆塔选择：由后端按塔组装 base_tower/profile（与「参数试算」同口径），
-    # 优先级高于显式传入的 base_tower/profile
-    line_tower_id: str | None = None
-    base_tower: dict[str, Any] = Field(default_factory=dict)
-    profile: dict[str, Any] = Field(default_factory=dict)
-    execution_options: dict[str, Any] = Field(default_factory=dict)
-    params_raw: str | None = None
-    current_ka: float | None = Field(default=31.0, gt=0)
-    timeout_seconds: int | None = Field(default=None, ge=1)
-    # ⚠️ 弃用：template（无杆塔模板默认值）模式已移除，字段仅保留解析兼容
-    params_source: AtpAssetTestParamsSource = "template"
-    # ⚠️ 弃用：随 template 模式移除，字段仅保留解析兼容
-    allow_incomplete_defaults: bool = False
-
-
-class AtpBatchTestRunRequest(BaseModel):
-    """ATP 资产「批量测试」请求：同一组测试参数应用到多个资产。"""
-
-    asset_ids: list[str] = Field(min_length=1, max_length=500)
-    # 公共测试参数（与单测 AtpAssetTestRunRequest 同语义）
-    stages: list[AtpAssetTestStage] = Field(
-        default_factory=lambda: ["materialize", "geometry", "simulate"]
-    )
-    tower_kind: str | None = None
-    tower_no: str | None = None
-    voltage_kv: int | None = None
-    scene: str | None = None
-    test_line_id: str | None = None
-    # ⚠️ 以下字段 2026-11-03 起弃用（来源收敛为测试线路），保留解析兼容、服务层显式拒绝
-    line_tower_id: str | None = None
-    base_tower: dict[str, Any] = Field(default_factory=dict)
-    profile: dict[str, Any] = Field(default_factory=dict)
-    execution_options: dict[str, Any] = Field(default_factory=dict)
-    params_raw: str | None = None
-    current_ka: float | None = Field(default=31.0, gt=0)
-    timeout_seconds: int | None = Field(default=None, ge=1)
-    params_source: AtpAssetTestParamsSource = "template"
-    allow_incomplete_defaults: bool = False
-
-
-class AtpBatchTestRunItem(BaseModel):
-    """批量测试中单个资产的运行摘要（含资产维度信息，便于报告分组）。"""
-
-    run_id: str
-    asset_id: str
-    asset_code: str
-    asset_name: str
-    voltage_level: str | None = None
-    tower_type: str | None = None
-    scene_type: str | None = None
-    arrester_config: str | None = None
-    status: AtpAssetRunStatus
-    duration_ms: int | None = None
-    error_message: str | None = None
-    result_summary_json: dict[str, Any] = Field(default_factory=dict)
-
-
-class AtpBatchTestRunSummary(BaseModel):
-    """批量测试的总体进度与报告。"""
-
-    batch_id: str
-    total: int
-    pending: int = 0
-    running: int = 0
-    success: int = 0
-    failed: int = 0
-    # 总报告：按电压/塔型/场景分组的通过率与闪络相数等
-    report: dict[str, Any] = Field(default_factory=dict)
-    items: list[AtpBatchTestRunItem] = Field(default_factory=list)
-    # 历史列表辅助字段(单批聚合视图;单批查询时可为空)
-    create_date: str | None = None
-    update_date: str | None = None
-    pass_rate: float | None = None
-    done: int | None = None
-    status: str | None = None
-    create_user: str | None = None
-
-
-class AtpBatchTestRunListResponse(BaseModel):
-    """批量测试历史记录列表(每批一条聚合)。"""
-
-    total: int = 0
-    items: list[AtpBatchTestRunSummary] = Field(default_factory=list)

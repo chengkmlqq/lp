@@ -2044,7 +2044,7 @@ def execute_external_waveform_tower_analysis(
     # 缺口修复（2026-09-28）：主链路此前完全不写相角 → 主任务相角 = 资产模板原值
     # （0/-120/-240 或 -90/-210/-330），而 C# 每次运行都改写为 电角度−90/−210/−330；
     # 110/220/500/750kV 模板原值 0/-120/-240 与 C# 改写值差 90°（1/4 工频周期），
-    # 足以翻转闪络相。模型测试链路（atp_asset_test_service）早已按此规则改写，此处补齐。
+    # 足以翻转闪络相。此处按 C# 规则补齐（原模型测试链路已下线）。
     # angle_deg 缺失时照 C# 语义用 0.0（无条件改写；模板已是 −90/−210/−330 时值不变，幂等）。
     from .atp_work_atp_slots import rewrite_electric_angle as _rewrite_electric_angle
 
@@ -2077,7 +2077,7 @@ def execute_external_waveform_tower_analysis(
         )
 
     # ── $PARAMETER 段规范化（2026-11-06 115/230 实测）──
-    # 与资产测试路径（atp_asset_test_service）同口径。LP 引擎是 2003-09-19 的 tpbig，
+    # 按与 C# 参数段处理一致的口径。LP 引擎是 2003-09-19 的 tpbig，
     # 不认 ATPDraw 7.2+ 的三样写法：`$$` 行尾注释、整数写法、超过 List31 的中间变量引用。
     # 不规范化时的实测表现（115/230 全部 INSERT 形态资产）：
     #   `Halt in POCKET. JTOKEN overflows limit KONST = 120.`

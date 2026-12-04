@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base
-from app.models.atp_asset import AtpAssetVersion, AtpAssetRun
+from app.models.atp_asset import AtpAssetVersion
 from app.models.file_storage import FileIndexEntry, FileStorageBackend, FileStorageMount
 from app.models.fl_analysis import (
     FlAnalysisJob,
@@ -66,7 +66,6 @@ def _build_sessionmaker():
             FileStorageMount.__table__,
             FileIndexEntry.__table__,
             AtpAssetVersion.__table__,
-            AtpAssetRun.__table__,
         ],
     )
     return sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)

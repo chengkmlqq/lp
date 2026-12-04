@@ -20,7 +20,7 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
 from app.core.database import Base  # noqa: E402
-from app.models.atp_asset import AtpAssetRun, AtpAssetVersion  # noqa: E402
+from app.models.atp_asset import AtpAssetVersion  # noqa: E402
 from app.models.atp_param_template import AtpParamGlobal, AtpParamTemplate  # noqa: E402
 from app.services.atp_asset_service import check_asset_slot_coverage  # noqa: E402
 from app.services.atp_param_resolver import (  # noqa: E402
@@ -152,7 +152,6 @@ def _session_with_tables() -> Session:
         bind=engine,
         tables=[
             AtpAssetVersion.__table__,
-            AtpAssetRun.__table__,
             AtpParamTemplate.__table__,
             AtpParamGlobal.__table__,
         ],

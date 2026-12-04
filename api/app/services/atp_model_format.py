@@ -627,8 +627,8 @@ def inspect_package(
     （对齐 C# 的 `1 delete_others.py`），入库文件不可能再带；别名引用（原 E013 →
     W012）是 ATPDraw 7.x 导出的常态，C# 与 LP 都在运行前按公式把真实值写进参数段，
     恒为噪音，2026-11-10 起不再生成。真正的兜底仍在仿真前：
-    atp_asset_test_service.stage_materialize 会在渲染 + 槽位覆盖 + 规范化之后复查
-    unresolved，仍有残留才拦截并报出具体参数名。
+    物化阶段会在渲染 + 槽位覆盖 + 规范化之后复查 unresolved，
+    仍有残留才拦截并报出具体参数名。
     """
     lower_map = _lower_index(members.keys())
     entry_key = lower_map.get(entry_name.lower())

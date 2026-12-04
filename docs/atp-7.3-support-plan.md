@@ -145,7 +145,6 @@ ATPDraw 从不清理历史 pch。
 | `atp_slot_scanner.py:51` `_PARAM_RE` | `^\s*([A-Z][A-Z0-9_]*)\s*=\s*(\S+)\s*$` | 对 `REIAMP_I =20000. $$` 会把 `$$` 当值；中间变量名被当槽位 |
 | `fl_analysis_external.py:939` `_CSHARP_EQUALS_PARAM_RE` | 同上，右侧限 `[A-Za-z0-9_]+` | 7.3 模板判不成 C# 等号模板 → 参数根本不会写进去 |
 | `fl_analysis_external.py:942` `_looks_like_csharp_equality_template` | 只看 `NAME=NAME_I` | 7.3 有 55 条带 `$$` 的行，采样判断可能失准 |
-| `atp_asset_test_service.py:1037` `apply_runtime_slots` | 写 `11K0` / `14XXSS` 用固定列宽 | 7.3 的槽位行格式不同，按偏移写会错列 |
 | `fl_analysis_external.py:1969` `_INCLUDE_PATH_RE` | 已支持 `.pch` | ✅ 无需改（2026-09-29 已修） |
 | `fl_analysis_external.py:2091` `_materialize_asset_files` | 遍历整个 storage_root | ✅ 只要 pch 能上传就会物化 |
 
@@ -346,23 +345,6 @@ ok = (
 | W003 | 警 | 中间变量 > List31=10（LP 会内联） |
 | W010 | 警 | 老版包内带 `.pch`（用不上，可删） |
 | W011 | 警 | `$INSERT` 的 pch 来自多个目录（可能混入别的工程） |
-
-### 7.3 仿真：按形态分路
-
-`atp_asset_test_service.py`：
-
-| 环节 | legacy | insert |
-|---|---|---|
-| `stage_materialize` | 原样 | 追加 `normalize_parameter_section`（去 `$$` / 整数补点 / 内联中间变量），解析不完整则中止 |
-| `stage_geometry` | `dat → LCC → pch → lib` | **跳过 LCC**，改为校验 `$INSERT` 的 pch 是否都已物化，缺一个直接中止 |
-| `apply_runtime_slots` | 写 `14XXSS` 固定列 | **跳过**（7.2+ 的 SOURCE 相角是 TACS 变量 `PHAGA_____`，按固定列写会错列） |
-| 几何对拍 | 比 4 个 `.lib` 的 sha256 | 比 `$INSERT` 引用 pch 的 sha256 |
-| 成功判据 | `rc==0 && pl4>0 && lis 无致命行` | 同左 |
-
-`fl_analysis_external.py`：
-- `_rewrite_includes` 的 `$INSERT` 分支改为「按文件名重构路径」，不再依赖 `D:\ATP\` 前缀
-  （`ATPDraw.ini` 的 `[Directories] ATP=` 有 `C:\` / `D:\` 两种写法；原正则对 C 盘不匹配
-  → 不重写 → 去读全局共享目录里别的工程的 pch，仿真照跑但几何错）
 
 ### 7.4 判定修正：`KILL = N` 此前是漏判的
 

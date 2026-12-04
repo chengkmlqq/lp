@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 warnings.filterwarnings("ignore", category=Warning)
 
 from app.core.database import Base  # noqa: E402
-from app.models.atp_asset import AtpAsset, AtpAssetRun, AtpAssetVersion, AtpModel  # noqa: E402
+from app.models.atp_asset import AtpAsset, AtpAssetVersion, AtpModel  # noqa: E402
 from app.models.dimension_item import DimensionItem  # noqa: E402
 from app.models.dimension_type import DimensionType  # noqa: E402
 from app.models.user import User  # noqa: E402
@@ -29,7 +29,7 @@ from app.services import atp_asset_service as svc  # noqa: E402
 def _make_db() -> Session:
     engine = create_engine("sqlite+pysqlite:///:memory:")
     tables = [
-        AtpAssetVersion.__table__, AtpAssetRun.__table__,
+        AtpAssetVersion.__table__,
         DimensionItem.__table__, DimensionType.__table__, User.__table__,
         AtpModel.__table__,
     ]

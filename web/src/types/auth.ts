@@ -1170,8 +1170,6 @@ export type AtpEngineStatusResponse = {
 export type AtpAssetStatus = "draft" | "enabled" | "disabled" | "archived" | "processing";
 /** 发布生命周期四态（2026-11-10）：新建 / 变更 / 已发布 / 下线 */
 export type AtpAssetPublishState = "new" | "changed" | "published" | "offline";
-export type AtpAssetRunnerKind = "atp" | "egm" | "hybrid";
-export type AtpAssetRunStatus = "pending" | "running" | "success" | "failed";
 
 /** ATPDraw 产物形态，决定仿真走 lib 还是 pch 链路（见后端 atp_model_format.py） */
 export type AtpAssetModelFormat = "legacy" | "insert" | "embed" | "plain";
@@ -1273,13 +1271,8 @@ export type AtpAssetSummary = {
   analysis_error?: string | null;
   analysis_started_at?: string | null;
   analysis_finished_at?: string | null;
-  /** 模型级绑定的测试线路（单塔基准）：非空时测试默认用它 */
-  test_line_id?: string | null;
   storage_mount_code: string | null;
   storage_root_path: string | null;
-  run_count: number;
-  last_run_status: AtpAssetRunStatus | null;
-  last_run_date: string | null;
   progress?: number;
   create_date: string;
   create_user: string | null;
@@ -1388,144 +1381,6 @@ export type AtpAssetVersionCompareResponse = {
   asset_b: AtpAssetVersionSummary;
   files: AtpAssetVersionFileDiffEntry[];
   summary: Record<"same" | "changed" | "added" | "removed", number>;
-};
-
-// ── ATP 模型单模型测试（分段执行 + compare.json 对拍产物）──
-
-export type AtpAssetTestStage = "materialize" | "geometry" | "simulate";
-
-export type AtpAssetTestVerdict = {
-  name: string;
-  ok: boolean;
-  detail: string;
-};
-
-export type AtpAssetTestArtifact = {
-  path: string;
-  bytes: number;
-  sha256: string | null;
-};
-
-export type AtpAssetTestStageResult = {
-  stage: string;
-  status: "ok" | "failed" | "skipped";
-  verdicts: AtpAssetTestVerdict[];
-  artifacts: Record<string, AtpAssetTestArtifact>;
-  metrics: Record<string, unknown>;
-  log: string;
-};
-
-export type AtpAssetTestRunRequest = {
-  stages: AtpAssetTestStage[];
-  tower_kind?: string | null;
-  tower_no?: string | null;
-  voltage_kv?: number | null;
-  scene?: string | null;
-  /** 测试线路（单塔基准）：后端按冻结快照装配 base_tower/profile，优先级最高 */
-  test_line_id?: string | null;
-  /** 从线路杆塔选择：后端按塔组装 base_tower/profile（与「参数试算」同口径） */
-  line_tower_id?: string | null;
-  base_tower?: Record<string, unknown>;
-  profile?: Record<string, unknown>;
-  execution_options?: Record<string, unknown>;
-  params_raw?: string | null;
-  current_ka?: number | null;
-  timeout_seconds?: number | null;
-  allow_incomplete_defaults?: boolean;
-};
-
-export type AtpAssetRunSummary = {
-  id: string;
-  asset_id: string;
-  asset_code: string;
-  asset_name: string;
-  status: AtpAssetRunStatus;
-  engine_mode: AtpEngineMode;
-  runner_kind: AtpAssetRunnerKind;
-  task_id: string | null;
-  storage_mount_code: string | null;
-  storage_root_path: string | null;
-  materialized_root_path: string | null;
-  engine_command: string | null;
-  working_dir: string | null;
-  timeout_seconds: number;
-  exit_code: number | null;
-  started_at: string | null;
-  finished_at: string | null;
-  duration_ms: number | null;
-  error_message: string | null;
-  stdout_size: number;
-  stderr_size: number;
-  create_date: string;
-    create_user: string | null;
-    create_user_name?: string | null;
-    result_summary_json?: Record<string, unknown>;
-  };
-
-export type AtpAssetRunDetail = AtpAssetRunSummary & {
-  stdout_text: string | null;
-  stderr_text: string | null;
-  output_manifest_json: Record<string, unknown>;
-  result_summary_json: Record<string, unknown>;
-};
-
-export type AtpAssetRunListResponse = {
-  items: AtpAssetRunSummary[];
-  total: number;
-};
-
-/** 批量测试:单个资产运行摘要 */
-export type AtpBatchTestRunItem = {
-  run_id: string;
-  asset_id: string;
-  asset_code: string;
-  asset_name: string;
-  voltage_level: string | null;
-  tower_type: string | null;
-  scene_type: string | null;
-  arrester_config: string | null;
-  status: AtpAssetRunStatus;
-  duration_ms: number | null;
-  error_message: string | null;
-  result_summary_json: Record<string, unknown>;
-};
-
-/** 批量测试:总体进度与报告 */
-export type AtpBatchTestRunSummary = {
-  batch_id: string;
-  total: number;
-  pending: number;
-  running: number;
-  success: number;
-  failed: number;
-  errors?: { asset_id: string; code: string; error: string }[];
-  report: {
-    groups: {
-      group: string;
-      total: number;
-      success: number;
-      failed: number;
-      pass_rate: number;
-      flashover_count_distribution: Record<string, number>;
-    }[];
-    overall_pass_rate: number;
-    flashover_count_distribution: Record<string, number>;
-    failure_reasons_top: { reason: string; count: number }[];
-  };
-  items: AtpBatchTestRunItem[];
-  /** 历史列表辅助字段(单批聚合视图) */
-  create_date?: string | null;
-  update_date?: string | null;
-  pass_rate?: number | null;
-  done?: number | null;
-  status?: string | null;
-  create_user?: string | null;
-};
-
-/** 批量测试历史记录列表(每批一条聚合) */
-export type AtpBatchTestRunListResponse = {
-  total: number;
-  items: AtpBatchTestRunSummary[];
 };
 
 export type LightningPolarity = "positive" | "negative" | "mixed" | "unknown";

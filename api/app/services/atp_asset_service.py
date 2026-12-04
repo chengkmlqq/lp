@@ -10,9 +10,6 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-import subprocess
-import sys
-import time
 import zipfile
 from dataclasses import dataclass
 from datetime import timezone
@@ -25,11 +22,10 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session, joinedload
 
 from ..core.config import get_settings
-from ..models.atp_asset import AtpModel, AtpAssetVersion, AtpAssetRun
+from ..models.atp_asset import AtpModel, AtpAssetVersion
 from ..models.base import utcnow
 from ..models.file_storage import FileStorageMount
 from ..models.dimension_item import DimensionItem
-from ..models.user import User
 from ..schemas.atp_asset import (
     MAX_TAG_LENGTH,
     MAX_TAGS,
@@ -40,10 +36,6 @@ from ..schemas.atp_asset import (
     AtpAssetFileListResponse,
     AtpAssetFileUploadResponse,
     AtpAssetListResponse,
-    AtpAssetRunDetail,
-    AtpAssetRunListResponse,
-    AtpAssetRunRequest,
-    AtpAssetRunSummary,
     AtpAssetSummary,
     AtpAssetUpdateRequest,
     AtpAssetVersionCompareResponse,
@@ -108,8 +100,6 @@ VALID_PUBLISH_STATES = {
     PUBLISH_STATE_PUBLISHED,
     PUBLISH_STATE_OFFLINE,
 }
-VALID_RUNNER_KIND = {"atp", "egm", "hybrid"}
-VALID_RUN_STATUS = {"pending", "running", "success", "failed"}
 LOG_MAX_CHARS = 200_000
 ATP_ASSET_FILES_ROOT = "/atp-assets"
 
@@ -242,21 +232,6 @@ def _normalize_tag_filter(values: list[str] | None) -> list[str]:
     return result
 
 
-def _validate_test_line_ref(db: Session, test_line_id: str | None) -> str | None:
-    """校验模型级绑定的测试线路（None/空 → 视为解绑）。"""
-    value = _normalize_optional_str(test_line_id)
-    if not value:
-        return None
-    from ..models.atp_test_line import AtpTestLine  # noqa: PLC0415
-
-    row = db.get(AtpTestLine, value)
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"测试线路不存在：{value}"
-        )
-    return row.id
-
-
 def _normalize_relative_path(value: str | None) -> str | None:
     normalized = _normalize_optional_str(value)
     if normalized is None:
@@ -272,10 +247,6 @@ def _normalize_relative_path(value: str | None) -> str | None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Relative path cannot escape asset root")
         parts.append(part)
     return "/".join(parts) or None
-
-
-def _hash_payload(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _truncate_output(value: str | None) -> str | None:
@@ -968,8 +939,8 @@ def _row_field(item: Any, name: str, default: Any = None) -> Any:
     ⚠️ 为什么需要这个：`list_assets` 为了避开 tags_json 等大列走显式列白名单
     （`select(*columns)`），一旦某列忘了加进白名单，Row 取不到列时抛的是
     **KeyError 而不是 AttributeError**，`getattr(..., default)` 兜不住 → 列表接口
-    直接 500（页面表现「加载失败」）。2026-11-01 的 test_line_id、2026-11-02 的
-    model_format 都是这么挂的，这里统一兜一层，新增列漏加白名单最多是显示回落，
+    直接 500（页面表现「加载失败」）。2026-11-02 的 model_format 就是这么挂的，
+    这里统一兜一层，新增列漏加白名单最多是显示回落，
     不会再整页挂掉。
     """
     try:
@@ -1024,9 +995,6 @@ def _analysis_fields_for_display(item: Any) -> tuple[str | None, str | None]:
 def serialize_asset(
     item: AtpAssetVersion,
     *,
-    run_count: int,
-    last_run_status: str | None,
-    last_run_date: datetime | None,
     db: Session | None = None,
     label_map: dict[tuple[str, str], str] | None = None,
 ) -> AtpAssetSummary:
@@ -1083,7 +1051,6 @@ def serialize_asset(
         # 列表接口列白名单若漏加也不会 500（回落空列表）。
         tags=list(_row_field(item, "tags_json") or []),
         shield_wire=item.shield_wire or "with",
-        test_line_id=item.test_line_id,
         # 形态标记（2026-11-02）：存量行没有该字段值时回落 legacy —— 改造前入口只放行
         # $INCLUDE 形态，历史数据必然是 legacy，不能显示成空。
         # 用 _row_field：本函数既接收 ORM 对象（详情/写接口）也接收列白名单 Row（列表接口），
@@ -1102,75 +1069,11 @@ def serialize_asset(
         test_date=_row_field(item, "test_date") or None,
         storage_mount_code=item.storage_mount_code or "main",
         storage_root_path=item.storage_root_path,
-        run_count=run_count,
-        last_run_status=last_run_status,  # type: ignore[arg-type]
-        last_run_date=last_run_date,
         create_date=item.create_date,
         create_user=item.create_user,
         update_date=item.update_date,
         update_user=item.update_user,
     )
-
-
-def serialize_run(
-    item: AtpAssetRun,
-    *,
-    create_user_name: str | None = None,
-) -> AtpAssetRunSummary:
-    stdout_text = item.stdout_text or ""
-    stderr_text = item.stderr_text or ""
-    return AtpAssetRunSummary(
-        id=item.id,
-        asset_id=item.asset_id,
-        asset_code=item.asset.code,
-        asset_name=item.asset.name,
-        status=item.status,  # type: ignore[arg-type]
-        engine_mode=item.engine_mode,  # type: ignore[arg-type]
-        runner_kind=item.runner_kind,  # type: ignore[arg-type]
-        task_id=item.task_id,
-        storage_mount_code=item.storage_mount_code,
-        storage_root_path=item.storage_root_path,
-        materialized_root_path=item.materialized_root_path,
-        engine_command=item.engine_command,
-        working_dir=item.working_dir,
-        timeout_seconds=item.timeout_seconds,
-        exit_code=item.exit_code,
-        started_at=item.started_at,
-        finished_at=item.finished_at,
-        duration_ms=item.duration_ms,
-        error_message=item.error_message,
-        stdout_size=len(stdout_text),
-        stderr_size=len(stderr_text),
-        create_date=item.create_date,
-        create_user=item.create_user,
-        create_user_name=create_user_name,
-        result_summary_json=item.result_summary_json or {},
-    )
-
-
-def serialize_run_detail(
-    item: AtpAssetRun,
-    *,
-    create_user_name: str | None = None,
-) -> AtpAssetRunDetail:
-    summary = serialize_run(item, create_user_name=create_user_name)
-    return AtpAssetRunDetail(
-        **summary.model_dump(),
-        stdout_text=item.stdout_text,
-        stderr_text=item.stderr_text,
-        output_manifest_json=item.output_manifest_json or {},
-    )
-
-
-def _load_asset_run_count_map(db: Session, asset_ids: list[str]) -> dict[str, int]:
-    if not asset_ids:
-        return {}
-    rows = db.execute(
-        select(AtpAssetRun.asset_id, func.count())
-        .where(AtpAssetRun.asset_id.in_(asset_ids))
-        .group_by(AtpAssetRun.asset_id)
-    ).all()
-    return {str(asset_id): int(count) for asset_id, count in rows}
 
 
 def _load_dimension_label_map(db: Session) -> dict[tuple[str, str], str]:
@@ -1183,24 +1086,6 @@ def _load_dimension_label_map(db: Session) -> dict[tuple[str, str], str]:
         )
     ).all()
     return {(str(r[0]), str(r[1])): str(r[2]) for r in rows if r[0] and r[1] and r[2]}
-
-
-def _load_asset_last_run_map(db: Session, asset_ids: list[str]) -> dict[str, tuple[str | None, datetime | None]]:
-    if not asset_ids:
-        return {}
-    # 只取 (asset_id, status, create_date) 三列：不 joinedload asset、不拉 stdout/stderr/result_summary 等大列
-    # 排序语义保持不变：每资产按 create_date/id desc 取最新一次
-    rows = db.execute(
-        select(AtpAssetRun.asset_id, AtpAssetRun.status, AtpAssetRun.create_date)
-        .where(AtpAssetRun.asset_id.in_(asset_ids))
-        .order_by(AtpAssetRun.asset_id.asc(), AtpAssetRun.create_date.desc(), AtpAssetRun.id.desc())
-    ).all()
-    result: dict[str, tuple[str | None, datetime | None]] = {}
-    for row in rows:
-        if row.asset_id in result:
-            continue
-        result[row.asset_id] = (row.status, row.create_date)
-    return result
 
 
 def _publish_state_predicate(state: str) -> Any:
@@ -1314,9 +1199,6 @@ def list_assets(
         # 2026-11-10：标签（serialize_asset 会读，漏列同样 KeyError）
         AtpAssetVersion.tags_json,
         AtpAssetVersion.shield_wire,
-        # 2026-11-01：serialize_asset 访问 test_line_id（测试线路），缺则 500：
-        #   KeyError: 'test_line_id'（select 列白名单漏列 → Row.__getattr__ 抛 KeyError）
-        AtpAssetVersion.test_line_id,
         # 2026-11-02：serialize_asset 访问 model_format / format_check_json（形态标记 +
         #   上传预检报告），漏加同样 500 → ATP 模型管理页「加载失败」。新增列务必同步此处。
         AtpAssetVersion.model_format,
@@ -1421,17 +1303,12 @@ def list_assets(
     ).all()
     total = int(db.scalar(total_stmt) or 0)
     asset_ids = [item.id for item in items]
-    run_count_map = _load_asset_run_count_map(db, asset_ids)
-    last_run_map = _load_asset_last_run_map(db, asset_ids)
     label_map = _load_dimension_label_map(db)
 
     return AtpAssetListResponse(
         items=[
             serialize_asset(
                 item,
-                run_count=run_count_map.get(item.id, 0),
-                last_run_status=last_run_map.get(item.id, (None, None))[0],
-                last_run_date=last_run_map.get(item.id, (None, None))[1],
                 label_map=label_map,
             )
             for item in items
@@ -1578,8 +1455,6 @@ def _model_summary_for_group(
     group: list[Any],
     *,
     model_row: Any | None,
-    run_count_map: dict[str, int],
-    last_run_map: dict[str, tuple[str | None, datetime | None]],
     label_map: dict[tuple[str, str], str],
 ) -> AtpModelSummary:
     display = _pick_display_version(group)
@@ -1596,9 +1471,6 @@ def _model_summary_for_group(
     )
     summary = serialize_asset(
         display,
-        run_count=run_count_map.get(display.id, 0),
-        last_run_status=last_run_map.get(display.id, (None, None))[0],
-        last_run_date=last_run_map.get(display.id, (None, None))[1],
         label_map=label_map,
     )
     return AtpModelSummary(
@@ -1643,7 +1515,7 @@ def list_models(
         AtpAssetVersion.version, AtpAssetVersion.is_active, AtpAssetVersion.is_published,
         AtpAssetVersion.publish_state, AtpAssetVersion.published_date,
         AtpAssetVersion.release_notes, AtpAssetVersion.tags_json, AtpAssetVersion.shield_wire,
-        AtpAssetVersion.test_line_id, AtpAssetVersion.model_format,
+        AtpAssetVersion.model_format,
         AtpAssetVersion.format_check_json, AtpAssetVersion.analysis_status,
         AtpAssetVersion.analysis_error, AtpAssetVersion.analysis_started_at,
         AtpAssetVersion.analysis_finished_at, AtpAssetVersion.test_status,
@@ -1662,8 +1534,6 @@ def list_models(
     model_row_map = _load_model_row_map(db)
     label_map = _load_dimension_label_map(db)
     display_ids = [_pick_display_version(g).id for g in groups.values()]
-    run_count_map = _load_asset_run_count_map(db, display_ids)
-    last_run_map = _load_asset_last_run_map(db, display_ids)
 
     # 参数校验（与 list_assets 一致）
     normalized_keyword = (keyword or "").strip().lower()
@@ -1737,7 +1607,7 @@ def list_models(
             continue
         summary = _model_summary_for_group(
             group, model_row=model_row,
-            run_count_map=run_count_map, last_run_map=last_run_map, label_map=label_map,
+            label_map=label_map,
         )
         group_update = max(_timestamp_key(v, "update_date") for v in group)
         ranked.append((group_update, summary.model_code, summary))
@@ -2089,7 +1959,6 @@ def create_asset(db: Session, payload: AtpAssetCreateRequest, *, actor_user_id: 
         # 发布生命周期（2026-11-10）：未发布即「新建」，显式发布的直接落「已发布」
         publish_state=PUBLISH_STATE_PUBLISHED if payload.is_published else PUBLISH_STATE_NEW,
         shield_wire=shield_wire,
-        test_line_id=_validate_test_line_ref(db, payload.test_line_id),
         storage_mount_code=storage_mount_code,
         storage_root_path=storage_root_path,
         # 标签（2026-11-10）：新建时随资产入库；发布接口不再接收标签，避免两处冲突
@@ -2109,7 +1978,7 @@ def create_asset(db: Session, payload: AtpAssetCreateRequest, *, actor_user_id: 
         return None
 
     _publish_change("asset.created", {"action": "created", "asset_id": saved.id})
-    return serialize_asset(saved, run_count=0, last_run_status=None, last_run_date=None, db=db)
+    return serialize_asset(saved, db=db)
 
 
 def _exclusive_activate(db: Session, asset: AtpAssetVersion) -> None:
@@ -2165,7 +2034,7 @@ def activate_asset(db: Session, *, asset_id: str, actor_user_id: str | None = No
     db.commit()
     db.refresh(asset)
     _publish_change("asset.activated", {"action": "activated", "asset_id": asset.id})
-    return serialize_asset(asset, run_count=0, last_run_status=None, last_run_date=None, db=db)
+    return serialize_asset(asset, db=db)
 
 
 def deactivate_asset(db: Session, *, asset_id: str, actor_user_id: str | None = None) -> AtpAssetSummary:
@@ -2181,7 +2050,7 @@ def deactivate_asset(db: Session, *, asset_id: str, actor_user_id: str | None = 
     db.commit()
     db.refresh(asset)
     _publish_change("asset.deactivated", {"action": "deactivated", "asset_id": asset.id})
-    return serialize_asset(asset, run_count=0, last_run_status=None, last_run_date=None, db=db)
+    return serialize_asset(asset, db=db)
 
 
 def publish_asset(
@@ -2246,7 +2115,7 @@ def publish_asset(
     db.commit()
     db.refresh(asset)
     _publish_change("asset.published", {"action": "published", "asset_id": asset.id})
-    return serialize_asset(asset, run_count=0, last_run_status=None, last_run_date=None, db=db)
+    return serialize_asset(asset, db=db)
 
 
 def unpublish_asset(db: Session, *, asset_id: str, actor_user_id: str | None = None) -> AtpAssetSummary:
@@ -2267,7 +2136,7 @@ def unpublish_asset(db: Session, *, asset_id: str, actor_user_id: str | None = N
     db.commit()
     db.refresh(asset)
     _publish_change("asset.unpublished", {"action": "unpublished", "asset_id": asset.id})
-    return serialize_asset(asset, run_count=0, last_run_status=None, last_run_date=None, db=db)
+    return serialize_asset(asset, db=db)
 
 
 # ===== 版本历史与对比（2026-11-10）=====
@@ -2424,41 +2293,6 @@ def compare_asset_versions(db: Session, *, asset_id: str, other_id: str) -> AtpA
         files=entries,
         summary=counts,
     )
-
-
-def mark_asset_test_status(
-    db: Session,
-    *,
-    asset_id: str,
-    test_status: str | None,
-    message: str | None = None,
-    actor_user_id: str | None = None,
-) -> AtpAssetSummary:
-    """写入「测试通过与否」标记（2026-11-07）。
-
-    test_status: "passed" 通过 / "failed" 未通过 / "suspect" 可疑；
-                 None = 清除标记，回到「未测试」。
-    message    : 结论说明（失败原因、可疑点），超长截断 512 字。
-    """
-    asset = get_asset_by_id(db, asset_id)
-    if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
-    normalized = (test_status or "").strip().lower() or None
-    if normalized is not None and normalized not in VALID_TEST_STATUS:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                            detail=f"Invalid test_status: {test_status}")
-    asset.test_status = normalized
-    asset.test_message = (message or "").strip()[:512] or None if normalized else None
-    asset.test_date = utcnow() if normalized else None
-    if actor_user_id:
-        asset.update_user = actor_user_id
-    asset.update_date = utcnow()
-    db.add(asset)
-    db.commit()
-    db.refresh(asset)
-    _publish_change("asset.test_status", {"action": "test_status", "asset_id": asset.id,
-                                          "test_status": normalized})
-    return serialize_asset(asset, run_count=0, last_run_status=None, last_run_date=None, db=db)
 
 
 def get_asset_overview_tree(db: Session) -> dict[str, Any]:
@@ -2711,9 +2545,6 @@ def update_asset(
     if "tags" in update_data:
         # 标签（2026-11-10）：整组覆盖，传 [] / null 清空；不传字段则保持原值
         item.tags_json = _normalize_tags(update_data.get("tags"))
-    if "test_line_id" in update_data:
-        # 模型级绑定测试线路（单塔基准）：传 null 表示解绑
-        item.test_line_id = _validate_test_line_ref(db, update_data["test_line_id"])
     if "is_active" in update_data and update_data["is_active"] is not None:
         # 通过 PATCH 直接置生效 → 走与 activate 相同的组内清零事务，防双生效
         if bool(update_data["is_active"]):
@@ -2725,9 +2556,6 @@ def update_asset(
                 _publish_change("asset.updated", {"action": "updated", "asset_id": saved.id})
                 return serialize_asset(
                     saved,
-                    run_count=len(saved.runs),
-                    last_run_status=saved.runs[0].status if saved.runs else None,
-                    last_run_date=saved.runs[0].create_date if saved.runs else None,
                     db=db,
                 )
         else:
@@ -2750,9 +2578,6 @@ def update_asset(
     _publish_change("asset.updated", {"action": "updated", "asset_id": saved.id})
     return serialize_asset(
         saved,
-        run_count=len(saved.runs),
-        last_run_status=saved.runs[0].status if saved.runs else None,
-        last_run_date=saved.runs[0].create_date if saved.runs else None,
         db=db,
     )
 
@@ -3394,7 +3219,6 @@ def _fork_published_asset(db: Session, asset: AtpAssetVersion, *, actor_user_id:
         published_date=None,
         publish_state=PUBLISH_STATE_CHANGED,
         shield_wire=asset.shield_wire or "with",
-        test_line_id=asset.test_line_id,
         storage_mount_code=asset.storage_mount_code or "main",
         storage_root_path=storage_root_path,
         tags_json=list(asset.tags_json or []),
@@ -3796,9 +3620,6 @@ def recheck_asset_format(
     )
     return serialize_asset(
         saved,
-        run_count=len(saved.runs),
-        last_run_status=saved.runs[0].status if saved.runs else None,
-        last_run_date=saved.runs[0].create_date if saved.runs else None,
         db=db,
     )
 
@@ -3872,9 +3693,6 @@ def schedule_asset_analysis(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Asset load failed")
     return serialize_asset(
         saved,
-        run_count=len(saved.runs),
-        last_run_status=saved.runs[0].status if saved.runs else None,
-        last_run_date=saved.runs[0].create_date if saved.runs else None,
         db=db,
     )
 
@@ -3984,246 +3802,6 @@ def _infer_asset_file_role(asset: AtpAssetVersion, relative_path: str, is_dir: b
     return "other"
 
 
-def list_runs(
-    db: Session,
-    *,
-    asset_id: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
-) -> AtpAssetRunListResponse:
-    stmt = select(AtpAssetRun).options(joinedload(AtpAssetRun.asset))
-    total_stmt = select(func.count()).select_from(AtpAssetRun)
-    if asset_id:
-        stmt = stmt.where(AtpAssetRun.asset_id == asset_id)
-        total_stmt = total_stmt.where(AtpAssetRun.asset_id == asset_id)
-    items = db.execute(
-        stmt.order_by(AtpAssetRun.create_date.desc(), AtpAssetRun.id.desc()).offset(offset).limit(limit)
-    ).scalars().all()
-    total = int(db.scalar(total_stmt) or 0)
-    # 批量解析操作人 username（一次查询避免 N+1），供前端「操作人」列显示可读名
-    user_ids = {item.create_user for item in items if item.create_user}
-    create_user_names: dict[str, str] = {}
-    if user_ids:
-        user_rows = db.execute(select(User.id, User.username).where(User.id.in_(list(user_ids)))).all()
-        create_user_names = {str(row[0]): str(row[1]) for row in user_rows}
-    return AtpAssetRunListResponse(
-        items=[
-            serialize_run(item, create_user_name=create_user_names.get(item.create_user))
-            for item in items
-        ],
-        total=total,
-    )
-
-
-def get_run_by_id(db: Session, run_id: str) -> AtpAssetRun | None:
-    return db.execute(
-        select(AtpAssetRun)
-        .options(joinedload(AtpAssetRun.asset))
-        .where(AtpAssetRun.id == run_id)
-    ).scalar_one_or_none()
-
-
-def get_run_detail(db: Session, *, run_id: str) -> AtpAssetRunDetail:
-    item = get_run_by_id(db, run_id)
-    if not item:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Run not found")
-    create_user_name = _resolve_create_user_name(db, item.create_user)
-    return serialize_run_detail(item, create_user_name=create_user_name)
-
-
-def _resolve_create_user_name(db: Session, user_id: str | None) -> str | None:
-    """批量查询 User.username 作为操作人可读名（与 elevation_service 同款做法，避免 N+1）。"""
-    if not user_id:
-        return None
-    return db.scalar(select(User.username).where(User.id == user_id))
-
-
-def execute_asset_run_job(*, run_id: str, payload_data: dict[str, Any], actor_user_id: str | None) -> None:
-    from ..core.database import SessionLocal
-
-    db = SessionLocal()
-    try:
-        run = get_run_by_id(db, run_id)
-        if run is None or run.status in {"success", "failed"}:
-            return
-        asset = run.asset
-        payload = AtpAssetRunRequest.model_validate(payload_data)
-
-        run.started_at = utcnow()
-        run.status = "running"
-        run.error_message = None
-        run.finished_at = None
-        run.duration_ms = None
-        run.update_date = utcnow()
-        run.update_user = actor_user_id
-        db.commit()
-
-        try:
-            materialized = _prepare_materialized_asset(db, asset=asset, run_id=run.id, extra_args=payload.extra_args)
-        except HTTPException as exc:
-            _mark_run_failed(db, run=run, actor_user_id=actor_user_id, reason=str(exc.detail))
-            return
-        except RuntimeError as exc:
-            _mark_run_failed(db, run=run, actor_user_id=actor_user_id, reason=str(exc))
-            return
-
-        run.materialized_root_path = str(materialized.payload_root)
-        run.working_dir = str(materialized.working_dir)
-        run.engine_command = "\n".join(" ".join(step.command) for step in materialized.command_steps)
-
-        env = os.environ.copy()
-        env.update(payload.environment)
-        started_perf = time.perf_counter()
-        stdout_chunks: list[str] = []
-        stderr_chunks: list[str] = []
-        try:
-            last_returncode = 0
-            for step in materialized.command_steps:
-                result = subprocess.run(
-                    step.command,
-                    cwd=str(step.cwd),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=run.timeout_seconds,
-                    check=False,
-                )
-                stdout_chunks.append(f"[{step.label}]\n{result.stdout}")
-                stderr_chunks.append(f"[{step.label}]\n{result.stderr}")
-                last_returncode = result.returncode
-                if result.returncode != 0:
-                    raise RuntimeError(f"{step.label} exited with code {result.returncode}")
-            run.exit_code = last_returncode
-            run.status = "success"
-            run.error_message = None
-        except subprocess.TimeoutExpired:
-            run.status = "failed"
-            run.exit_code = None
-            run.error_message = f"Execution timed out after {run.timeout_seconds} seconds"
-        except OSError as exc:
-            run.status = "failed"
-            run.exit_code = None
-            run.error_message = str(exc)
-        except RuntimeError as exc:
-            run.status = "failed"
-            run.exit_code = run.exit_code if run.exit_code is not None else 1
-            run.error_message = str(exc)
-
-        run.duration_ms = max(int((time.perf_counter() - started_perf) * 1000), 0)
-        run.stdout_text = _truncate_output("\n\n".join(chunk for chunk in stdout_chunks if chunk))
-        run.stderr_text = _truncate_output("\n\n".join(chunk for chunk in stderr_chunks if chunk))
-        run.output_manifest_json = _collect_output_manifest(materialized.payload_root)
-        run.finished_at = utcnow()
-        run.update_user = actor_user_id
-        run.update_date = utcnow()
-        db.commit()
-        _publish_change(
-            "run.finished",
-            {
-                "action": "finished",
-                "asset_id": asset.id,
-                "run_id": run.id,
-                "status": run.status,
-                "exit_code": run.exit_code,
-            },
-        )
-    finally:
-        db.close()
-
-
-def _dispatch_asset_run_task(*, run_id: str, payload_data: dict[str, Any], actor_user_id: str | None):
-    from ..tasks.atp_asset_tasks import execute_atp_asset_run_job
-
-    return execute_atp_asset_run_job.delay(run_id, payload_data, actor_user_id)
-
-
-def _mark_run_failed(db: Session, *, run: AtpAssetRun, actor_user_id: str | None, reason: str) -> None:
-    run.status = "failed"
-    run.error_message = reason
-    run.finished_at = utcnow()
-    run.duration_ms = 0 if run.duration_ms is None else run.duration_ms
-    run.update_user = actor_user_id
-    run.update_date = utcnow()
-    db.commit()
-    _publish_change(
-        "run.failed",
-        {"action": "failed", "asset_id": run.asset_id,  "run_id": run.id, "reason": reason},
-    )
-
-
-# 资产包自带引擎时的取用优先级：大表版优先（2026-11-02 全局切 mytpbig 后补）。
-# 包里同时躺着两个 exe 时若取到 tpbig.exe（1.3MB 小表），四回路 / $PARAMETER 较多的
-# 模型会重新踩 List 8 溢出（KILL=1）与 JTOKEN 溢出（KONST=120），且退出码仍为 0。
-_ENGINE_PREFERENCE = ("mytpbig.exe", "tpbig.exe")
-
-
-def _resolve_engine_prefix(payload_root: Path, *, step_kind: str) -> list[str]:
-    mode = _resolve_engine_mode()
-    if step_kind == "egm":
-        materialized_candidate = _find_materialized_engine(payload_root, "rjtzl.exe")
-        configured = settings.atp_rjtzl_executable
-    else:
-        materialized_candidate = None
-        for engine_name in _ENGINE_PREFERENCE:
-            materialized_candidate = _find_materialized_engine(payload_root, engine_name)
-            if materialized_candidate:
-                break
-        configured = settings.atp_tpbig_executable
-
-    if mode == "wine":
-        wine_binary = _resolve_binary(settings.wine_binary_path)
-        if not wine_binary:
-            raise RuntimeError("Wine binary not found")
-        executable = materialized_candidate or _resolve_configured_wine_executable(configured)
-        if not executable:
-            raise RuntimeError(f"{step_kind.upper()} executable not found")
-        return [wine_binary, executable]
-
-    executable = materialized_candidate or _resolve_binary(configured)
-    if not executable:
-        raise RuntimeError(f"{step_kind.upper()} executable not found")
-    return [executable]
-
-
-def _find_materialized_engine(payload_root: Path, filename: str) -> str | None:
-    matches = sorted(
-        (path for path in payload_root.rglob("*") if path.is_file() and path.name.lower() == filename.lower()),
-        key=lambda path: (len(path.parts), str(path)),
-    )
-    if not matches:
-        return None
-    return str(matches[0])
-
-
-def _resolve_configured_wine_executable(raw_path: str) -> str | None:
-    configured = raw_path.strip()
-    if not configured:
-        return None
-    allowed_root = Path(settings.wine_allowed_root).expanduser().resolve(strict=False)
-    candidate = Path(configured).expanduser()
-    if not candidate.is_absolute():
-        candidate = (allowed_root / candidate).resolve(strict=False)
-    else:
-        candidate = candidate.resolve(strict=False)
-    if candidate != allowed_root and allowed_root not in candidate.parents:
-        return None
-    if not candidate.exists() or not candidate.is_file():
-        return None
-    return str(candidate)
-
-
-def _collect_output_manifest(payload_root: Path) -> dict[str, Any]:
-    items: list[dict[str, Any]] = []
-    for path in sorted(payload_root.rglob("*")):
-        if not path.is_file():
-            continue
-        relative_path = path.relative_to(payload_root).as_posix()
-        mime_type = mimetypes.guess_type(path.name)[0]
-        items.append({"path": relative_path, "size": int(path.stat().st_size), "mime_type": mime_type})
-    return {"file_count": len(items), "files": items[:500]}
-
 
 def _publish_change(event_name: str, payload: dict[str, Any]) -> None:
     _fire_and_forget(
@@ -4249,7 +3827,7 @@ def get_asset_scene(db: Session, *, asset_id: str, entry_file: str = _ENTRY_ATP_
     """读取资产目录下的 .atp 入口文件并解析为场景 JSON。
 
     - entry_file 默认 work.atp（上传校验已保证资产必有入口 .atp）；
-      也可传其他 .atp 相对路径（如 .runs/<id>/work.atp 产物）。
+      也可传其他 .atp 相对路径（如子目录下的 work.atp 产物）。
     - 防越权：与 read_asset_file_content 同款路径白名单校验。
     - 解析不抛异常：任何段解析失败只会出现在 warnings 里（尽力而为策略）。
     - .atp 文件缺失或不可解码时返回 404（与文件读取语义一致）。

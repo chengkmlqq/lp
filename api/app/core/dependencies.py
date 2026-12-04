@@ -44,9 +44,6 @@ MENU_ROUTE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/api/v1/admin/task-monitor", "/admin/task-monitor"),
     ("/api/v1/admin/scheduled-tasks", "/admin/scheduled-tasks"),
     ("/api/v1/admin/overview", "/admin/overview"),
-    # 测试线路单独成页（/admin/atp-test-lines），必须排在 /api/v1/atp 之前，
-    # 否则前缀匹配会先落到 /api/v1/atp → /admin/atp-models。
-    ("/api/v1/atp/test-lines", "/admin/atp-models"),
     ("/api/v1/atp", "/admin/atp-models"),
     ("/api/v1/tower-models", "/admin/tower-models"),
     ("/api/v1/admin/files", "/admin/files"),
@@ -55,11 +52,8 @@ MENU_ROUTE_PREFIXES: tuple[tuple[str, str], ...] = (
 )
 
 # 同一 API 前缀可以被多个菜单"持有"时，用这里补可选菜单路径（任一个启用即放行）。
-# 典型场景：/api/v1/atp/test-lines 既服务「ATP模型管理」页，也服务独立的
-# 「测试线路管理」页；只给用户后者菜单时不应该 403。
-MENU_ROUTE_ALTERNATES: dict[str, tuple[str, ...]] = {
-    "/api/v1/atp/test-lines": ("/admin/atp-test-lines",),
-}
+# 当前无额外映射（测试线路管理已下线）。
+MENU_ROUTE_ALTERNATES: dict[str, tuple[str, ...]] = {}
 
 
 def _load_user_with_rbac(db: Session, user_id: str) -> User | None:

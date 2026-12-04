@@ -20,7 +20,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base
-from app.models.atp_asset import AtpAssetVersion, AtpAssetRun
+from app.models.atp_asset import AtpAssetVersion
 from app.models.dimension_item import DimensionItem
 from app.models.dimension_type import DimensionType
 from app.models.file_storage import FileIndexEntry, FileStorageBackend, FileStorageMount
@@ -41,7 +41,6 @@ def _build_sessionmaker():
             DimensionType.__table__,
             DimensionItem.__table__,
             AtpAssetVersion.__table__,
-            AtpAssetRun.__table__,
         ],
     )
     return sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)

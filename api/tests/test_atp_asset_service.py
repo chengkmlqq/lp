@@ -9,12 +9,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base
-from app.models.atp_asset import AtpAssetVersion, AtpAssetRun
+from app.models.atp_asset import AtpAssetVersion
 from app.models.dimension_item import DimensionItem
 from app.models.dimension_type import DimensionType
 from app.models.file_storage import FileIndexEntry, FileStorageBackend, FileStorageMount
 from app.models.user import User
-from app.schemas.atp_asset import AtpAssetCreateRequest, AtpAssetRunRequest
+from app.schemas.atp_asset import AtpAssetCreateRequest
 from app.services import atp_asset_service
 
 
@@ -30,7 +30,6 @@ def _build_sessionmaker():
             DimensionType.__table__,
             DimensionItem.__table__,
             AtpAssetVersion.__table__,
-            AtpAssetRun.__table__,
         ],
     )
     return sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
@@ -218,68 +217,6 @@ def test_upload_asset_archive_and_list_asset_files(tmp_path) -> None:
         session.close()
 
 
-@pytest.mark.skip(
-    reason="存量失效：dry-run 已改为 POST /assets/{id}/test-runs + worker execute_asset_run_job(run_id) 异步链路，"
-    "旧的同步 execute_asset_run_job(session, asset_id=...) 入口已删除（2026-11-02 记录，待按新链路重写）"
-)
-def test_run_asset_dry_run_materializes_directory(tmp_path, monkeypatch) -> None:
-    testing_session = _build_sessionmaker()
-    session: Session = testing_session()
-    try:
-        asset_root = tmp_path / "vfs" / "atp-assets" / "runtime-asset"
-        asset_root.mkdir(parents=True)
-        (asset_root / "work.atp").write_text("ATP INPUT", encoding="utf-8")
-        (asset_root / "tpbig.exe").write_text("binary", encoding="utf-8")
-
-        _seed_vfs_mount(session, root_dir=tmp_path / "vfs")
-        asset = atp_asset_service.create_asset(
-            session,
-            AtpAssetCreateRequest(code="ATP-ASSET-DRY", name="Dry Run 资产", description="测试资产"),
-            actor_user_id="tester",
-        )
-        assert asset is not None
-        atp_asset_service.upload_asset_archive(
-            session,
-            asset_id=asset.id,
-            archive_filename="model.zip",
-            archive_content=_build_zip(
-                {
-                    "work.atp": b"ATP INPUT",
-                    "long.dat": b"1",
-                    "short.dat": b"1",
-                    "dahao.dat": b"1",
-                    "xiaohao.dat": b"1",
-                }
-            ),
-            actor_user_id="tester",
-        )
-
-        allowed_root = tmp_path / "wine-root"
-        allowed_root.mkdir(parents=True)
-        monkeypatch.setattr(atp_asset_service.settings, "wine_allowed_root", str(allowed_root))
-        monkeypatch.setattr(atp_asset_service.settings, "atp_engine_mode", "wine")
-        monkeypatch.setattr(atp_asset_service, "_resolve_binary", lambda value: "/usr/bin/wine" if value == "wine" else None)
-        monkeypatch.setattr(atp_asset_service, "_publish_change", lambda *args, **kwargs: None)
-
-        result = atp_asset_service.execute_asset_run_job(
-            session,
-            asset_id=asset.id,
-            payload=AtpAssetRunRequest(dry_run=True),
-            actor_user_id="tester",
-        )
-
-        assert result.status == "success"
-        assert result.engine_command is not None
-        assert "tpbig.exe" in result.engine_command
-        assert result.materialized_root_path is not None
-        materialized_root = Path(result.materialized_root_path)
-        assert materialized_root.exists()
-        assert (materialized_root / "work.atp").exists()
-        assert result.output_manifest_json["file_count"] >= 2
-    finally:
-        session.close()
-
-
 def test_delete_asset_removes_storage_files(tmp_path) -> None:
     testing_session = _build_sessionmaker()
     session: Session = testing_session()
@@ -374,7 +311,7 @@ def test_list_assets_paginates_after_filtering(tmp_path) -> None:
 def test_list_assets_columns_cover_serialize_asset_fields() -> None:
     """``list_assets`` 只查固定几列，``serialize_asset`` 读到的每个字段都必须在清单里。
 
-    历史事故两次：2026-10-30 的 version/is_active/shield_wire、2026-11-01 的 test_line_id
+    历史事故：2026-10-30 的 version/is_active/shield_wire、2026-11-02 的 model_format
     ——漏一列，整个资产列表接口直接 500 AttributeError（线上就是「ATP 模型管理页打不开」）。
     这条断言从源码层面兜住，新增字段忘了加列清单会立刻在这里失败。
     """
@@ -399,52 +336,6 @@ def test_list_assets_columns_cover_serialize_asset_fields() -> None:
     assert not missing, f"list_assets 少查了 serialize_asset 需要的列：{sorted(missing)}"
 
 
-def test_list_assets_returns_test_line_id() -> None:
-    """真实跑一遍列表：绑定测试线路的资产能正常序列化，不抛 AttributeError。"""
-    from app.models.dimension_item import DimensionItem
-    from app.models.dimension_type import DimensionType
-
-    engine = create_engine("sqlite+pysqlite:///:memory:")
-    Base.metadata.create_all(
-        bind=engine,
-        tables=[
-            User.__table__,
-            AtpAssetVersion.__table__,
-            AtpAssetRun.__table__,
-            DimensionItem.__table__,
-        ],
-    )
-    session = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)()
-    try:
-        session.add(
-            AtpAssetVersion(
-                code="TL-ASSET-1",
-                name="测试线路绑定资产",
-                status="enabled",
-                voltage_level="220",
-                tower_type="MT1",
-                scene_type="plain",
-                arrester_config="none",
-                test_line_id="tl_demo_0001",
-            )
-        )
-        session.commit()
-
-        response = atp_asset_service.list_assets(
-            session,
-            keyword=None,
-            status_filter=None,
-            voltage_level=None,
-            tower_type=None,
-            scene_type=None,
-        )
-
-        assert response.total == 1
-        assert response.items[0].test_line_id == "tl_demo_0001"
-    finally:
-        session.close()
-
-
 def test_list_assets_returns_model_format_and_check() -> None:
     """列表接口必须带出形态标记与预检报告（2026-11-02 事故回归）。
 
@@ -460,7 +351,6 @@ def test_list_assets_returns_model_format_and_check() -> None:
         tables=[
             User.__table__,
             AtpAssetVersion.__table__,
-            AtpAssetRun.__table__,
             DimensionItem.__table__,
         ],
     )
@@ -856,7 +746,7 @@ def test_stale_pending_analysis_is_downgraded_to_failed(tmp_path) -> None:
         session.commit()
 
         summary = atp_asset_service.serialize_asset(
-            asset, run_count=0, last_run_status=None, last_run_date=None, db=session
+            asset, db=session
         )
 
         assert summary.analysis_status == "failed"
@@ -866,7 +756,7 @@ def test_stale_pending_analysis_is_downgraded_to_failed(tmp_path) -> None:
         asset.analysis_started_at = datetime.now(timezone.utc)
         session.commit()
         fresh = atp_asset_service.serialize_asset(
-            asset, run_count=0, last_run_status=None, last_run_date=None, db=session
+            asset, db=session
         )
         assert fresh.analysis_status == "pending"
     finally:
