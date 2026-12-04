@@ -3887,6 +3887,16 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "起始雷电流，单位 kA，必须大于 0": "Starting lightning current in kA; must be greater than 0",
   "逗号分隔，最多 36 个，默认 0–110 步长 10；角度击距公式只在 0–90° 拟合，其余姿态按外推处理":
     "Comma-separated, at most 36 values, defaults to 0–110 in steps of 10; the angle striking-distance formula is fitted only for 0–90°, other attitudes are extrapolated",
+  // ── LP-167 风电场计算详情页·风电场地图 Tab ──
+  "逐台结果": "Per-Turbine Results",
+  "风电场地图": "Wind Farm Map",
+  "风电场风机分布": "Wind Farm Turbine Distribution",
+  "显示风机编号": "Show Turbine No.",
+  "暂无风机坐标数据": "No turbine coordinates available",
+  "风机结果加载失败": "Failed to load turbine results",
+  "地图加载失败": "Failed to load map",
+  "天地图未配置或未启用，当前使用纯色底图。可在系统参数中开启。": "Tianditu is not configured or disabled; a plain background is shown. Enable it in system parameters.",
+  "台风机": "turbines",
 };
 
 
