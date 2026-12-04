@@ -486,14 +486,11 @@ export default function WindFarmCalcListPage() {
             visible: canManage,
             onClick: () => handleDelete(record),
           };
-          // 与卡片视图保持一致：详情固定第一；已完成且日志可用时日志平铺为第二个按钮、
-          // 导出紧随其后落入「⋯」，日志不可用时导出仍可平铺；其余状态沿用原有优先级。
-          const hasLog = canReadLogs && !!record.task_id;
+          // 与卡片视图保持一致：详情固定第一；已完成任务导出平铺为第二个按钮、
+          // 运行日志紧随其后落入「⋯」；其余状态沿用原有优先级。
           const preferredKey =
             record.status === "completed"
-              ? hasLog
-                ? "log"
-                : "export"
+              ? "export"
               : record.status === "failed"
                 ? "log"
                 : record.status === "processing" || record.status === "pending"
@@ -595,12 +592,10 @@ export default function WindFarmCalcListPage() {
           ]
         : []),
     ];
-    // 已完成且日志可用时日志平铺为第二个按钮、导出紧随其后落入「更多」；日志不可用时导出仍可平铺。
+    // 已完成任务导出平铺为第二个按钮、运行日志紧随其后落入「更多」。
     const preferredKey =
       record.status === "completed"
-        ? hasLog
-          ? "log"
-          : "export"
+        ? "export"
         : record.status === "failed"
           ? "log"
           : record.status === "processing" || record.status === "pending"
@@ -650,13 +645,18 @@ export default function WindFarmCalcListPage() {
             <Text type="secondary" className="text-xs">
               {t("风机数")}：{record.turbine_count}
             </Text>
-            <Space size={2} wrap>
-              {[1, 2, 3, 4].map((level) => (
-                <Tag key={level} color={RISK_COLORS[level]} style={{ marginInlineEnd: 0 }}>
-                  {RISK_LABELS[level]} {record[RISK_COUNT_KEYS[level]] as number}
-                </Tag>
-              ))}
-            </Space>
+            <div className="flex items-center gap-1 flex-wrap">
+              <Text type="secondary" className="text-xs shrink-0">
+                {t("风险等级")}：
+              </Text>
+              <Space size={2} wrap>
+                {[1, 2, 3, 4].map((level) => (
+                  <Tag key={level} color={RISK_COLORS[level]} style={{ marginInlineEnd: 0 }}>
+                    {RISK_LABELS[level]} {record[RISK_COUNT_KEYS[level]] as number}
+                  </Tag>
+                ))}
+              </Space>
+            </div>
             <Text type="secondary" className="text-xs">
               {t("创建时间")}：{formatDateTime(record.create_date)}
             </Text>
