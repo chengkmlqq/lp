@@ -98,6 +98,20 @@ if [ -d "${STATIC_ROOT}/ATP/templates" ]; then
     echo "entrypoint: initialized templates"
 fi
 
+# --- 风电计算引擎（FengLiFangLei-10.exe）：风电场计算核心程序，随镜像分发。 ---
+# resolve_engine() 默认从 wine_allowed_root/wind_farm/ 读取，缺失时启动接口报
+# "计算引擎未部署"。此前需人工放置，新环境部署后必踩；改为与 ATP 引擎同款
+# 幂等拷贝（缺失或内容不同才覆盖），镜像内 static 与运行时卷保持一致。
+if [ -f "${STATIC_ROOT}/wind_farm/FengLiFangLei-10.exe" ]; then
+    mkdir -p "${DATA_ROOT}/wind_farm"
+    SRC_W="${STATIC_ROOT}/wind_farm/FengLiFangLei-10.exe"
+    DST_W="${DATA_ROOT}/wind_farm/FengLiFangLei-10.exe"
+    if [ ! -f "${DST_W}" ] || ! cmp -s "${SRC_W}" "${DST_W}"; then
+        cp "${SRC_W}" "${DST_W}"
+        echo "entrypoint: initialized ${DST_W}"
+    fi
+fi
+
 # --- Wine 初始化 (celery-worker) ---
 # tobix/pywine:3.10 镜像已自带完整的 wineboot --init 配置在 /opt/wineprefix
 # 直接使用，不再重复初始化
