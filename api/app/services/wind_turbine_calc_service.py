@@ -477,6 +477,26 @@ def _resolve_command(compiled_dir: Path, settings: Any) -> tuple[list[str], str]
     )
 
 
+def _completed_angles_from_log(path: Path) -> tuple[int | None, str]:
+    """从引擎 stdout 解析已完成角度数及当前角度。
+
+    LP 适配版 main_angle.m 每算完一个角度打印一行「此角度屏蔽失效率 = ...」，
+    并在每个角度开始时打印「============ 旋转角 XX° (N/M) ============」。
+    stdout 由读取线程实时 flush，据此可在长时间计算中实时推进进度。
+    返回 (None, "") 表示日志中尚无标记（或日志不可读），调用方应回退到 CSV 行数。
+    """
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None, ""
+    done = text.count("此角度屏蔽失效率")
+    if done <= 0:
+        return None, ""
+    theta_match = re.findall(r"旋转角\s*(-?[\d.]+)°", text)
+    theta = theta_match[-1] if theta_match else ""
+    return done, theta
+
+
 def run_job(
     db: Session,
     job_id: str,
@@ -622,24 +642,29 @@ def run_job(
                 except subprocess.TimeoutExpired:
                     _kill_group(proc, signal.SIGKILL)
                 raise calc.WindTurbineCalcError(f"计算超过 exe 软超时上限（{soft_timeout}s），已终止")
-            # 进度按已完成角度数：产物若增量写 CSV，按数据行数推进；否则停留在 running。
-            try:
-                if csv_path.is_file():
-                    with csv_path.open("rb") as handle:
-                        data_lines = [raw_line for raw_line in handle.read().splitlines() if raw_line.strip()]
-                    done = min(expected_angles, max(0, len(data_lines) - 1))
-                    if done > last_logged_angle:
-                        last_logged_angle = done
-                        theta = ""
+            # 进度按已完成角度数推进。LP 适配版引擎在所有角度算完后才一次性写
+            # results CSV，计算过程中该文件不存在，因此优先从实时 stdout 日志
+            # 统计「此角度屏蔽失效率」标记；CSV 行数仅作为增量写盘的兼容兜底。
+            done, theta = _completed_angles_from_log(stdout_path)
+            if done is None:
+                try:
+                    if csv_path.is_file():
+                        with csv_path.open("rb") as handle:
+                            data_lines = [raw for raw in handle.read().splitlines() if raw.strip()]
+                        done = max(0, len(data_lines) - 1)
                         if len(data_lines) > 1:
                             theta = data_lines[-1].decode("utf-8", errors="replace").split(",")[0].strip()
-                        log(
-                            f"[过程] 角度进度 {done}/{expected_angles}"
-                            + (f"（theta={theta}°）" if theta else "")
-                        )
-                    report(min(95, 5 + int(done / expected_angles * 90)), "running")
-            except OSError:
-                pass
+                except OSError:
+                    pass
+            if done is not None:
+                done = min(expected_angles, done)
+                if done > last_logged_angle:
+                    last_logged_angle = done
+                    log(
+                        f"[过程] 角度进度 {done}/{expected_angles}"
+                        + (f"（theta={theta}°）" if theta else "")
+                    )
+                report(min(95, 5 + int(done / expected_angles * 90)), "running")
             try:
                 proc.wait(timeout=1.0)
             except subprocess.TimeoutExpired:
