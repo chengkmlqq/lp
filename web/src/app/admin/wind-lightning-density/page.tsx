@@ -581,19 +581,19 @@ export default function WindLightningDensityListPage() {
                 onClick: () => openDetail(record.id, record.batch_name || record.id),
               },
               {
+                key: "package",
+                label: t("下载"),
+                icon: <DownloadOutlined />,
+                visible: record.status === "completed" && canRead,
+                onClick: () => handlePackageDownload(record),
+              },
+              {
                 key: "log",
                 label: t("日志"),
                 icon: <FileTextOutlined />,
                 visible: Boolean(canReadLogs && record.task_id),
                 onClick: () =>
                   openLogViewer(record.task_id, t("任务执行日志"), record.batch_name || record.id),
-              },
-              {
-                key: "package",
-                label: t("下载"),
-                icon: <DownloadOutlined />,
-                visible: record.status === "completed" && canRead,
-                onClick: () => handlePackageDownload(record),
               },
               {
                 key: "delete",
@@ -697,15 +697,15 @@ export default function WindLightningDensityListPage() {
                   }}
                 />
               </Tooltip>
-              {canReadLogs && record.task_id ? (
-                <Tooltip title={t("运行日志")}>
+              {record.status === "completed" && canRead ? (
+                <Tooltip title={t("下载")}>
                   <Button
                     type="text"
                     size="small"
-                    icon={<FileTextOutlined />}
+                    icon={<DownloadOutlined />}
                     onClick={(event) => {
                       event.stopPropagation();
-                      openLogViewer(record.task_id, t("任务执行日志"), record.batch_name || record.id);
+                      handlePackageDownload(record);
                     }}
                   />
                 </Tooltip>
@@ -713,19 +713,19 @@ export default function WindLightningDensityListPage() {
               <Dropdown
                 menu={{
                   items: [
-                    ...(record.status === "completed" && canRead
+                    ...(canReadLogs && record.task_id
                       ? [
                           {
-                            key: "package",
+                            key: "log",
                             label: (
                               <Space size={4}>
-                                <DownloadOutlined />
-                                <span>{t("下载")}</span>
+                                <FileTextOutlined />
+                                <span>{t("运行日志")}</span>
                               </Space>
                             ),
                             onClick: (event) => {
                               event.domEvent.stopPropagation();
-                              handlePackageDownload(record);
+                              openLogViewer(record.task_id, t("任务执行日志"), record.batch_name || record.id);
                             },
                           },
                         ]
