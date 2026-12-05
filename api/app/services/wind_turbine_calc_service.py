@@ -497,6 +497,59 @@ def _completed_angles_from_log(path: Path) -> tuple[int | None, str]:
     return done, theta
 
 
+def _split_angles(angles: list[float], shard_count: int) -> list[list[float]]:
+    """把角度列表轮转拆成 shard_count 份。
+
+    引擎对每个角度的计算完全独立（每轮重建三叶片接闪器坐标，无跨角度状态），
+    且只读各自工作目录下的 params.json、只写各自 results/，因此可按子目录并行。
+    轮转分配让各分片角度交错，局部失败时进度更均匀。
+    """
+    if shard_count <= 1:
+        return [list(angles)]
+    buckets: list[list[float]] = [[] for _ in range(shard_count)]
+    for idx, angle in enumerate(angles):
+        buckets[idx % shard_count].append(angle)
+    return [bucket for bucket in buckets if bucket]
+
+
+def _merge_shard_csvs(csv_paths: list[Path]) -> bytes:
+    """合并多个分片的 failure_rate_by_theta.csv 为一份标准 CSV。
+
+    各分片角度互不重叠；按角度升序拼接并去重。数值列保留引擎原始文本，
+    不经浮点重格式化，避免全精度失效率被截断。
+    """
+    import csv
+    import io
+
+    rows: list[list[str]] = []
+    seen: set[float] = set()
+    for path in csv_paths:
+        if not path.is_file():
+            continue
+        text = path.read_bytes().decode("utf-8-sig", errors="replace")
+        for cells in csv.reader(io.StringIO(text)):
+            if not cells or all(not c.strip() for c in cells):
+                continue
+            if cells[0].strip().lower().replace(" ", "_") in {"theta_deg", "theta", "angle", "角度"}:
+                continue
+            if len(cells) < 2:
+                continue
+            try:
+                theta = float(cells[0])
+            except ValueError:
+                continue
+            if theta in seen:
+                continue
+            seen.add(theta)
+            rows.append([c.strip() for c in cells[:3]])
+    rows.sort(key=lambda r: float(r[0]))
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(calc.CSV_HEADER)
+    writer.writerows(rows)
+    return buffer.getvalue().encode("utf-8")
+
+
 def run_job(
     db: Session,
     job_id: str,
@@ -543,11 +596,40 @@ def run_job(
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "params.json").write_bytes(calc.build_params_json(params))
 
+    angle_list = params["angle_list"]
+    expected_angles = max(1, len(angle_list))
+    shard_count = max(1, int(settings.wind_turbine_calc_shard_count))
+    angle_shards = _split_angles(angle_list, shard_count)
+    shard_total = len(angle_shards)
+
+    # 每个分片一个独立子目录，各自一份 params.json（仅含该分片角度）、stdout、results。
+    # 引擎每个角度计算无跨角度状态，且只读 ./params.json 只写 ./results/，
+    # 故分片并行与单进程串行的数值结果一致；引擎源码零改动。
+    shards: list[dict[str, Any]] = []
+    for index, sub_angles in enumerate(angle_shards):
+        shard_dir = workdir if shard_total == 1 else (workdir / "shards" / f"shard-{index}")
+        shard_dir.mkdir(parents=True, exist_ok=True)
+        sub_params = {**params, "angle_list": sub_angles}
+        (shard_dir / "params.json").write_bytes(calc.build_params_json(sub_params))
+        shards.append(
+            {
+                "dir": shard_dir,
+                "angles": sub_angles,
+                "stdout": shard_dir / "stdout.log",
+                "csv": shard_dir / "results" / "failure_rate_by_theta.csv",
+                "proc": None,
+                "reader_done": None,
+            }
+        )
+
     stdout_path = workdir / "stdout.log"
     csv_path = workdir / "results" / "failure_rate_by_theta.csv"
     env = {**os.environ}
     env.setdefault("TZ", "Asia/Shanghai")
-    log(f"启动单风机计算：{source_desc}，工作目录={workdir}，角度数={len(params['angle_list'])}")
+    log(
+        f"启动单风机计算：{source_desc}，工作目录={workdir}，角度数={expected_angles}"
+        + (f"，并行分片={shard_total}" if shard_total > 1 else "")
+    )
 
     # LP-172：stdout 逐行完整落盘，另按节流抽样写入任务日志流供 SSE 实时查看。
     stdout_state: dict[str, Any] = {
@@ -560,104 +642,138 @@ def run_job(
     }
     stdout_lock = threading.Lock()
 
-    proc = subprocess.Popen(
-        command,
-        cwd=str(workdir),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        env=env,
-        start_new_session=True,  # 独立进程组：取消/超时时 killpg 收割 MATLAB Runtime 全家
-    )
-    reader_done = threading.Event()
+    # 每个分片独立进程组（start_new_session）：取消/超时时 killpg 收割各自的 Runtime 全家。
+    # stdout 落盘到各自子目录，日志流按分片打标签抽样，避免多片输出混淆。
+    for shard in shards:
+        shard_env = {**env}
+        if shard_total > 1:
+            # MATLAB 编译程序 CTF 缓存默认按 exe 名共享，多进程并发解压会争用同一目录；
+            # 给每个分片独立缓存根，避免启动冲突/串行化（代价是各片各自解压一次）。
+            shard_env["MCR_CACHE_ROOT"] = str(shard["dir"] / "mcr_cache")
+        shard["proc"] = subprocess.Popen(
+            command,
+            cwd=str(shard["dir"]),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=shard_env,
+            start_new_session=True,
+        )
+        shard["reader_done"] = threading.Event()
 
-    def read_stdout() -> None:
-        try:
-            with stdout_path.open("wb") as log_file:
-                for raw in proc.stdout:
-                    log_file.write(raw)  # 原始 stdout 始终完整落盘
-                    log_file.flush()
-                    line = raw.decode("utf-8", errors="replace").rstrip()
-                    emit = False
-                    with stdout_lock:
-                        stdout_state["lines"] += 1
-                        stdout_state["tail"].append(line)
-                        if _STDOUT_PROGRESS_RE.match(line):
-                            stdout_state["marks"] += 1
-                        lines = int(stdout_state["lines"])
-                        marks = int(stdout_state["marks"])
-                        now = time.monotonic()
-                        # 首行立即可见；之后每 200 行或最长 5s 抽样一条，总量封顶 500 条。
-                        if stdout_state["emitted"] < _STDOUT_LOG_MAX_LINES and (
-                            lines == 1
-                            or lines - stdout_state["last_log_line"] >= _STDOUT_LOG_EVERY_LINES
-                            or now - stdout_state["last_log_at"] >= _STDOUT_LOG_MAX_INTERVAL_SECONDS
-                        ):
-                            stdout_state["emitted"] += 1
-                            stdout_state["last_log_line"] = lines
-                            stdout_state["last_log_at"] = now
-                            emit = True
-                    if emit:
-                        snippet = line[:_STDOUT_LOG_MAX_CHARS] or "(空行)"
-                        log(f"[过程] stdout 第 {lines} 行（雷电流档位 {marks}）：{snippet}")
-            # 收尾再补一条尾部行，保证最后阶段的核心程序输出也能在日志流看到。
-            with stdout_lock:
-                tail_line = stdout_state["tail"][-1] if stdout_state["tail"] else ""
-            if tail_line:
-                log(f"[过程] stdout 尾部：{tail_line[:_STDOUT_LOG_MAX_CHARS]}")
-        except Exception:  # noqa: BLE001
-            pass
-        finally:
-            reader_done.set()
+    def make_reader(shard: dict[str, Any]) -> Callable[[], None]:
+        shard_log = shard["stdout"]
+        proc = shard["proc"]
+        prefix = f"[分片{shard['dir'].name}] " if shard_total > 1 else ""
 
-    reader = threading.Thread(target=read_stdout, args=(), daemon=True)
-    reader.start()
+        def read_stdout() -> None:
+            try:
+                with shard_log.open("wb") as log_file:
+                    for raw in proc.stdout:
+                        log_file.write(raw)  # 原始 stdout 始终完整落盘
+                        log_file.flush()
+                        line = raw.decode("utf-8", errors="replace").rstrip()
+                        emit = False
+                        with stdout_lock:
+                            stdout_state["lines"] += 1
+                            stdout_state["tail"].append(line)
+                            if _STDOUT_PROGRESS_RE.match(line):
+                                stdout_state["marks"] += 1
+                            lines = int(stdout_state["lines"])
+                            marks = int(stdout_state["marks"])
+                            now = time.monotonic()
+                            # 首行立即可见；之后每 200 行或最长 5s 抽样一条，总量封顶 500 条。
+                            if stdout_state["emitted"] < _STDOUT_LOG_MAX_LINES and (
+                                lines == 1
+                                or lines - stdout_state["last_log_line"] >= _STDOUT_LOG_EVERY_LINES
+                                or now - stdout_state["last_log_at"] >= _STDOUT_LOG_MAX_INTERVAL_SECONDS
+                            ):
+                                stdout_state["emitted"] += 1
+                                stdout_state["last_log_line"] = lines
+                                stdout_state["last_log_at"] = now
+                                emit = True
+                        if emit:
+                            snippet = line[:_STDOUT_LOG_MAX_CHARS] or "(空行)"
+                            log(f"{prefix}[过程] stdout 第 {lines} 行（雷电流档位 {marks}）：{snippet}")
+                with stdout_lock:
+                    tail_line = stdout_state["tail"][-1] if stdout_state["tail"] else ""
+                if tail_line:
+                    log(f"{prefix}[过程] stdout 尾部：{tail_line[:_STDOUT_LOG_MAX_CHARS]}")
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                shard["reader_done"].set()
+
+        return read_stdout
+
+    readers = []
+    for shard in shards:
+        reader = threading.Thread(target=make_reader(shard), args=(), daemon=True)
+        readers.append(reader)
+        reader.start()
 
     soft_timeout = int(settings.wind_turbine_calc_exe_soft_timeout_seconds)
     hard_timeout = int(settings.wind_turbine_calc_exe_hard_timeout_seconds)
-    hard_timer = threading.Timer(hard_timeout, _kill_group, args=(proc, signal.SIGKILL))
-    hard_timer.daemon = True
-    hard_timer.start()
+    hard_timers = []
+    for shard in shards:
+        timer = threading.Timer(hard_timeout, _kill_group, args=(shard["proc"], signal.SIGKILL))
+        timer.daemon = True
+        timer.start()
+        hard_timers.append(timer)
     started = time.monotonic()
     status_result: str | None = None
-    expected_angles = max(1, len(params["angle_list"]))
     last_logged_angle = 0
+
+    def kill_all(sig: int) -> None:
+        for shard in shards:
+            _kill_group(shard["proc"], sig)
+
+    def any_running() -> bool:
+        return any(shard["proc"].poll() is None for shard in shards)
 
     try:
         report(5, "running")
-        while proc.poll() is None:
+        while any_running():
             elapsed = time.monotonic() - started
             cancel_flag = db.execute(
                 select(WindTurbineCalcJob.cancel_requested).where(WindTurbineCalcJob.id == job_id)
             ).scalar()
             if cancel_flag:
-                log("收到取消请求，正在终止 MATLAB Runtime 进程组")
-                _kill_group(proc, signal.SIGTERM)
+                log("收到取消请求，正在终止所有 MATLAB Runtime 进程组")
+                kill_all(signal.SIGTERM)
                 status_result = "cancelled"
                 break
             if elapsed >= soft_timeout:
-                log(f"执行超过软上限 {soft_timeout}s，主动终止")
-                _kill_group(proc, signal.SIGTERM)
-                try:
-                    proc.wait(timeout=30)
-                except subprocess.TimeoutExpired:
-                    _kill_group(proc, signal.SIGKILL)
+                log(f"执行超过软上限 {soft_timeout}s，主动终止所有分片")
+                kill_all(signal.SIGTERM)
+                for shard in shards:
+                    try:
+                        shard["proc"].wait(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        _kill_group(shard["proc"], signal.SIGKILL)
                 raise calc.WindTurbineCalcError(f"计算超过 exe 软超时上限（{soft_timeout}s），已终止")
-            # 进度按已完成角度数推进。LP 适配版引擎在所有角度算完后才一次性写
-            # results CSV，计算过程中该文件不存在，因此优先从实时 stdout 日志
-            # 统计「此角度屏蔽失效率」标记；CSV 行数仅作为增量写盘的兼容兜底。
-            done, theta = _completed_angles_from_log(stdout_path)
-            if done is None:
-                try:
-                    if csv_path.is_file():
-                        with csv_path.open("rb") as handle:
-                            data_lines = [raw for raw in handle.read().splitlines() if raw.strip()]
-                        done = max(0, len(data_lines) - 1)
-                        if len(data_lines) > 1:
-                            theta = data_lines[-1].decode("utf-8", errors="replace").split(",")[0].strip()
-                except OSError:
-                    pass
-            if done is not None:
-                done = min(expected_angles, done)
+            # 进度按所有分片已完成角度数之和推进。LP 适配版引擎在所有角度算完后才
+            # 一次性写 results CSV，故优先从各分片实时 stdout 统计已完成角度；
+            # CSV 行数仅作为增量写盘的兼容兜底。
+            done_total = 0
+            theta = ""
+            for shard in shards:
+                done, shard_theta = _completed_angles_from_log(shard["stdout"])
+                if done is not None:
+                    done_total += done
+                    if shard_theta:
+                        theta = shard_theta
+            if done_total <= 0:
+                for shard in shards:
+                    shard_csv = shard["csv"]
+                    try:
+                        if shard_csv.is_file():
+                            with shard_csv.open("rb") as handle:
+                                data_lines = [raw for raw in handle.read().splitlines() if raw.strip()]
+                            done_total += max(0, len(data_lines) - 1)
+                    except OSError:
+                        pass
+            if done_total > 0:
+                done = min(expected_angles, done_total)
                 if done > last_logged_angle:
                     last_logged_angle = done
                     log(
@@ -665,19 +781,19 @@ def run_job(
                         + (f"（theta={theta}°）" if theta else "")
                     )
                 report(min(95, 5 + int(done / expected_angles * 90)), "running")
-            try:
-                proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                continue
+            time.sleep(0.5)
 
         if status_result != "cancelled":
-            try:
-                proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                _kill_group(proc, signal.SIGKILL)
-                proc.wait()
-        reader.join(timeout=10)
-        hard_timer.cancel()
+            for shard in shards:
+                try:
+                    shard["proc"].wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    _kill_group(shard["proc"], signal.SIGKILL)
+                    shard["proc"].wait()
+        for shard in shards:
+            shard["reader_done"].wait(timeout=10)
+        for timer in hard_timers:
+            timer.cancel()
 
         if status_result == "cancelled":
             job.status = "cancelled"
@@ -685,16 +801,38 @@ def run_job(
             job.finished_at = utcnow()
             job.duration_seconds = round(max(0.0, time.monotonic() - started), 3)
             db.commit()
-            log("计算已取消，MATLAB Runtime 进程组已终止")
+            log("计算已取消，所有 MATLAB Runtime 进程组已终止")
             return {"status": "cancelled", "job_id": job_id}
 
-        returncode = proc.returncode
-        if returncode != 0:
-            tail = ""
-            if stdout_path.is_file():
-                with stdout_path.open("rb") as handle:
-                    tail = "\n".join(handle.read().decode("utf-8", errors="replace").splitlines()[-20:])
-            raise calc.WindTurbineCalcError(f"核心程序退出码 {returncode}，stdout 尾部：\n{tail or '(空)'}")
+        # 校验每个分片的退出码与 CSV 产出；任一分片失败即整体失败。
+        for index, shard in enumerate(shards):
+            returncode = shard["proc"].returncode
+            if returncode != 0:
+                tail = ""
+                shard_log = shard["stdout"]
+                if shard_log.is_file():
+                    with shard_log.open("rb") as handle:
+                        tail = "\n".join(handle.read().decode("utf-8", errors="replace").splitlines()[-20:])
+                label = f"分片{index}" if shard_total > 1 else "核心程序"
+                raise calc.WindTurbineCalcError(f"{label}退出码 {returncode}，stdout 尾部：\n{tail or '(空)'}")
+            if not shard["csv"].is_file() or shard["csv"].stat().st_size == 0:
+                label = f"分片{index}" if shard_total > 1 else "核心程序"
+                raise calc.WindTurbineCalcError(f"{label}未产出 failure_rate_by_theta.csv 或文件为空")
+
+        if shard_total > 1:
+            # 合并各分片 CSV 到主 workdir/results（角度升序、去重、全精度文本保留），
+            # 供下游 parse / MinIO 留存 / 导出沿用既有单一产物契约。
+            csv_path.parent.mkdir(parents=True, exist_ok=True)
+            csv_path.write_bytes(_merge_shard_csvs([shard["csv"] for shard in shards]))
+            # 汇总各分片原始 stdout 到主 stdout.log，便于事后核对。
+            with stdout_path.open("wb") as merged_stdout:
+                for index, shard in enumerate(shards):
+                    merged_stdout.write(f"===== 分片{index} ({','.join(f'{a:g}' for a in shard['angles'])}°) =====\n".encode("utf-8"))
+                    shard_log = shard["stdout"]
+                    if shard_log.is_file():
+                        merged_stdout.write(shard_log.read_bytes())
+                        merged_stdout.write(b"\n")
+            log(f"已合并 {shard_total} 个分片的结果 CSV 与原始日志")
 
         if not csv_path.is_file() or csv_path.stat().st_size == 0:
             raise calc.WindTurbineCalcError("核心程序未产出 results/failure_rate_by_theta.csv 或文件为空")
@@ -708,9 +846,10 @@ def run_job(
                 f"（疑似旧版引擎全角度扫描）；统计与曲线已按请求角度过滤"
             )
 
-        # 曲线：优先产物自带 PNG；若已按请求角度过滤，产物 PNG 画的仍是全角度曲线，改用过滤后数据现画
+        # 曲线：仅单分片且产物 PNG 覆盖全部请求角度时复用；多分片时各分片 PNG 只含
+        # 部分角度，必须用合并后的全量数据现画。
         chart_bytes: bytes | None = None
-        if not parsed.has_unrequested_rows:
+        if shard_total == 1 and not parsed.has_unrequested_rows:
             for candidate in (workdir / "results" / "failure_rate_by_theta.png", workdir / "failure_rate_by_theta.png"):
                 if candidate.is_file() and candidate.stat().st_size > 0:
                     chart_bytes = candidate.read_bytes()
@@ -770,18 +909,23 @@ def run_job(
             "mean_failure_rate": parsed.mean_failure_rate,
         }
     finally:
-        hard_timer.cancel()
-        if proc.poll() is None:
-            _kill_group(proc, signal.SIGKILL)
-            try:
-                proc.wait(timeout=10)
-            except Exception:  # noqa: BLE001
-                pass
-        if proc.stdout:
-            try:
-                proc.stdout.close()
-            except Exception:  # noqa: BLE001
-                pass
+        for timer in hard_timers:
+            timer.cancel()
+        for shard in shards:
+            proc = shard["proc"]
+            if proc is None:
+                continue
+            if proc.poll() is None:
+                _kill_group(proc, signal.SIGKILL)
+                try:
+                    proc.wait(timeout=10)
+                except Exception:  # noqa: BLE001
+                    pass
+            if proc.stdout:
+                try:
+                    proc.stdout.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 # ---------------------------------------------------------------------------

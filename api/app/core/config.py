@@ -165,6 +165,10 @@ class Settings(BaseSettings):
     wind_turbine_calc_queue: str = "matlab-wind"
     wind_turbine_calc_runtime_version: str = ""
     wind_turbine_calc_work_root: str = "./data/wind-turbine-calc"
+    # 单风机角度并行分片数：把 angle_list 拆成 N 份起 N 个引擎进程并行计算后合并 CSV。
+    # 1=原单进程行为（默认，向后兼容/可回退）；>1 时实际分片数 = min(该值, 角度数)。
+    # 引擎每个角度计算互相独立、只读 ./params.json 只写 ./results/，故可按子目录并行。
+    wind_turbine_calc_shard_count: int = 1
     wind_turbine_calc_exe_soft_timeout_seconds: int = 6 * 3600
     wind_turbine_calc_exe_hard_timeout_seconds: int = 12 * 3600
     wind_turbine_calc_celery_soft_time_limit: int = 7 * 3600
@@ -242,6 +246,7 @@ class Settings(BaseSettings):
         "wind_farm_calc_exe_hard_timeout_seconds",
         "wind_farm_calc_celery_soft_time_limit",
         "wind_farm_calc_celery_time_limit",
+        "wind_turbine_calc_shard_count",
         "wind_turbine_calc_exe_soft_timeout_seconds",
         "wind_turbine_calc_exe_hard_timeout_seconds",
         "wind_turbine_calc_celery_soft_time_limit",
