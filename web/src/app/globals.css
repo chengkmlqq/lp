@@ -3949,6 +3949,50 @@ body {
   overflow-y: hidden;
 }
 
+/* LP-174：分页移入「逐台结果」Tab 后，激活面板改为纵向 flex 容器：
+   表格卡片吃掉剩余高度（表格 body 高度由组件按实测空间设置 scroll.y），
+   分页底栏 flex-shrink:0 钉在右下角，不再溢出被截断。
+   必须排除 .ant-tabs-content-hidden，否则会把隐藏面板的 display:none 覆盖掉。 */
+.wind-detail-tabs
+  .ant-tabs-content:not(.ant-tabs-content-hidden):has(.wind-farm-calc-results-tab) {
+  display: flex;
+  flex-direction: column;
+}
+
+.wind-farm-calc-results-tab {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.wind-farm-calc-results-tab > .wind-farm-calc-table-tab-card.ant-card {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.wind-farm-calc-results-tab > .wind-farm-calc-table-tab-card.ant-card > .ant-card-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.wind-farm-calc-results-tab .ant-card-body > .ant-space {
+  flex: 0 0 auto;
+}
+
+.wind-farm-calc-table-anchor {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.wind-farm-calc-results-pagination {
+  flex: 0 0 auto;
+}
+
 /* LP-83：四张预生成图按 2×2 展示，窄屏退化为单列 */
 .wind-density-image-grid {
   display: grid;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -45,6 +45,8 @@ const API_BASE = "/api/v1/wind-farm-calc";
 // 排序固定为后端默认值；前端表格不再提供排序入口。
 const RESULT_SORT_BY = "seq";
 const RESULT_ORDER = "asc";
+/** 表格 body 最小滚动高度，避免窗口很矮时表格被压成一条线。 */
+const RESULT_TABLE_MIN_SCROLL_Y = 160;
 
 /** 表头显式渲染灰色问号图标，悬浮显示解释文案；与地闪密度详情页表格范式一致。 */
 function columnTitle(label: string, tip: string) {
@@ -85,6 +87,10 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
   const [suggestionFilter, setSuggestionFilter] = useState<number | undefined>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
+  const [tableScrollY, setTableScrollY] = useState(RESULT_TABLE_MIN_SCROLL_Y);
+  const resultsPaneRef = useRef<HTMLDivElement | null>(null);
+  const tableAnchorRef = useRef<HTMLDivElement | null>(null);
+  const paginationAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ["wind-farm-calc", "detail", jobId],
@@ -176,52 +182,96 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
     },
   };
 
+  /**
+   * 分页移进「逐台结果」Tab 后表格不能再写死 scroll.y（LP-169 回归：分页被挤出可视区）。
+   * 按「Tab 内容区底边 - 表格顶部 - 表头高度 - 分页高度 - 卡片下内边距」实测表体高度，
+   * 窗口缩放/切 Tab/换页时重算，保证分页始终完整钉在右下角。
+   */
+  const updateTableScrollHeight = useCallback(() => {
+    const pane = resultsPaneRef.current;
+    const anchor = tableAnchorRef.current;
+    if (!pane || !anchor || activeTab !== "results") return;
+    const paneRect = pane.getBoundingClientRect();
+    if (!paneRect.height) return; // 面板尚未挂载或处于隐藏 Tab
+    const anchorTop = anchor.getBoundingClientRect().top;
+    const headerHeight = anchor.querySelector<HTMLElement>(".ant-table-header")?.getBoundingClientRect().height ?? 0;
+    const footerHeight = paginationAnchorRef.current?.getBoundingClientRect().height ?? 0;
+    const cardBody = anchor.closest<HTMLElement>(".ant-card-body");
+    const cardBodyPaddingBottom = Number.parseFloat(getComputedStyle(cardBody ?? anchor).paddingBottom) || 0;
+    const available = paneRect.bottom - anchorTop - headerHeight - footerHeight - cardBodyPaddingBottom - 4;
+    const nextHeight = Math.max(RESULT_TABLE_MIN_SCROLL_Y, Math.floor(available));
+    setTableScrollY((previous) => (Math.abs(previous - nextHeight) <= 1 ? previous : nextHeight));
+  }, [activeTab]);
+
+  useEffect(() => {
+    const frameId = window.requestAnimationFrame(updateTableScrollHeight);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [updateTableScrollHeight, resultsQuery.data, page, pageSize]);
+
+  useEffect(() => {
+    const onResize = () => window.requestAnimationFrame(updateTableScrollHeight);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [updateTableScrollHeight]);
+
+  useEffect(() => {
+    const pane = resultsPaneRef.current;
+    if (!pane || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => window.requestAnimationFrame(updateTableScrollHeight));
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [updateTableScrollHeight]);
+
   const tabItems: NonNullable<TabsProps["items"]> = [
     {
       key: "results",
       label: t("逐台结果"),
       children: (
-        <>
-        <Card size="small" className="wind-farm-calc-table-tab-card">
-          <Space style={{ marginBottom: 12 }} wrap>
-            <span>{t("风险等级")}:</span>
-            <Select
-              allowClear
-              style={{ width: 120 }}
-              placeholder={t("全部")}
-              value={riskFilter}
-              onChange={(v) => { setRiskFilter(v); setPage(1); }}
-              options={[1, 2, 3, 4].map((level) => ({ value: level, label: `${t("风险")} ${RISK_LABELS[level]}` }))}
-            />
-            <span>{t("停运建议")}:</span>
-            <Select
-              allowClear
-              style={{ width: 140 }}
-              placeholder={t("全部")}
-              value={suggestionFilter}
-              onChange={(v) => { setSuggestionFilter(v); setPage(1); }}
-              options={[
-                { value: 1, label: t("无") },
-                { value: 2, label: t("停运") },
-                { value: 3, label: t("停运(集电线)") },
-                { value: 4, label: t("停运(风电场)") },
-              ]}
-            />
-          </Space>
-          <Table<WindFarmCalcResultRow>
-            rowKey={(record) => String(record.seq)}
-            size="small"
-            loading={resultsQuery.isLoading}
-            columns={resultColumns}
-            dataSource={resultsQuery.data?.items ?? []}
-            pagination={false}
-            sticky
-            scroll={{ x: 820, y: "calc(100vh - 400px)" }}
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无结果")} /> }}
-          />
-        </Card>
-        <WindDetailPaginationFooter pagination={activePagination} />
-        </>
+        <div ref={resultsPaneRef} className="wind-farm-calc-results-tab">
+          <Card size="small" className="wind-farm-calc-table-tab-card">
+            <Space style={{ marginBottom: 12 }} wrap>
+              <span>{t("风险等级")}:</span>
+              <Select
+                allowClear
+                style={{ width: 120 }}
+                placeholder={t("全部")}
+                value={riskFilter}
+                onChange={(v) => { setRiskFilter(v); setPage(1); }}
+                options={[1, 2, 3, 4].map((level) => ({ value: level, label: `${t("风险")} ${RISK_LABELS[level]}` }))}
+              />
+              <span>{t("停运建议")}:</span>
+              <Select
+                allowClear
+                style={{ width: 140 }}
+                placeholder={t("全部")}
+                value={suggestionFilter}
+                onChange={(v) => { setSuggestionFilter(v); setPage(1); }}
+                options={[
+                  { value: 1, label: t("无") },
+                  { value: 2, label: t("停运") },
+                  { value: 3, label: t("停运(集电线)") },
+                  { value: 4, label: t("停运(风电场)") },
+                ]}
+              />
+            </Space>
+            <div ref={tableAnchorRef} className="wind-farm-calc-table-anchor">
+              <Table<WindFarmCalcResultRow>
+                rowKey={(record) => String(record.seq)}
+                size="small"
+                loading={resultsQuery.isLoading}
+                columns={resultColumns}
+                dataSource={resultsQuery.data?.items ?? []}
+                pagination={false}
+                sticky
+                scroll={{ x: 820, y: tableScrollY }}
+                locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无结果")} /> }}
+              />
+            </div>
+          </Card>
+          <div ref={paginationAnchorRef} className="wind-farm-calc-results-pagination">
+            <WindDetailPaginationFooter pagination={activePagination} />
+          </div>
+        </div>
       ),
     },
     {
