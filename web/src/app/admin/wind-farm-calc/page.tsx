@@ -55,7 +55,6 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { downloadFileWithAuth, getJson, readApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type {
-  WindFarmCalcCreateResponse,
   WindFarmCalcJobListResponse,
   WindFarmCalcJobSummary,
   WindFarmCalcPrepBatchOptions,
@@ -288,17 +287,16 @@ export default function WindFarmCalcListPage() {
         body: JSON.stringify({ prep_batch_id: values.prep_batch_id, name: values.name || "" }),
       });
       if (!response.ok) throw new Error(await readApiError(response));
-      const result = (await response.json()) as WindFarmCalcCreateResponse;
+      await response.json();
       message.success(t("已提交风电场计算任务"));
       setCreateOpen(false);
       refreshList();
-      openDetail(result.job_id, (values.name || "").trim() || result.job_id);
     } catch (error) {
       message.error((error as Error).message);
     } finally {
       setSubmitting(false);
     }
-  }, [fetchWithAuth, form, message, openDetail, refreshList, t]);
+  }, [fetchWithAuth, form, message, refreshList, t]);
 
   const handleCancel = useCallback(
     (record: WindFarmCalcJobSummary) => {

@@ -7,7 +7,6 @@ import {
   Button,
   Card,
   Empty,
-  Progress,
   Select,
   Space,
   Table,
@@ -182,6 +181,7 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
       key: "results",
       label: t("逐台结果"),
       children: (
+        <>
         <Card size="small" className="wind-farm-calc-table-tab-card">
           <Space style={{ marginBottom: 12 }} wrap>
             <span>{t("风险等级")}:</span>
@@ -220,6 +220,8 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
             locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无结果")} /> }}
           />
         </Card>
+        <WindDetailPaginationFooter pagination={activePagination} />
+        </>
       ),
     },
     {
@@ -241,9 +243,6 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
             items={[
               <span key="start">{t("开始时间")} {formatDateTime(detail?.started_at)}</span>,
               <span key="finish">{t("结束时间")} {formatDateTime(detail?.finished_at)}</span>,
-              detail && (detail.status === "processing" || detail.status === "pending") ? (
-                <Progress key="progress" percent={detail.progress} size="small" style={{ width: 140 }} />
-              ) : null,
             ]}
           />
         }
@@ -282,8 +281,6 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
         activeKey={activeTab}
         onChange={setActiveTab}
       />
-
-      <WindDetailPaginationFooter pagination={activePagination} />
     </div>
   );
 }
