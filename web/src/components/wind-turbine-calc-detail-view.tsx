@@ -30,7 +30,10 @@ import {
   WindDetailSubline,
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
-import { WindTurbine3DPreview } from "@/components/wind-turbine-3d-preview";
+import {
+  WindTurbine3DPreview,
+  type WindTurbineRatePoint,
+} from "@/components/wind-turbine-3d-preview";
 import { downloadFileWithAuth, getJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type {
@@ -113,6 +116,12 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
   });
 
   const detail = detailQuery.data;
+
+  // 3D 预览复用的逐角度失效率数据：与逐角度结果 Tab 同源，不新增接口。
+  const ratePoints = useMemo<WindTurbineRatePoint[]>(
+    () => (resultsQuery.data?.items ?? []).map((row) => ({ theta: row.theta_deg, rate: row.failure_rate })),
+    [resultsQuery.data?.items],
+  );
 
   // 曲线图带鉴权拉取，转成 blob URL 展示；gcTime: 0 保证关闭标签后重开必定重新请求，
   // 避免命中已 revoke 的死 URL。
@@ -279,7 +288,15 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
       // 仅在激活时挂载：切走/关闭详情页即卸载，释放 Three.js 的 WebGL 资源。
       children:
         activeTab === "preview" ? (
-          <WindTurbine3DPreview hubHeight={detail?.hub_height} bladeLength={detail?.blade_length} />
+          <WindTurbine3DPreview
+            hubHeight={detail?.hub_height}
+            bladeLength={detail?.blade_length}
+            points={ratePoints}
+            minRate={detail?.min_failure_rate}
+            maxRate={detail?.max_failure_rate}
+            minTheta={detail?.min_failure_rate_theta}
+            maxTheta={detail?.max_failure_rate_theta}
+          />
         ) : null,
     },
     {

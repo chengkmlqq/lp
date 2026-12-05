@@ -3801,6 +3801,22 @@ body {
 
 .wind-turbine-3d-panel {
   right: 12px;
+  width: 262px;
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+}
+
+/* LP-173：风险玫瑰环交互面板 / 信息面板。浮于画布之上，不拦截画布拖拽。 */
+.wind-turbine-3d-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: #fff;
+}
+
+.wind-turbine-3d-panel .ant-segmented {
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.16);
 }
 
 .wind-turbine-3d-panel-row {
@@ -3808,10 +3824,12 @@ body {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
+  margin-bottom: 4px;
 }
 
 .wind-turbine-3d-panel .ant-slider {
-  width: 130px;
+  flex: 1;
+  min-width: 0;
   margin: 0;
 }
 
@@ -3822,6 +3840,92 @@ body {
 
 .wind-turbine-3d-panel .ant-checkbox-wrapper {
   color: #fff;
+}
+
+.wind-turbine-3d-panel .ant-btn {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.wind-turbine-3d-panel .ant-btn:hover:not(:disabled) {
+  color: #fff;
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.wind-turbine-3d-pshield {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin: 6px 0;
+  color: #fff;
+}
+
+.wind-turbine-3d-jump-row {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+}
+
+.wind-turbine-3d-jump-row .ant-btn {
+  flex: 1;
+  padding-inline: 4px;
+  font-size: 12px;
+}
+
+.wind-turbine-3d-info {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 2;
+  width: 264px;
+  padding: 8px 12px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.7;
+  background: rgba(0, 0, 0, 0.32);
+  border-radius: 8px;
+  text-shadow: 0 1px 3px #000;
+}
+
+.wind-turbine-3d-mini-curve {
+  display: block;
+  margin: 2px 0 4px;
+}
+
+.wind-turbine-3d-metric-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wind-turbine-3d-legend-title {
+  margin-top: 6px;
+}
+
+.wind-turbine-3d-legend-bar {
+  height: 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 35%, #f97316 70%, #ef4444 100%);
+}
+
+.wind-turbine-3d-legend-labels {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.wind-turbine-3d-note {
+  margin-top: 4px;
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+.wind-turbine-3d-empty {
+  padding: 12px 0;
+  opacity: 0.85;
 }
 
 .wind-turbine-3d-error {

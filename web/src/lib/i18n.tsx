@@ -3340,6 +3340,27 @@ export const EN_DICT: Record<string, string> = {
   "暂停转动": "Pause rotation",
   "当前浏览器无法初始化 3D 预览，请检查 WebGL 是否可用。":
     "Unable to initialize the 3D preview. Please check that WebGL is available in your browser.",
+  // ── LP-173 单风机 3D 预览增强·风险玫瑰环 + 定格/扫描 ──
+  "轮毂玫瑰环按 120° 对称，展示各姿态风险":
+    "The hub rose ring repeats every 120°, showing risk by rotor attitude",
+  "雷击风险预览": "Lightning risk preview",
+  "定格模式": "Freeze mode",
+  "扫描模式": "Scan mode",
+  "风速（仅转动速度）": "Wind speed (visual spin only)",
+  "仅影响视觉转动速度，与雷击风险无关": "Visual spin speed only; unrelated to lightning risk",
+  "θ 落在两个计算档之间时定格到最近档，不代表中间角度有真实计算结果":
+    "When θ falls between computed angles it snaps to the nearest one; intermediate angles have no computed result",
+  "跳到最大风险角": "Jump to max risk angle",
+  "跳到最小风险角": "Jump to min risk angle",
+  "失效率–旋转角": "Failure rate vs rotation angle",
+  "失效率–旋转角曲线": "Failure rate vs rotation angle curve",
+  "当前 θ": "Current θ",
+  "最小失效率": "Minimum failure rate",
+  "最大失效率": "Maximum failure rate",
+  "风险色阶（失效率）": "Risk color scale (failure rate)",
+  "按最近计算档定格；颜色与数值双通道表达":
+    "Snapped to nearest computed angle; color and value are both shown",
+  "暂无风险数据，计算完成后展示": "No risk data yet; available after the calculation completes",
 }
 
 export const MENU_LABELS_EN: Record<string, string> = {

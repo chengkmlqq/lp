@@ -1,29 +1,128 @@
 "use client";
 
-// 单风机 3D 预览：参考「单风机.html」精细模型改写为 React 组件。
-// 使用项目本地 three 依赖（不依赖 unpkg CDN），仅在 Tab 激活时挂载，卸载时完整释放 WebGL 资源。
+// 单风机 3D 预览（LP-168 + LP-173）：参考「单风机.html」精细模型改写为 React 组件。
+// 使用项目本地 three 依赖（不依赖 CDN），仅在 Tab 激活时挂载，卸载时完整释放 WebGL 资源。
+//
+// LP-173 在轮毂处叠加「风险玫瑰环」，把逐旋转角屏蔽失效率映射到 3D：
+// - θ 是「第一片叶片与竖直向上的夹角」，三片叶片互差 120°，θ / θ+120° / θ+240°
+//   描述同一风轮姿态。因此风险是「风轮姿态」级别：三片叶片必须同色，玫瑰环按
+//   120° 对称重复三次，绝不能给三片叶片分别染不同角度的颜色（物理错误）。
+// - 风速滑块只控制视觉转速；角度滑块才控制定格姿态，避免「风大=风险高」的误读。
 
-import { Checkbox, Slider } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { Button, Checkbox, Segmented, Slider, Tooltip } from "antd";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { useI18n } from "@/lib/i18n";
 
-type WindTurbine3DPreviewProps = {
+export type WindTurbineRatePoint = { theta: number; rate: number };
+
+export type WindTurbine3DPreviewProps = {
   /** 任务轮毂高度（m），驱动塔筒高度；缺失时用参考模型的默认值。 */
   hubHeight?: number | null;
   /** 任务叶片长度（m），驱动三片叶片长度；缺失时用参考模型的默认值。 */
   bladeLength?: number | null;
+  /** 逐旋转角屏蔽失效率，来自详情页 resultsQuery。 */
+  points?: WindTurbineRatePoint[];
+  /** 详情页汇总指标（失效率为小数，如 0.00684）。 */
+  minRate?: number | null;
+  maxRate?: number | null;
+  minTheta?: number | null;
+  maxTheta?: number | null;
 };
+
+type RiskData = {
+  points: WindTurbineRatePoint[];
+  minRate: number | null;
+  maxRate: number | null;
+  minTheta: number | null;
+  maxTheta: number | null;
+};
+
+type Mode = "freeze" | "scan";
 
 const DEFAULT_TOWER_H = 60;
 const DEFAULT_BLADE_LEN = 42;
 /** 参考模型中轮毂中心比塔筒顶端高约 2.8m。 */
 const HUB_OFFSET = 2.8;
+/** θ 以 120° 为周期（三片叶片互差 120°）。 */
+const PERIOD = 120;
+const BIN_DEG = 10;
+const BIN_COUNT = PERIOD / BIN_DEG;
+const EMPTY_POINTS: WindTurbineRatePoint[] = [];
+const EMPTY_RISK_DATA: RiskData = {
+  points: EMPTY_POINTS,
+  minRate: null,
+  maxRate: null,
+  minTheta: null,
+  maxTheta: null,
+};
+
+/** 绿 → 黄 → 橙 → 红 连续色阶，与风电场风险色（绿/蓝/橙/红）中的绿橙红一脉相承。 */
+const COLOR_STOPS: Array<[number, number]> = [
+  [0, 0x22c55e],
+  [0.35, 0xeab308],
+  [0.7, 0xf97316],
+  [1, 0xef4444],
+];
+const STOP_COLORS = COLOR_STOPS.map(([, hex]) => new THREE.Color(hex));
+
+const CURVE_W = 240;
+const CURVE_H = 84;
+const CURVE_PAD_L = 6;
+const CURVE_PAD_R = 6;
+const CURVE_PAD_T = 8;
+const CURVE_PAD_B = 16;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** 把任意角度归一到 [0, 120)，用于姿态等价与环形距离计算。 */
+function normalizeTheta(theta: number): number {
+  if (!Number.isFinite(theta)) return 0;
+  return ((theta % PERIOD) + PERIOD) % PERIOD;
+}
+
+/** θ 落在两档之间时定格到最近的计算档（按 120° 周期取环形距离），不伪造中间结果。 */
+function nearestPoint(points: WindTurbineRatePoint[], theta: number): WindTurbineRatePoint | null {
+  const target = normalizeTheta(theta);
+  let best: WindTurbineRatePoint | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const point of points) {
+    const diff = Math.abs(target - normalizeTheta(point.theta));
+    const dist = Math.min(diff, PERIOD - diff);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = point;
+    }
+  }
+  return best;
+}
+
+/** 把失效率按 [lo, hi] 线性映射到色阶，写入 target 避免每帧分配 Color。 */
+function riskColorInto(target: THREE.Color, rate: number, lo: number, hi: number): THREE.Color {
+  const t = hi > lo ? clamp((rate - lo) / (hi - lo), 0, 1) : 0.5;
+  for (let i = 1; i < COLOR_STOPS.length; i++) {
+    const [stop] = COLOR_STOPS[i];
+    if (t <= stop || i === COLOR_STOPS.length - 1) {
+      const [prevStop] = COLOR_STOPS[i - 1];
+      const local = stop > prevStop ? (t - prevStop) / (stop - prevStop) : 0;
+      return target.copy(STOP_COLORS[i - 1]).lerp(STOP_COLORS[i], clamp(local, 0, 1));
+    }
+  }
+  return target.copy(STOP_COLORS[0]);
+}
+
+function formatPct(rate: number | null | undefined): string {
+  if (rate == null || !Number.isFinite(rate)) return "-";
+  return `${(rate * 100).toFixed(4)}%`;
+}
+
+/** θ 在 mini 曲线 SVG 中的横坐标（与数据无关，动画循环可直接调用）。 */
+function thetaToX(value: number): number {
+  return CURVE_PAD_L + (normalizeTheta(value) / PERIOD) * (CURVE_W - CURVE_PAD_L - CURVE_PAD_R);
 }
 
 /** NACA 四位数翼型（18% 厚度 + 弯度线），返回上下表面点列。 */
@@ -52,14 +151,39 @@ function airfoil(n = 24): { upper: Array<[number, number]>; lower: Array<[number
  * 模型比例由任务参数驱动：塔高 = 轮毂高度 - 2.8m，叶片长度直接取任务值，
  * 其余尺寸按参考模型（60m / 42m）等比缩放，保证构图与细节一致。
  */
-export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPreviewProps) {
+export function WindTurbine3DPreview({
+  hubHeight,
+  bladeLength,
+  points = EMPTY_POINTS,
+  minRate = null,
+  maxRate = null,
+  minTheta = null,
+  maxTheta = null,
+}: WindTurbine3DPreviewProps) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
-  // 控制面板状态放 ref，避免改变风速/暂停时重建整个 Three.js 场景。
-  const runtimeRef = useRef({ speed: 1, paused: false });
+  const cursorLineRef = useRef<SVGLineElement>(null);
+  const liveThetaRef = useRef<HTMLSpanElement>(null);
+  const liveRateRef = useRef<HTMLSpanElement>(null);
+  // 控制面板状态放 ref，避免改变模式/角度/风速时重建整个 Three.js 场景。
+  const controlRef = useRef<{ mode: Mode; theta: number; speed: number; paused: boolean }>({
+    mode: "freeze",
+    theta: 0,
+    speed: 1,
+    paused: false,
+  });
+  const [mode, setMode] = useState<Mode>("freeze");
+  const [theta, setTheta] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(false);
   const [initFailed, setInitFailed] = useState(false);
+
+  const riskData = useMemo<RiskData>(
+    () => ({ points, minRate, maxRate, minTheta, maxTheta }),
+    [points, minRate, maxRate, minTheta, maxTheta],
+  );
+  const riskDataRef = useRef<RiskData>(EMPTY_RISK_DATA);
+  const sceneApiRef = useRef<{ applyRiskData: (data: RiskData) => void } | null>(null);
 
   const towerH = clamp(
     hubHeight != null && Number.isFinite(hubHeight) && hubHeight > 10
@@ -74,6 +198,39 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
       : DEFAULT_BLADE_LEN,
     10,
     90,
+  );
+
+  // 色阶范围、mini 曲线坐标与角度→失效率查询（与结果表/曲线 Tab 同源）。
+  const display = useMemo(() => {
+    const sorted = [...points].sort((a, b) => a.theta - b.theta);
+    const lo = minRate ?? (sorted.length ? Math.min(...sorted.map((p) => p.rate)) : 0);
+    const hi = maxRate ?? (sorted.length ? Math.max(...sorted.map((p) => p.rate)) : 1);
+    const span = hi - lo || 1;
+    const xFor = thetaToX;
+    const yFor = (rate: number) =>
+      CURVE_PAD_T + (1 - (rate - lo) / span) * (CURVE_H - CURVE_PAD_T - CURVE_PAD_B);
+    const path = sorted
+      .map((p, i) => `${i === 0 ? "M" : "L"}${xFor(p.theta).toFixed(1)},${yFor(p.rate).toFixed(1)}`)
+      .join(" ");
+    const minHit = minTheta != null ? nearestPoint(sorted, minTheta) : null;
+    const maxHit = maxTheta != null ? nearestPoint(sorted, maxTheta) : null;
+    return {
+      lo,
+      hi,
+      path,
+      xFor,
+      yFor,
+      minX: minHit ? xFor(minHit.theta) : 0,
+      minY: minHit ? yFor(minHit.rate) : 0,
+      maxX: maxHit ? xFor(maxHit.theta) : 0,
+      maxY: maxHit ? yFor(maxHit.rate) : 0,
+      hasData: sorted.length > 0,
+    };
+  }, [points, minRate, maxRate, minTheta, maxTheta]);
+
+  const currentHit = useMemo(
+    () => nearestPoint(points, normalizeTheta(theta)),
+    [points, theta],
   );
 
   useEffect(() => {
@@ -483,6 +640,7 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
     rotor.add(spinnerTip);
 
     // 6. 三片真翼型叶片：弦长渐变 + 扭角 + 预弯 + 叶尖警示色（顶点着色）
+    //    三片叶片共享 bladeMat：风险着色只改 material.color，三片同步、绝不各自异色。
     const af = airfoil();
     const rootR = 1.45 * s;
     const sections = 14;
@@ -579,6 +737,114 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
       cuffGroup.add(bolts);
       rotor.add(cuffGroup);
     }
+
+    /* ================= 风险玫瑰环（LP-173 核心） =================
+       轮毂处、半径 = 叶片长度 R 的半透明极坐标环。把 0–110° 的 12 档色带
+       复制到三个 120° 扇区；当前姿态扇区描边高亮；max/min 风险角用红/绿点标出。
+       环固定在机舱坐标系（不随转子自转），高亮与叶片颜色随姿态联动。 */
+    const ringGroup = new THREE.Group();
+    ringGroup.position.copy(rotor.position);
+    yaw.add(ringGroup);
+    const ringInner = bladeLen * 0.88;
+    const ringOuter = bladeLen * 1.03;
+    const dotRadius = ringOuter + 1.4 * s;
+    const scratch = new THREE.Color();
+    let rateLo = 0;
+    let rateHi = 1;
+    const ringBins: Array<{ mesh: THREE.Mesh; bin: number }> = [];
+    const highlights: THREE.Mesh[] = [];
+    const ringMat = () =>
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+    // RingGeometry 的角度从 +X 轴逆时针起算；θ 从竖直向上（+Y）起算，故加 π/2。
+    const sectorAngle = (thetaDeg: number) =>
+      Math.PI / 2 + THREE.MathUtils.degToRad(thetaDeg);
+    for (let sector = 0; sector < 3; sector++) {
+      for (let bin = 0; bin < BIN_COUNT; bin++) {
+        const a0 = sectorAngle(bin * BIN_DEG + sector * PERIOD);
+        const a1 = sectorAngle((bin + 1) * BIN_DEG + sector * PERIOD);
+        const band = new THREE.Mesh(
+          new THREE.RingGeometry(ringInner, ringOuter, 1, 1, a0, a1 - a0),
+          ringMat(),
+        );
+        band.visible = false;
+        ringGroup.add(band);
+        ringBins.push({ mesh: band, bin });
+      }
+    }
+    const highlightMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const highlightGroup = new THREE.Group();
+    highlightGroup.position.z = 0.08 * s;
+    ringGroup.add(highlightGroup);
+    for (let sector = 0; sector < 3; sector++) {
+      for (let bin = 0; bin < BIN_COUNT; bin++) {
+        const a0 = sectorAngle(bin * BIN_DEG + sector * PERIOD);
+        const a1 = sectorAngle((bin + 1) * BIN_DEG + sector * PERIOD);
+        const mark = new THREE.Mesh(
+          new THREE.RingGeometry(ringInner - 0.18 * s, ringOuter + 0.18 * s, 1, 1, a0, a1 - a0),
+          highlightMat,
+        );
+        mark.visible = false;
+        highlightGroup.add(mark);
+        highlights.push(mark);
+      }
+    }
+    const dotGeo = new THREE.SphereGeometry(0.62 * s, 12, 8);
+    const maxDotMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const minDotMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const maxDots: THREE.Mesh[] = [];
+    const minDots: THREE.Mesh[] = [];
+    const placeDots = (dots: THREE.Mesh[], theta: number | null) => {
+      dots.forEach((dot, sector) => {
+        if (theta == null || !Number.isFinite(theta)) {
+          dot.visible = false;
+          return;
+        }
+        const a = sectorAngle(normalizeTheta(theta) + sector * PERIOD);
+        dot.position.set(Math.cos(a) * dotRadius, Math.sin(a) * dotRadius, 0.16 * s);
+        dot.visible = true;
+      });
+    };
+    for (let sector = 0; sector < 3; sector++) {
+      const maxDot = new THREE.Mesh(dotGeo, maxDotMat);
+      const minDot = new THREE.Mesh(dotGeo, minDotMat);
+      maxDot.visible = false;
+      minDot.visible = false;
+      ringGroup.add(maxDot, minDot);
+      maxDots.push(maxDot);
+      minDots.push(minDot);
+    }
+    sceneApiRef.current = {
+      applyRiskData: (data) => {
+        const sorted = [...data.points].sort((a, b) => a.theta - b.theta);
+        rateLo = data.minRate ?? (sorted.length ? Math.min(...sorted.map((p) => p.rate)) : 0);
+        rateHi = data.maxRate ?? (sorted.length ? Math.max(...sorted.map((p) => p.rate)) : 1);
+        for (const { mesh, bin } of ringBins) {
+          const hit = sorted.length ? nearestPoint(sorted, bin * BIN_DEG) : null;
+          mesh.visible = Boolean(hit);
+          if (hit) {
+            riskColorInto(scratch, hit.rate, rateLo, rateHi);
+            (mesh.material as THREE.MeshBasicMaterial).color.copy(scratch);
+          }
+        }
+        placeDots(maxDots, data.maxTheta);
+        placeDots(minDots, data.minTheta);
+        for (const mark of highlights) mark.visible = false;
+      },
+    };
+    sceneApiRef.current.applyRiskData(riskDataRef.current);
+
     /* ================= 自适应容器尺寸 ================= */
     const resize = () => {
       if (disposed) return;
@@ -602,10 +868,48 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
       if (disposed) return;
       frameId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
-      const { speed: currentSpeed, paused: isPaused } = runtimeRef.current;
-      const target = isPaused ? 0 : currentSpeed * 1.1;
-      omega += (target - omega) * Math.min(dt * 1.5, 1);
-      rotor.rotation.z += omega * dt;
+      const current = controlRef.current;
+      if (current.mode === "freeze") {
+        // 定格模式：姿态由角度滑块唯一决定，风速/暂停不参与。
+        rotor.rotation.z = THREE.MathUtils.degToRad(current.theta);
+        omega = 0;
+      } else {
+        // 扫描时放慢转速（0.45 rad/s ≈ 26°/s），便于观察颜色随姿态变化。
+        const target = current.paused ? 0 : current.speed * 0.45;
+        omega += (target - omega) * Math.min(dt * 1.5, 1);
+        rotor.rotation.z += omega * dt;
+      }
+      const phi = ((THREE.MathUtils.radToDeg(rotor.rotation.z) % 360) + 360) % 360;
+      const baseTheta = phi % PERIOD;
+      const data = riskDataRef.current;
+      const hit = data.points.length ? nearestPoint(data.points, baseTheta) : null;
+      if (hit) {
+        riskColorInto(scratch, hit.rate, rateLo, rateHi);
+        bladeMat.color.copy(scratch);
+      } else {
+        bladeMat.color.set(0xffffff);
+      }
+      // 只切换预建高亮扇区的可见性，不重建几何。
+      const activeMark = Math.min(2, Math.floor(phi / PERIOD)) * BIN_COUNT +
+        Math.min(BIN_COUNT - 1, Math.floor(baseTheta / BIN_DEG));
+      for (let i = 0; i < highlights.length; i++) highlights[i].visible = Boolean(hit) && i === activeMark;
+
+      // 扫描模式下直接更新 mini 曲线游标与实时读数，避免每帧 setState 触发重渲染。
+      if (current.mode === "scan") {
+        const x = thetaToX(baseTheta);
+        const cursor = cursorLineRef.current;
+        if (cursor) {
+          cursor.setAttribute("x1", String(x));
+          cursor.setAttribute("x2", String(x));
+        }
+        if (liveThetaRef.current) liveThetaRef.current.textContent = `${Math.round(baseTheta)}°`;
+        if (liveRateRef.current) {
+          liveRateRef.current.textContent = hit
+            ? `${hit.rate.toFixed(6)}（${formatPct(hit.rate)}）`
+            : "-";
+        }
+      }
+
       yawAngle += dt * 0.03;
       yaw.rotation.y = Math.sin(yawAngle) * 0.25;
       blink += dt;
@@ -624,6 +928,7 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
 
     return () => {
       disposed = true;
+      sceneApiRef.current = null;
       cancelAnimationFrame(frameId);
       cancelAnimationFrame(layoutFrame);
       resizeObserver?.disconnect();
@@ -649,6 +954,43 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
     };
   }, [towerH, bladeLen]);
 
+  // 风险数据可能在 Tab 打开后才随 resultsQuery 返回；只更新颜色/点位，不重建场景。
+  useEffect(() => {
+    riskDataRef.current = riskData;
+    sceneApiRef.current?.applyRiskData(riskData);
+  }, [riskData]);
+
+  // 定格模式下由 React 渲染游标与读数；扫描模式由动画循环直接写 DOM。
+  useEffect(() => {
+    if (mode !== "freeze") return;
+    const x = display.xFor(theta);
+    const cursor = cursorLineRef.current;
+    if (cursor) {
+      cursor.setAttribute("x1", String(x));
+      cursor.setAttribute("x2", String(x));
+    }
+    if (liveThetaRef.current) liveThetaRef.current.textContent = `${Math.round(theta)}°`;
+    if (liveRateRef.current) {
+      liveRateRef.current.textContent = currentHit
+        ? `${currentHit.rate.toFixed(6)}（${formatPct(currentHit.rate)}）`
+        : "-";
+    }
+  }, [mode, theta, currentHit, display]);
+
+  const jumpTo = (kind: "max" | "min") => {
+    const data = riskDataRef.current;
+    const value = kind === "max" ? data.maxTheta : data.minTheta;
+    if (value == null || !Number.isFinite(value)) return;
+    const next = normalizeTheta(value);
+    controlRef.current.mode = "freeze";
+    controlRef.current.theta = next;
+    setMode("freeze");
+    setTheta(next);
+  };
+
+  const minThetaText = minTheta != null ? `${normalizeTheta(minTheta)}°` : "-";
+  const maxThetaText = maxTheta != null ? `${normalizeTheta(maxTheta)}°` : "-";
+
   return (
     <div className="wind-turbine-3d-preview">
       <div className="wind-turbine-3d-stage" ref={containerRef} />
@@ -656,31 +998,145 @@ export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPr
         <strong>{t("风力发电机")}</strong>
         <br />
         {t("左键拖拽旋转 · 滚轮缩放 · 右键平移")}
+        <br />
+        {t("轮毂玫瑰环按 120° 对称，展示各姿态风险")}
       </div>
       <div className="wind-turbine-3d-panel">
-        <div className="wind-turbine-3d-panel-row">
-          <span>{t("风速")}：</span>
-          <Slider
-            min={0}
-            max={3}
-            step={0.1}
-            value={speed}
-            onChange={(value) => {
-              runtimeRef.current.speed = value;
-              setSpeed(value);
-            }}
-          />
-          <span className="wind-turbine-3d-speed-value">{speed.toFixed(1)}×</span>
-        </div>
-        <Checkbox
-          checked={paused}
-          onChange={(event) => {
-            runtimeRef.current.paused = event.target.checked;
-            setPaused(event.target.checked);
+        <div className="wind-turbine-3d-panel-title">{t("雷击风险预览")}</div>
+        <Segmented
+          block
+          size="small"
+          value={mode}
+          options={[
+            { label: t("定格模式"), value: "freeze" },
+            { label: t("扫描模式"), value: "scan" },
+          ]}
+          onChange={(value) => {
+            const next = value as Mode;
+            controlRef.current.mode = next;
+            setMode(next);
           }}
-        >
-          {t("暂停转动")}
-        </Checkbox>
+        />
+        {mode === "freeze" ? (
+          <>
+            <Tooltip title={t("θ 落在两个计算档之间时定格到最近档，不代表中间角度有真实计算结果")}>
+              <div className="wind-turbine-3d-panel-row">
+                <span>{t("旋转角 θ")}：</span>
+                <Slider
+                  min={0}
+                  max={PERIOD}
+                  step={1}
+                  value={theta}
+                  onChange={(value) => {
+                    controlRef.current.theta = value;
+                    setTheta(value);
+                  }}
+                />
+              </div>
+            </Tooltip>
+          </>
+        ) : (
+          <Tooltip title={t("仅影响视觉转动速度，与雷击风险无关")}>
+            <div className="wind-turbine-3d-panel-row">
+              <span>{t("风速（仅转动速度）")}：</span>
+              <Slider
+                min={0}
+                max={3}
+                step={0.1}
+                value={speed}
+                onChange={(value) => {
+                  controlRef.current.speed = value;
+                  setSpeed(value);
+                }}
+              />
+              <span className="wind-turbine-3d-speed-value">{speed.toFixed(1)}×</span>
+            </div>
+          </Tooltip>
+        )}
+        {mode === "scan" ? (
+          <Checkbox
+            checked={paused}
+            onChange={(event) => {
+              controlRef.current.paused = event.target.checked;
+              setPaused(event.target.checked);
+            }}
+          >
+            {t("暂停转动")}
+          </Checkbox>
+        ) : null}
+        <div className="wind-turbine-3d-pshield">
+          P_shield = <span ref={liveRateRef}>-</span>
+        </div>
+        <div className="wind-turbine-3d-jump-row">
+          <Button size="small" disabled={!display.hasData} onClick={() => jumpTo("max")}>
+            {t("跳到最大风险角")}
+          </Button>
+          <Button size="small" disabled={!display.hasData} onClick={() => jumpTo("min")}>
+            {t("跳到最小风险角")}
+          </Button>
+        </div>
+      </div>
+      <div className="wind-turbine-3d-info">
+        <div className="wind-turbine-3d-panel-title">{t("失效率–旋转角")}</div>
+        {display.hasData ? (
+          <>
+            <svg
+              className="wind-turbine-3d-mini-curve"
+              width="100%"
+              height={CURVE_H}
+              viewBox={`0 0 ${CURVE_W} ${CURVE_H}`}
+              role="img"
+              aria-label={t("失效率–旋转角曲线")}
+            >
+              <line
+                x1={CURVE_PAD_L}
+                y1={CURVE_H - CURVE_PAD_B}
+                x2={CURVE_W - CURVE_PAD_R}
+                y2={CURVE_H - CURVE_PAD_B}
+                stroke="rgba(255,255,255,0.35)"
+                strokeWidth={1}
+              />
+              <path d={display.path} fill="none" stroke="#38bdf8" strokeWidth={2} />
+              <line
+                ref={cursorLineRef}
+                x1={display.xFor(theta)}
+                y1={CURVE_PAD_T}
+                x2={display.xFor(theta)}
+                y2={CURVE_H - CURVE_PAD_B}
+                stroke="#ffffff"
+                strokeWidth={1.5}
+                strokeDasharray="3 2"
+              />
+              <circle cx={display.minX} cy={display.minY} r={3.5} fill="#22c55e" />
+              <circle cx={display.maxX} cy={display.maxY} r={3.5} fill="#ef4444" />
+            </svg>
+            <div className="wind-turbine-3d-metric-row">
+              <span>{t("当前 θ")}</span>
+              <span ref={liveThetaRef}>-</span>
+            </div>
+            <div className="wind-turbine-3d-metric-row">
+              <span>{t("最小失效率")}</span>
+              <span>
+                {formatPct(minRate)} · {minThetaText}
+              </span>
+            </div>
+            <div className="wind-turbine-3d-metric-row">
+              <span>{t("最大失效率")}</span>
+              <span>
+                {formatPct(maxRate)} · {maxThetaText}
+              </span>
+            </div>
+            <div className="wind-turbine-3d-legend-title">{t("风险色阶（失效率）")}</div>
+            <div className="wind-turbine-3d-legend-bar" />
+            <div className="wind-turbine-3d-legend-labels">
+              <span>{formatPct(display.lo)}</span>
+              <span>{formatPct(display.hi)}</span>
+            </div>
+            <div className="wind-turbine-3d-note">{t("按最近计算档定格；颜色与数值双通道表达")}</div>
+          </>
+        ) : (
+          <div className="wind-turbine-3d-empty">{t("暂无风险数据，计算完成后展示")}</div>
+        )}
       </div>
       {initFailed ? (
         <div className="wind-turbine-3d-error">{t("当前浏览器无法初始化 3D 预览，请检查 WebGL 是否可用。")}</div>
