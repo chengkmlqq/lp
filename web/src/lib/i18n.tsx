@@ -3332,6 +3332,14 @@ export const EN_DICT: Record<string, string> = {
   "h 必须为有限正数": "h must be a finite positive number",
   "R 必须为有限正数": "R must be a finite positive number",
   "旋转角": "Rotation angle",
+  // ── LP-168 单风机计算详情页·3D 预览 Tab ──
+  "3D 预览": "3D Preview",
+  "风力发电机": "Wind turbine",
+  "左键拖拽旋转 · 滚轮缩放 · 右键平移": "Left-drag to rotate · Scroll to zoom · Right-drag to pan",
+  "风速": "Wind speed",
+  "暂停转动": "Pause rotation",
+  "当前浏览器无法初始化 3D 预览，请检查 WebGL 是否可用。":
+    "Unable to initialize the 3D preview. Please check that WebGL is available in your browser.",
 }
 
 export const MENU_LABELS_EN: Record<string, string> = {

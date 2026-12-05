@@ -1,0 +1,692 @@
+"use client";
+
+// 单风机 3D 预览：参考「单风机.html」精细模型改写为 React 组件。
+// 使用项目本地 three 依赖（不依赖 unpkg CDN），仅在 Tab 激活时挂载，卸载时完整释放 WebGL 资源。
+
+import { Checkbox, Slider } from "antd";
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
+import { useI18n } from "@/lib/i18n";
+
+type WindTurbine3DPreviewProps = {
+  /** 任务轮毂高度（m），驱动塔筒高度；缺失时用参考模型的默认值。 */
+  hubHeight?: number | null;
+  /** 任务叶片长度（m），驱动三片叶片长度；缺失时用参考模型的默认值。 */
+  bladeLength?: number | null;
+};
+
+const DEFAULT_TOWER_H = 60;
+const DEFAULT_BLADE_LEN = 42;
+/** 参考模型中轮毂中心比塔筒顶端高约 2.8m。 */
+const HUB_OFFSET = 2.8;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/** NACA 四位数翼型（18% 厚度 + 弯度线），返回上下表面点列。 */
+function airfoil(n = 24): { upper: Array<[number, number]>; lower: Array<[number, number]> } {
+  const upper: Array<[number, number]> = [];
+  const lower: Array<[number, number]> = [];
+  for (let i = 0; i <= n; i++) {
+    const beta = (Math.PI * i) / n;
+    const x = 0.5 * (1 - Math.cos(beta));
+    const yt =
+      5 *
+      0.18 *
+      (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1015 * x ** 4);
+    const yc =
+      x < 0.4
+        ? (0.08 / 0.16) * (2 * 0.4 * x - x * x)
+        : (0.08 / 0.36) * (1 - 2 * 0.4 + 2 * 0.4 * x - x * x);
+    upper.push([x, yc + yt]);
+    lower.push([x, yc - yt]);
+  }
+  return { upper, lower };
+}
+
+/**
+ * 单风机 3D 预览画布。
+ * 模型比例由任务参数驱动：塔高 = 轮毂高度 - 2.8m，叶片长度直接取任务值，
+ * 其余尺寸按参考模型（60m / 42m）等比缩放，保证构图与细节一致。
+ */
+export function WindTurbine3DPreview({ hubHeight, bladeLength }: WindTurbine3DPreviewProps) {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement>(null);
+  // 控制面板状态放 ref，避免改变风速/暂停时重建整个 Three.js 场景。
+  const runtimeRef = useRef({ speed: 1, paused: false });
+  const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(false);
+  const [initFailed, setInitFailed] = useState(false);
+
+  const towerH = clamp(
+    hubHeight != null && Number.isFinite(hubHeight) && hubHeight > 10
+      ? hubHeight - HUB_OFFSET
+      : DEFAULT_TOWER_H,
+    20,
+    140,
+  );
+  const bladeLen = clamp(
+    bladeLength != null && Number.isFinite(bladeLength) && bladeLength > 5
+      ? bladeLength
+      : DEFAULT_BLADE_LEN,
+    10,
+    90,
+  );
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    // 参考模型整体缩放系数（60m 塔 + 42m 叶时为 1）。
+    const s = (towerH + bladeLen) / (DEFAULT_TOWER_H + DEFAULT_BLADE_LEN);
+    const tv = towerH / DEFAULT_TOWER_H;
+    let disposed = false;
+    let frameId = 0;
+    let controls: OrbitControls | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
+    const renderer = (() => {
+      try {
+        return new THREE.WebGLRenderer({ antialias: true });
+      } catch {
+        return null;
+      }
+    })();
+    // 异步上报初始化结果，避免在 effect 内同步 setState 触发级联渲染。
+    queueMicrotask(() => setInitFailed(renderer === null));
+    if (!renderer) return;
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0xbcd6e3, 0.0028 / s);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000 * s);
+    camera.position.set(-45 * s, 42 * s, 62 * s);
+
+    controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.target.set(0, 40 * s, 0);
+    controls.minDistance = 20 * s;
+    controls.maxDistance = 200 * s;
+    controls.maxPolarAngle = Math.PI * 0.495;
+
+    /* ================= 天空 ================= */
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        top: { value: new THREE.Color(0x1b66c4) },
+        mid: { value: new THREE.Color(0x74b4e6) },
+        bottom: { value: new THREE.Color(0xdceaf0) },
+      },
+      vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 top,mid,bottom; varying vec3 vP;
+        void main(){
+          float h = normalize(vP).y;
+          vec3 c = h > 0.0 ? mix(mid, top, pow(h,0.55)) : mix(mid, bottom, pow(-h,0.5));
+          gl_FragColor = vec4(c,1.0);
+        }`,
+    });
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(900 * s, 32, 16), skyMat);
+    scene.add(sky);
+
+    /* ================= 光照 ================= */
+    scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x4e6b2c, 1.0));
+    const sun = new THREE.DirectionalLight(0xfff4de, 2.4);
+    sun.position.set(70 * s, 100 * s, -50 * s);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, {
+      left: -90 * s,
+      right: 90 * s,
+      top: 110 * s,
+      bottom: -40 * s,
+      near: 1,
+      far: 320 * s,
+    });
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.4;
+    scene.add(sun);
+
+    /* ================= 起伏地形 ================= */
+    const terrain = (x: number, z: number) =>
+      (Math.sin(x * 0.02) * 1.8 + Math.cos(z * 0.017) * 1.4 + Math.sin((x + z) * 0.012) * 0.9) * s;
+    const groundGeo = new THREE.PlaneGeometry(500 * s, 500 * s, 100, 100);
+    groundGeo.rotateX(-Math.PI / 2);
+    const groundPos = groundGeo.attributes.position;
+    const groundColors: number[] = [];
+    for (let i = 0; i < groundPos.count; i++) {
+      const x = groundPos.getX(i);
+      const z = groundPos.getZ(i);
+      groundPos.setY(i, terrain(x, z));
+      const color = new THREE.Color().setHSL(
+        0.24 + Math.random() * 0.03,
+        0.42,
+        0.3 + (groundPos.getY(i) / s) * 0.015,
+      );
+      groundColors.push(color.r, color.g, color.b);
+    }
+    groundGeo.setAttribute("color", new THREE.Float32BufferAttribute(groundColors, 3));
+    groundGeo.computeVertexNormals();
+    const ground = new THREE.Mesh(
+      groundGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
+    );
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    /* ================= 云杉林（实例化） ================= */
+    const trunkGeo = new THREE.CylinderGeometry(0.18 * s, 0.28 * s, 1.6 * s, 5);
+    trunkGeo.translate(0, 0.8 * s, 0);
+    const coneGeo = new THREE.ConeGeometry(1 * s, 3.2 * s, 8);
+    coneGeo.translate(0, 1.6 * s, 0);
+    const trunks = new THREE.InstancedMesh(
+      trunkGeo,
+      new THREE.MeshStandardMaterial({ color: 0x4a3423, roughness: 1 }),
+      600,
+    );
+    const cones = new THREE.InstancedMesh(
+      coneGeo,
+      new THREE.MeshStandardMaterial({ color: 0x1e4720, roughness: 1, flatShading: true }),
+      1200,
+    );
+    const dummy = new THREE.Object3D();
+    let k = 0;
+    while (k < 600) {
+      const x = (Math.random() - 0.5) * 300 * s;
+      const z = (Math.random() - 0.5) * 300 * s;
+      if (Math.hypot(x, z) < 32 * s) continue; // 风机周围留空
+      const y = terrain(x, z);
+      const scale = 0.8 + Math.random() * 1.0;
+      dummy.position.set(x, y, z);
+      dummy.scale.set(scale, scale, scale);
+      dummy.rotation.y = Math.random() * 6.28;
+      dummy.updateMatrix();
+      trunks.setMatrixAt(k, dummy.matrix);
+      for (let j = 0; j < 2; j++) {
+        const taper = 1 - j * 0.42;
+        dummy.position.set(x, y + 1.5 * scale * s + j * 1.5 * scale * s, z);
+        dummy.scale.set(scale * taper, scale * (1 - j * 0.25), scale * taper);
+        dummy.updateMatrix();
+        cones.setMatrixAt(k * 2 + j, dummy.matrix);
+      }
+      k++;
+    }
+    trunks.castShadow = true;
+    cones.castShadow = true;
+    scene.add(trunks, cones);
+
+    /* ================= 漂移云朵 ================= */
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+      roughness: 1,
+    });
+    const clouds: THREE.Group[] = [];
+    for (let i = 0; i < 16; i++) {
+      const group = new THREE.Group();
+      for (let j = 0; j < 3 + Math.floor(Math.random() * 3); j++) {
+        const puff = new THREE.Mesh(
+          new THREE.SphereGeometry((4 + Math.random() * 5) * s, 8, 6),
+          cloudMat,
+        );
+        puff.position.set(
+          (Math.random() - 0.5) * 14 * s,
+          (Math.random() - 0.5) * 2 * s,
+          (Math.random() - 0.5) * 7 * s,
+        );
+        puff.scale.y = 0.55;
+        group.add(puff);
+      }
+      group.position.set(
+        (Math.random() - 0.5) * 500 * s,
+        (90 + Math.random() * 50) * s,
+        (Math.random() - 0.5) * 400 * s,
+      );
+      group.userData.speed = 0.5 + Math.random() * 0.7;
+      scene.add(group);
+      clouds.push(group);
+    }
+
+    /* ================= 风机建模 ================= */
+    const turbine = new THREE.Group();
+    scene.add(turbine);
+
+    const paint = new THREE.MeshStandardMaterial({ color: 0xf4f6f7, roughness: 0.5, metalness: 0.04 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0x3c4147, roughness: 0.65, metalness: 0.5 });
+
+    // 1. 混凝土基础 + 防雨裙
+    const foundation = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.6 * s, 5 * s, 1.6 * s, 28),
+      new THREE.MeshStandardMaterial({ color: 0x9d9c96, roughness: 1 }),
+    );
+    foundation.position.y = 0.8 * s;
+    foundation.castShadow = foundation.receiveShadow = true;
+    turbine.add(foundation);
+    const plinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.9 * s, 3.2 * s, 1 * s, 24),
+      new THREE.MeshStandardMaterial({ color: 0xb9b7b0, roughness: 1 }),
+    );
+    plinth.position.y = 2 * s;
+    plinth.castShadow = plinth.receiveShadow = true;
+    turbine.add(plinth);
+    const skirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.75 * s, 3 * s, 0.7 * s, 24),
+      paint,
+    );
+    skirt.position.y = 2.6 * s;
+    skirt.castShadow = true;
+    turbine.add(skirt);
+
+    // 2. 塔筒：三段锥管 + 法兰环缝 + 爬梯/防坠笼 + 检修平台 + 航空警示灯
+    const radiusAt = (y: number) => 2.6 * s + (1.5 * s - 2.6 * s) * (y / towerH);
+    const towerBaseY = 2.9 * s;
+    const segs = 3;
+    const segH = towerH / segs;
+    for (let i = 0; i < segs; i++) {
+      const segment = new THREE.Mesh(
+        new THREE.CylinderGeometry(radiusAt((i + 1) * segH), radiusAt(i * segH), segH, 36, 1, false),
+        paint,
+      );
+      segment.position.y = towerBaseY + i * segH + segH / 2;
+      segment.castShadow = segment.receiveShadow = true;
+      turbine.add(segment);
+    }
+    for (let i = 1; i <= segs; i++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(radiusAt(i * segH) + 0.03 * s, 0.07 * s, 8, 36),
+        metal,
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = towerBaseY + i * segH;
+      turbine.add(ring);
+    }
+    const ladderX = (2.6 - 0.35) * s;
+    const ladderZ = 0.55 * s;
+    const ladder = new THREE.Group();
+    for (const dx of [-0.28 * s, 0.28 * s]) {
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08 * s, (towerH - 3 * s), 0.08 * s),
+        metal,
+      );
+      bar.position.set(ladderX + dx, towerH / 2 + 1.5 * s, ladderZ);
+      ladder.add(bar);
+    }
+    for (let y = 3 * s; y < towerH - s; y += 0.6 * s) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.64 * s, 0.05 * s, 0.05 * s), metal);
+      rung.position.set(ladderX, y, ladderZ);
+      ladder.add(rung);
+    }
+    for (let y = 6 * s; y < towerH; y += 2.4 * s) {
+      const cage = new THREE.Mesh(
+        new THREE.TorusGeometry(0.45 * s, 0.025 * s, 5, 10, Math.PI),
+        metal,
+      );
+      cage.position.set(ladderX, y, ladderZ);
+      ladder.add(cage);
+    }
+    ladder.traverse((object) => {
+      object.castShadow = true;
+    });
+    turbine.add(ladder);
+    [18, 38, 56].forEach((level) => {
+      const y = level * tv;
+      const platform = new THREE.Mesh(
+        new THREE.CylinderGeometry(radiusAt(y) + 0.5 * s, radiusAt(y) + 0.5 * s, 0.15 * s, 20),
+        new THREE.MeshStandardMaterial({
+          color: 0xc9ccce,
+          roughness: 0.8,
+          transparent: true,
+          opacity: 0.55,
+        }),
+      );
+      platform.position.y = y;
+      turbine.add(platform);
+    });
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b30,
+      emissive: 0xff2a1a,
+      emissiveIntensity: 1.5,
+      roughness: 0.4,
+    });
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22 * s, 10, 8), beaconMat);
+    beacon.position.set(0, towerH + 1.6 * s, 0);
+    turbine.add(beacon);
+
+    // 3. 偏航系统：齿圈 + 可整体偏航的组件
+    const yawBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.3 * s, 2.3 * s, 0.5 * s, 28),
+      metal,
+    );
+    yawBase.position.y = towerH + 0.4 * s;
+    yawBase.castShadow = true;
+    turbine.add(yawBase);
+    const yawRing = new THREE.Mesh(
+      new THREE.TorusGeometry(2 * s, 0.12 * s, 8, 36),
+      new THREE.MeshStandardMaterial({ color: 0xff8a00, roughness: 0.6, metalness: 0.4 }),
+    );
+    yawRing.rotation.x = Math.PI / 2;
+    yawRing.position.y = towerH + 0.7 * s;
+    turbine.add(yawRing);
+    const yaw = new THREE.Group();
+    yaw.position.y = towerH + 0.9 * s;
+    turbine.add(yaw);
+
+    // 4. 机舱：车削外壳 + 整流罩 + 散热百叶/检修门 + 气象仪
+    const nacelle = new THREE.Group();
+    nacelle.position.y = 1.9 * s;
+    yaw.add(nacelle);
+    const profile = [
+      [0.05, 2.55], [0.9, 2.5], [1.6, 2.3], [2.1, 1.95], [2.3, 1.55],
+      [2.25, 1.1], [1.9, 0.75], [1.2, 0.55], [0.4, 0.5], [0.02, 0.48],
+    ].map(([r, y]) => new THREE.Vector2(r * s, (y - 1.55) * s));
+    const shellGeo = new THREE.LatheGeometry(profile, 32);
+    shellGeo.rotateZ(-Math.PI / 2);
+    const shell = new THREE.Mesh(shellGeo, paint);
+    shell.castShadow = true;
+    nacelle.add(shell);
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(3.2 * s, 0.35 * s, 4.2 * s), paint);
+    belly.position.set(0, -1.45 * s, -0.2 * s);
+    belly.castShadow = true;
+    nacelle.add(belly);
+    const nose = new THREE.Mesh(
+      new THREE.SphereGeometry(1.15 * s, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+      paint,
+    );
+    nose.rotation.x = Math.PI / 2;
+    nose.position.z = 2.55 * s;
+    nose.castShadow = true;
+    nacelle.add(nose);
+    for (let i = 0; i < 5; i++) {
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(1.5 * s, 0.06 * s, 0.12 * s), metal);
+      vent.position.set(0, (0.9 - i * 0.22) * s, -2.05 * s);
+      nacelle.add(vent);
+    }
+    const door = new THREE.Mesh(
+      new THREE.BoxGeometry(0.9 * s, 1.3 * s, 0.06 * s),
+      new THREE.MeshStandardMaterial({ color: 0xdfe3e5, roughness: 0.6 }),
+    );
+    door.position.set(1.35 * s, -0.55 * s, -1 * s);
+    door.rotation.y = 0.35;
+    nacelle.add(door);
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(3 * s, 0.18 * s, 0.05 * s),
+      new THREE.MeshStandardMaterial({ color: 0x0a6fb5, roughness: 0.5 }),
+    );
+    stripe.position.set(0, 0.25 * s, 2.05 * s);
+    nacelle.add(stripe);
+    const hatch = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5 * s, 0.5 * s, 0.16 * s, 16),
+      metal,
+    );
+    hatch.position.set(0, 1.35 * s, -0.8 * s);
+    nacelle.add(hatch);
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06 * s, 0.06 * s, 2.2 * s, 8),
+      metal,
+    );
+    mast.position.set(-1 * s, 2.4 * s, -2 * s);
+    mast.rotation.z = 0.12;
+    mast.castShadow = true;
+    nacelle.add(mast);
+    const vane = new THREE.Mesh(new THREE.BoxGeometry(0.7 * s, 0.3 * s, 0.03 * s), paint);
+    vane.position.set(-1.22 * s, 3.5 * s, -2 * s);
+    nacelle.add(vane);
+    const anemometer = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04 * s, 0.04 * s, 0.9 * s, 6),
+      metal,
+    );
+    anemometer.position.set(-0.7 * s, 3.4 * s, -2 * s);
+    anemometer.rotation.z = Math.PI / 2;
+    nacelle.add(anemometer);
+
+    // 5. 轮毂 + 分瓣接缝 + 主轴
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7 * s, 0.7 * s, 1.6 * s, 20),
+      metal,
+    );
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.z = 3 * s;
+    nacelle.add(shaft);
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 1.9 * s, 3.9 * s);
+    yaw.add(rotor);
+    const spinner = new THREE.Mesh(new THREE.SphereGeometry(1.55 * s, 32, 24), paint);
+    spinner.scale.z = 1.25;
+    spinner.castShadow = true;
+    rotor.add(spinner);
+    for (let i = 0; i < 3; i++) {
+      const seam = new THREE.Mesh(
+        new THREE.TorusGeometry(1.2 * s, 0.03 * s, 6, 24),
+        metal,
+      );
+      seam.position.set(Math.cos(i * 2.094) * 0.2 * s, Math.sin(i * 2.094) * 0.2 * s, 0.6 * s);
+      seam.rotation.y = Math.PI / 2;
+      seam.rotation.z = i * 2.094;
+      rotor.add(seam);
+    }
+    const spinnerTip = new THREE.Mesh(new THREE.ConeGeometry(0.35 * s, 0.7 * s, 16), paint);
+    spinnerTip.rotation.x = -Math.PI / 2;
+    spinnerTip.position.z = 2 * s;
+    rotor.add(spinnerTip);
+
+    // 6. 三片真翼型叶片：弦长渐变 + 扭角 + 预弯 + 叶尖警示色（顶点着色）
+    const af = airfoil();
+    const rootR = 1.45 * s;
+    const sections = 14;
+    const positions: number[] = [];
+    const indices: number[] = [];
+    let vertexCount = 0;
+    const prebendAt = (ratio: number) => 2.6 * s * (bladeLen / DEFAULT_BLADE_LEN) * ratio ** 2.3;
+    for (let i = 0; i <= sections; i++) {
+      const ratio = i / sections; // 0=叶根 1=叶尖
+      const r = rootR + ratio * (bladeLen - rootR);
+      let chord: number;
+      if (ratio < 0.06) {
+        chord = (2.9 * Math.sqrt(ratio / 0.06) * 0.8 + (1.6 * ratio) / 0.06) * s;
+      } else {
+        const u = (ratio - 0.06) / 0.94;
+        chord = (3.6 * (1 - Math.pow(u, 1.5)) + 0.25) * (1 - 0.35 * Math.pow(u, 4)) * s;
+      }
+      const thick = ratio < 0.06 ? 1 : 0.18 + 0.1 * Math.pow((ratio - 0.06) / 0.94, 0.7);
+      const twist = THREE.MathUtils.degToRad(32 * Math.pow(1 - ratio, 1.3) + 2);
+      const prebend = prebendAt(ratio);
+      const ring = af.upper.concat(af.lower.slice(1, -1).reverse());
+      for (const [ax, ay] of ring) {
+        const x = (ax - 0.32) * chord;
+        const y = ay * chord * (thick / 0.18);
+        const rx = x * Math.cos(twist) - y * Math.sin(twist);
+        const ry = x * Math.sin(twist) + y * Math.cos(twist);
+        positions.push(rx + prebend, r, ry);
+      }
+      const n = ring.length;
+      if (i > 0) {
+        const prev = vertexCount - n;
+        for (let j = 0; j < n; j++) {
+          const a = prev + j;
+          const b = prev + ((j + 1) % n);
+          const c = vertexCount + j;
+          const d = vertexCount + ((j + 1) % n);
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+      vertexCount += n;
+    }
+    positions.push(prebendAt(1), bladeLen, 0);
+    const tipIndex = vertexCount;
+    vertexCount++;
+    const lastRingSize = af.upper.length + af.lower.length - 2;
+    for (let j = 0; j < lastRingSize; j++) {
+      indices.push(
+        vertexCount - lastRingSize + j,
+        vertexCount - lastRingSize + ((j + 1) % lastRingSize),
+        tipIndex,
+      );
+    }
+    const bladeGeo = new THREE.BufferGeometry();
+    bladeGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    bladeGeo.setIndex(indices);
+    bladeGeo.computeVertexNormals();
+    const bladeColors: number[] = [];
+    const posArray = bladeGeo.attributes.position.array;
+    for (let i = 0; i < posArray.length / 3; i++) {
+      const y = posArray[i * 3 + 1];
+      const color = new THREE.Color().lerpColors(
+        new THREE.Color(0xf4f6f7),
+        new THREE.Color(0xffcc00),
+        THREE.MathUtils.smoothstep(y, bladeLen - 6 * s, bladeLen - 1.5 * s),
+      );
+      bladeColors.push(color.r, color.g, color.b);
+    }
+    bladeGeo.setAttribute("color", new THREE.Float32BufferAttribute(bladeColors, 3));
+    const bladeMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.42,
+      metalness: 0.05,
+      side: THREE.DoubleSide,
+      envMapIntensity: 1.0,
+    });
+    for (let i = 0; i < 3; i++) {
+      const blade = new THREE.Mesh(bladeGeo, bladeMat);
+      blade.rotation.z = i * 2.0944;
+      blade.castShadow = true;
+      rotor.add(blade);
+      const cuff = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.5 * s, 1.6 * s, 1.4 * s, 24),
+        paint,
+      );
+      cuff.rotation.z = Math.PI / 2;
+      cuff.position.y = 1.5 * s;
+      cuff.castShadow = true;
+      const cuffGroup = new THREE.Group();
+      cuffGroup.rotation.z = i * 2.0944;
+      cuffGroup.add(cuff);
+      const bolts = new THREE.Mesh(new THREE.TorusGeometry(1.55 * s, 0.04 * s, 6, 24), metal);
+      bolts.rotation.y = Math.PI / 2;
+      bolts.position.set(0.7 * s, 1.5 * s, 0);
+      cuffGroup.add(bolts);
+      rotor.add(cuffGroup);
+    }
+    /* ================= 自适应容器尺寸 ================= */
+    const resize = () => {
+      if (disposed) return;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (width <= 0 || height <= 0) return;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height);
+    };
+    resize();
+    resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(container);
+
+    /* ================= 动画循环 ================= */
+    const clock = new THREE.Clock();
+    let omega = 0;
+    let yawAngle = 0;
+    let blink = 0;
+    const animate = () => {
+      if (disposed) return;
+      frameId = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const { speed: currentSpeed, paused: isPaused } = runtimeRef.current;
+      const target = isPaused ? 0 : currentSpeed * 1.1;
+      omega += (target - omega) * Math.min(dt * 1.5, 1);
+      rotor.rotation.z += omega * dt;
+      yawAngle += dt * 0.03;
+      yaw.rotation.y = Math.sin(yawAngle) * 0.25;
+      blink += dt;
+      beaconMat.emissiveIntensity = Math.sin(blink * 4) > 0.6 ? 3.0 : 0.4;
+      for (const cloud of clouds) {
+        cloud.position.x += cloud.userData.speed * dt * 2.5;
+        if (cloud.position.x > 280 * s) cloud.position.x = -280 * s;
+      }
+      controls?.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    // Tab 切换后布局才定型，下一帧再 resize 一次，确保画布填满容器。
+    const layoutFrame = requestAnimationFrame(resize);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      cancelAnimationFrame(layoutFrame);
+      resizeObserver?.disconnect();
+      controls?.dispose();
+      const geometries = new Set<THREE.BufferGeometry>();
+      const materials = new Set<THREE.Material>();
+      scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.geometry) geometries.add(mesh.geometry);
+        if (mesh.material) {
+          for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            materials.add(material);
+          }
+        }
+      });
+      geometries.forEach((geometry) => geometry.dispose());
+      materials.forEach((material) => material.dispose());
+      renderer.dispose();
+      renderer.forceContextLoss();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, [towerH, bladeLen]);
+
+  return (
+    <div className="wind-turbine-3d-preview">
+      <div className="wind-turbine-3d-stage" ref={containerRef} />
+      <div className="wind-turbine-3d-tip">
+        <strong>{t("风力发电机")}</strong>
+        <br />
+        {t("左键拖拽旋转 · 滚轮缩放 · 右键平移")}
+      </div>
+      <div className="wind-turbine-3d-panel">
+        <div className="wind-turbine-3d-panel-row">
+          <span>{t("风速")}：</span>
+          <Slider
+            min={0}
+            max={3}
+            step={0.1}
+            value={speed}
+            onChange={(value) => {
+              runtimeRef.current.speed = value;
+              setSpeed(value);
+            }}
+          />
+          <span className="wind-turbine-3d-speed-value">{speed.toFixed(1)}×</span>
+        </div>
+        <Checkbox
+          checked={paused}
+          onChange={(event) => {
+            runtimeRef.current.paused = event.target.checked;
+            setPaused(event.target.checked);
+          }}
+        >
+          {t("暂停转动")}
+        </Checkbox>
+      </div>
+      {initFailed ? (
+        <div className="wind-turbine-3d-error">{t("当前浏览器无法初始化 3D 预览，请检查 WebGL 是否可用。")}</div>
+      ) : null}
+    </div>
+  );
+}
+
+export default WindTurbine3DPreview;

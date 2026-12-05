@@ -30,6 +30,7 @@ import {
   WindDetailSubline,
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
+import { WindTurbine3DPreview } from "@/components/wind-turbine-3d-preview";
 import { downloadFileWithAuth, getJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type {
@@ -272,6 +273,15 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
           ) : null}
         </div>
       ),
+    },
+    {
+      key: "preview",
+      label: t("3D 预览"),
+      // 仅在激活时挂载：切走/关闭详情页即卸载，释放 Three.js 的 WebGL 资源。
+      children:
+        activeTab === "preview" ? (
+          <WindTurbine3DPreview hubHeight={detail?.hub_height} bladeLength={detail?.blade_length} />
+        ) : null,
     },
     {
       key: "chart",
