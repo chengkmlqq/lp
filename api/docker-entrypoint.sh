@@ -110,6 +110,8 @@ if [ -f "${STATIC_ROOT}/wind_farm/FengLiFangLei-10.exe" ]; then
         cp "${SRC_W}" "${DST_W}"
         echo "entrypoint: initialized ${DST_W}"
     fi
+    # 与 33.2 现网保持一致（wine 调用只需读权限，但保留 x 位便于直接排查/调用）。
+    chmod +x "${DST_W}"
 fi
 
 # --- Wine 初始化 (celery-worker) ---
