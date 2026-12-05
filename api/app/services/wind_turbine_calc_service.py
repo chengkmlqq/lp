@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import signal
 import threading
 import time
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -45,6 +47,15 @@ WORK_SUBDIR = "wind-turbine-calc"
 ENGINE_MODULE_SLUG = "wind_turbine_calc"
 
 _ACTIVE_STATUSES = ("pending", "processing")
+
+# stdout → 任务日志流的节流参数（LP-172）：核心程序可能打印数十万行，
+# 原始行全部写入 stdout.log，但日志流只输出抽样行 + 角度进度，避免刷爆 Redis Stream。
+_STDOUT_PROGRESS_RE = re.compile(r"^\s*I\s*=\s*[-+]?\d+(?:\.\d+)?", re.IGNORECASE)
+_STDOUT_LOG_EVERY_LINES = 200
+_STDOUT_LOG_MAX_INTERVAL_SECONDS = 5.0
+_STDOUT_LOG_MAX_LINES = 500
+_STDOUT_LOG_MAX_CHARS = 200
+_STDOUT_TAIL_LINES = 20
 
 
 def _settings():
@@ -518,6 +529,17 @@ def run_job(
     env.setdefault("TZ", "Asia/Shanghai")
     log(f"启动单风机计算：{source_desc}，工作目录={workdir}，角度数={len(params['angle_list'])}")
 
+    # LP-172：stdout 逐行完整落盘，另按节流抽样写入任务日志流供 SSE 实时查看。
+    stdout_state: dict[str, Any] = {
+        "lines": 0,
+        "marks": 0,
+        "emitted": 0,
+        "last_log_line": 0,
+        "last_log_at": 0.0,
+        "tail": deque(maxlen=_STDOUT_TAIL_LINES),
+    }
+    stdout_lock = threading.Lock()
+
     proc = subprocess.Popen(
         command,
         cwd=str(workdir),
@@ -532,8 +554,36 @@ def run_job(
         try:
             with stdout_path.open("wb") as log_file:
                 for raw in proc.stdout:
-                    log_file.write(raw)
+                    log_file.write(raw)  # 原始 stdout 始终完整落盘
                     log_file.flush()
+                    line = raw.decode("utf-8", errors="replace").rstrip()
+                    emit = False
+                    with stdout_lock:
+                        stdout_state["lines"] += 1
+                        stdout_state["tail"].append(line)
+                        if _STDOUT_PROGRESS_RE.match(line):
+                            stdout_state["marks"] += 1
+                        lines = int(stdout_state["lines"])
+                        marks = int(stdout_state["marks"])
+                        now = time.monotonic()
+                        # 首行立即可见；之后每 200 行或最长 5s 抽样一条，总量封顶 500 条。
+                        if stdout_state["emitted"] < _STDOUT_LOG_MAX_LINES and (
+                            lines == 1
+                            or lines - stdout_state["last_log_line"] >= _STDOUT_LOG_EVERY_LINES
+                            or now - stdout_state["last_log_at"] >= _STDOUT_LOG_MAX_INTERVAL_SECONDS
+                        ):
+                            stdout_state["emitted"] += 1
+                            stdout_state["last_log_line"] = lines
+                            stdout_state["last_log_at"] = now
+                            emit = True
+                    if emit:
+                        snippet = line[:_STDOUT_LOG_MAX_CHARS] or "(空行)"
+                        log(f"[过程] stdout 第 {lines} 行（雷电流档位 {marks}）：{snippet}")
+            # 收尾再补一条尾部行，保证最后阶段的核心程序输出也能在日志流看到。
+            with stdout_lock:
+                tail_line = stdout_state["tail"][-1] if stdout_state["tail"] else ""
+            if tail_line:
+                log(f"[过程] stdout 尾部：{tail_line[:_STDOUT_LOG_MAX_CHARS]}")
         except Exception:  # noqa: BLE001
             pass
         finally:
@@ -550,6 +600,7 @@ def run_job(
     started = time.monotonic()
     status_result: str | None = None
     expected_angles = max(1, len(params["angle_list"]))
+    last_logged_angle = 0
 
     try:
         report(5, "running")
@@ -575,8 +626,17 @@ def run_job(
             try:
                 if csv_path.is_file():
                     with csv_path.open("rb") as handle:
-                        line_count = max(0, sum(1 for _ in handle) - 1)
-                    done = min(expected_angles, line_count)
+                        data_lines = [raw_line for raw_line in handle.read().splitlines() if raw_line.strip()]
+                    done = min(expected_angles, max(0, len(data_lines) - 1))
+                    if done > last_logged_angle:
+                        last_logged_angle = done
+                        theta = ""
+                        if len(data_lines) > 1:
+                            theta = data_lines[-1].decode("utf-8", errors="replace").split(",")[0].strip()
+                        log(
+                            f"[过程] 角度进度 {done}/{expected_angles}"
+                            + (f"（theta={theta}°）" if theta else "")
+                        )
                     report(min(95, 5 + int(done / expected_angles * 90)), "running")
             except OSError:
                 pass
@@ -639,6 +699,15 @@ def run_job(
         minio_storage.put_object(chart_key, chart_bytes, content_type="image/png")
         job.csv_object_key = csv_key
         job.chart_object_key = chart_key
+        # 原始 stdout 完整留存到对象存储，供事后下载核对（抽样日志只是便于实时查看）。
+        try:
+            minio_storage.put_object(
+                f"{WORK_SUBDIR}/{job_id}/stdout.log",
+                stdout_path.read_bytes(),
+                content_type="text/plain; charset=utf-8",
+            )
+        except Exception:  # noqa: BLE001 - 原始日志留存失败不阻断任务
+            pass
 
         report(96, "saving")
         db.execute(WindTurbineCalcResult.__table__.delete().where(WindTurbineCalcResult.job_id == job.id))

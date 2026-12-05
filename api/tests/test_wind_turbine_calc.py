@@ -276,3 +276,132 @@ def test_export_type_all_uses_zip(monkeypatch) -> None:
     assert media == "application/zip"
     assert filename.endswith(".zip")
     assert content[:2] == b"PK"  # ZIP magic
+
+
+# ---------------------------------------------------------------------------
+# 运行日志实时过程输出（LP-172）
+# ---------------------------------------------------------------------------
+def test_service_run_job_streams_throttled_stdout_logs(tmp_path, monkeypatch) -> None:
+    """stdout 抽样入任务日志流、角度进度可见，原始 stdout 完整落盘并上传 MinIO。"""
+    import io
+    import subprocess
+    from pathlib import Path
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import Base
+    from app.models.wind_turbine_calc import WindTurbineCalcJob
+
+    angles = [0.0, 10.0, 20.0]
+
+    class FakePopen:
+        """假核心程序：打印 601 行（含 300 个 I= 档位标记），并写出 CSV。"""
+
+        def __init__(self, command, cwd, stdout, stderr, env, start_new_session):  # type: ignore[no-untyped-def]
+            self.pid = 424244
+            self.returncode = None
+            chunks = []
+            for i in range(1, 301):
+                chunks.append(f"I = {i}.000000\n".encode())
+                chunks.append(f"pro_I = 0.000100; sum_pro = 0.{i:06d}\n".encode())
+            chunks.append(b"FengJi_DEM[0] = 0.000000\n")
+            self.stdout = io.BytesIO(b"".join(chunks))
+            results = Path(cwd) / "results"
+            results.mkdir(parents=True, exist_ok=True)
+            (results / "failure_rate_by_theta.csv").write_text(
+                "Theta_deg,FailureRate,FailureRate_pct\n"
+                + "\n".join(f"{angle:g},0.006,0.6" for angle in angles)
+                + "\n",
+                encoding="utf-8",
+            )
+            self._polled = False
+
+        def poll(self):  # type: ignore[no-untyped-def]
+            if not self._polled:
+                self._polled = True
+                return None
+            self.returncode = 0
+            return self.returncode
+
+        def wait(self, timeout=None):  # type: ignore[no-untyped-def]
+            self._polled = True
+            self.returncode = 0
+            return self.returncode
+
+    compiled_dir = tmp_path / "matlab-wind"
+    compiled_dir.mkdir()
+    (compiled_dir / "main_angle").write_bytes(b"ELF")
+    work_root = tmp_path / "work"
+    work_root.mkdir()
+    fake_settings = SimpleNamespace(
+        wind_turbine_calc_compiled_dir=str(compiled_dir),
+        wind_turbine_calc_launch_script="",
+        wind_turbine_calc_exe="main_angle",
+        wind_turbine_calc_exe_soft_timeout_seconds=60,
+        wind_turbine_calc_exe_hard_timeout_seconds=120,
+        wind_turbine_calc_work_root=str(work_root),
+    )
+    store: dict[str, bytes] = {}
+    monkeypatch.setattr(service, "get_settings", lambda: fake_settings)
+    monkeypatch.setattr(service.minio_storage, "put_object", lambda key, data, **kw: store.__setitem__(key, data))
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    job_id = "job-log"
+    db.add(WindTurbineCalcJob(
+        id=job_id, name="测试计算", receptor_radii=[53.6], angle_list=angles,
+        angle_count=len(angles), status="pending", stage="preparing", progress=0,
+    ))
+    db.commit()
+
+    params = {
+        "hub_height": 105.5,
+        "receptor_radii": [53.6],
+        "blade_length": 53.6,
+        "start_current": 1.0,
+        "angle_list": angles,
+    }
+    logs: list[str] = []
+    result = service.run_job(
+        db, job_id, params, task_id="fake-task",
+        on_progress=lambda *_: None, on_log=logs.append,
+    )
+    assert result["status"] == "completed"
+
+    process_lines = [line for line in logs if line.startswith("[过程]")]
+    assert process_lines, "运行中应能看到 stdout 抽样过程日志"
+    assert len(process_lines) <= 10, "601 行 stdout 只应抽样出少数几条日志"
+    assert any("stdout 第 1 行" in line for line in process_lines)
+    assert any("雷电流档位 101" in line for line in process_lines)
+    assert any("stdout 尾部" in line for line in process_lines)
+    assert any("[过程] 角度进度 3/3（theta=20°）" in line for line in process_lines)
+    # 原有状态行不受影响
+    assert any(line.startswith("启动单风机计算") for line in logs)
+    assert any(line.startswith("计算完成：3 个角度") for line in logs)
+    # 原始 stdout 完整落盘 + 上传 MinIO
+    raw = (work_root / "wind-turbine-calc" / job_id / "stdout.log").read_bytes()
+    assert sum(1 for line in raw.splitlines() if line.startswith(b"I = ")) == 300
+    assert store[f"wind-turbine-calc/{job_id}/stdout.log"] == raw
+
+
+def test_task_on_log_routes_to_task_id(monkeypatch) -> None:
+    """LP-172：on_log 经 _capture 写入对应 task_id 的日志缓冲，SSE 才能按任务读取。"""
+    from app.core.task_log_capture import TaskLogCapture
+    from app.tasks import wind_turbine_calc_tasks as tasks
+
+    captured: list[tuple[str, str]] = []
+
+    class FakeBuffer:
+        def write(self, text: str) -> None:
+            captured.append(("fake-task", text))
+
+    monkeypatch.setattr(
+        TaskLogCapture,
+        "get",
+        lambda task_id: FakeBuffer() if task_id == "fake-task" else None,
+    )
+    tasks._capture("fake-task", "[过程] 测试路由\n")
+    assert captured == [("fake-task", "[过程] 测试路由\n")]
