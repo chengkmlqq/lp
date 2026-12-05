@@ -173,7 +173,6 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
     [t],
   );
 
-  const completedAngles = detail ? Math.round((detail.progress / 100) * detail.angle_count) : 0;
   const engineVersion = detail?.engine_version_tag || detail?.engine_version_hash?.slice(0, 12);
 
   // 基本信息统一汇入带边框的 key-value 表格（参考地闪密度详情页概览范式），
@@ -335,11 +334,6 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
               <span key="start">{t("开始时间")} {formatDateTime(detail?.started_at)}</span>,
               <span key="duration">{t("耗时")} {formatDuration(detail?.duration_seconds)}</span>,
               detail?.engine_version_tag ? <span key="engine">{detail.engine_version_tag}</span> : null,
-              detail ? (
-                <span key="progress">
-                  {t("进度（已完成角度）")} {completedAngles}/{detail.angle_count}
-                </span>
-              ) : null,
             ]}
           />
         }

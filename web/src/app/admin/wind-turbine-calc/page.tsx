@@ -57,7 +57,6 @@ import { WindTurbineCalcDetailView } from "@/components/wind-turbine-calc-detail
 import { downloadFileWithAuth, getJson, readApiError } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type {
-  WindTurbineCalcCreateResponse,
   WindTurbineCalcJobListResponse,
   WindTurbineCalcJobSummary,
 } from "@/types/wind-turbine-calc";
@@ -473,17 +472,16 @@ export default function WindTurbineCalcListPage() {
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error(await readApiError(response));
-      const result = (await response.json()) as WindTurbineCalcCreateResponse;
+      await response.json();
       message.success(t("已提交单风机计算任务"));
       setCreateOpen(false);
       refreshList();
-      openDetail(result.job_id, (values.name || "").trim() || t("未命名任务"));
     } catch (error) {
       message.error((error as Error).message);
     } finally {
       setSubmitting(false);
     }
-  }, [bladeOptions, fetchWithAuth, form, manualParams, message, openDetail, refreshList, t, turbineOptions]);
+  }, [bladeOptions, fetchWithAuth, form, manualParams, message, refreshList, t, turbineOptions]);
 
   const handleCancel = useCallback(
     (record: WindTurbineCalcJobSummary) => {
