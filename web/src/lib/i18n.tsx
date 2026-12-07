@@ -890,6 +890,12 @@ export const EN_DICT: Record<string, string> = {
   "ATP 格式": "ATP format",
   "平台数据包": "Platform data package",
   "ATP 目录树（C#）": "ATP directory tree (C#)",
+  // 基础数据包导出页（LP-185）：页签标题、ATP 目录树说明与详情分区标题
+  "数据导出": "Export data",
+  "ATP 目录树按 电压/塔型/场景/措施 导出激活版本，包内 $INCLUDE 已重写为 D:\\ATP 下的绝对路径；解压到 D:\\ATP 后可直接供 C# 程序使用。": "The ATP directory tree exports active versions by voltage / tower type / scene / measure; $INCLUDE paths in the package are rewritten to absolute paths under D:\\ATP, so extracting it to D:\\ATP makes it directly usable by the C# program.",
+  "请求参数 (request_payload)": "Request parameters (request_payload)",
+  "清单 (manifest)": "Manifest (manifest)",
+  "结果摘要 (result_summary)": "Result summary (result_summary)",
   "按任务 ID/类别/来源站点筛选": "Filter by task ID / category / source site",
   "基础数据文件": "Base Data File",
   "基线计算任务": "Baseline Calculation Task",
