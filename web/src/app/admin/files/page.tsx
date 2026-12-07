@@ -12,6 +12,7 @@ import {
   Space,
   Spin,
   Table as AntTable,
+  Tooltip,
   Typography,
   Upload,
   Progress,
@@ -36,6 +37,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useI18n, translatePlainText } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
+import { resolveFilesUploadDisabledReason } from "@/lib/files-upload";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { Button } from "@/components/ui-antd";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
@@ -562,6 +564,16 @@ export default function AdminFilesPage() {
     || moveMutation.isPending
     || uploadMutation.isPending;
 
+  // LP-195：上传按钮置灰时必须给出原因，避免用户面对一个没有说明的禁用主操作
+  const uploadDisabled = uploadMutation.isPending || !activeMountCode;
+  const uploadDisabledReason = resolveFilesUploadDisabledReason({
+    canManage,
+    uploadPending: uploadMutation.isPending,
+    mountCode: activeMountCode,
+    listLoading: filesQuery.isLoading,
+    listFailed: filesQuery.isError,
+  });
+
   const breadcrumbItems = useMemo(
     () =>
       (listData?.breadcrumbs ?? [{ name: t("根目录"), path: "/" }]).map((crumb) => ({
@@ -782,28 +794,31 @@ export default function AdminFilesPage() {
           {t("文件管理")}
         </span>
         <Space wrap size="small">
-        
                     {canManage && (
-                      <Upload
-                        showUploadList={false}
-                        maxCount={1}
-                        beforeUpload={(file) => {
-                          handleUploadFile(file as File);
-                          return false;
-                        }}
-                        disabled={uploadMutation.isPending || !activeMountCode}
-                      >
-                        <Button
-                          type="button"
-                          color="blue"
-                          size="small"
-                          variant="solid"
-                          disabled={uploadMutation.isPending || !activeMountCode}
-                          icon={<UploadOutlined />}
-                        >
-                          {uploadMutation.isPending ? t("上传中...") : t("上传文件")}
-                        </Button>
-                      </Upload>
+                      <Tooltip title={uploadDisabledReason ? t(uploadDisabledReason) : undefined}>
+                        <span className="inline-flex">
+                          <Upload
+                            showUploadList={false}
+                            maxCount={1}
+                            beforeUpload={(file) => {
+                              handleUploadFile(file as File);
+                              return false;
+                            }}
+                            disabled={uploadDisabled}
+                          >
+                            <Button
+                              type="button"
+                              color="blue"
+                              size="small"
+                              variant="solid"
+                              disabled={uploadDisabled}
+                              icon={<UploadOutlined />}
+                            >
+                              {uploadMutation.isPending ? t("上传中...") : t("上传文件")}
+                            </Button>
+                          </Upload>
+                        </span>
+                      </Tooltip>
                     )}
                   </Space>
       </div>
