@@ -536,7 +536,7 @@ export default function AdminWorkersPage() {
                 </div>
                 <div className="admin-workers-card-summary flex items-center justify-between">
                   <Text type="secondary">
-                    {t("共")} {allFilteredWorkers.length} {t("个 Worker（筛选后）")}· {overview?.summary.total ?? 0} {t("总")}· {overview?.summary.online ?? 0} {t("在线")}
+                    {t("共")} {allFilteredWorkers.length} {t("个 Worker（筛选后）")} · {overview?.summary.total ?? 0} {t("总")} · {overview?.summary.online ?? 0} {t("在线")}
                   </Text>
                   {allFilteredWorkers.length > WORKERS_CARD_LIMIT ? (
                     <ModoPagination
