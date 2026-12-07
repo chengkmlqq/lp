@@ -705,6 +705,7 @@ export default function AtpModelsPage() {
   });
 
   // 第一层（电压等级）：进入页面即拉取
+  // 同时返回各电压分类计数之和，供「全部模型」节点使用（与右侧列表 total 同口径）
   const rootTreeQuery = useQuery({
     queryKey: ["atp-assets-tree", "root"],
     enabled: Boolean(user && canRead && !isTreeSearching),
@@ -712,7 +713,10 @@ export default function AtpModelsPage() {
       const response = await fetchWithAuth("/api/v1/atp/assets/tree/children");
       if (!response.ok) throw new Error(await readApiError(response));
       const payload = (await response.json()) as { items: TreeChildNode[] };
-      return payload.items.map(treeChildToDataNode);
+      return {
+        nodes: payload.items.map(treeChildToDataNode),
+        total: payload.items.reduce((sum, item) => sum + (item.count || 0), 0),
+      };
     },
   });
 
@@ -780,7 +784,7 @@ export default function AtpModelsPage() {
       }
       return dataNode;
     };
-    return (rootTreeQuery.data ?? []).map(injectLoaded);
+    return (rootTreeQuery.data?.nodes ?? []).map(injectLoaded);
   }, [isTreeSearching, searchTreeQuery.data, rootTreeQuery.data, loadedTreeChildren]);
 
   // 搜索态：自动全展开匹配路径；退出搜索：恢复默认折叠（懒加载首层）
@@ -872,6 +876,13 @@ export default function AtpModelsPage() {
       return payload.total;
     },
   });
+
+  // 「全部模型」计数 = 各电压分类节点计数之和（后端树与 /models 同为「一模型一条」口径）。
+  // 直接取树已加载的数据，避免单独 total 请求失败时该节点恒显示 0。
+  const allModelsCount = useMemo(() => {
+    const treeTotal = rootTreeQuery.data?.total ?? 0;
+    return treeTotal > 0 ? treeTotal : (totalQuery.data ?? 0);
+  }, [rootTreeQuery.data, totalQuery.data]);
 
   // 标签候选（2026-11-16）：从现有 tags_json 去重聚合，供「标签」多选下拉。
   // 无独立标签字典，未使用过的标签不会出现；发布/编辑改动标签后随列表一起失效重拉。
@@ -1350,7 +1361,7 @@ export default function AtpModelsPage() {
                                     <span className="admin-atp-models-tree-node">
                                       <FolderFilled className="admin-atp-models-tree-node-icon" />
                                       <span className="admin-atp-models-tree-node-title">{t("全部模型")}</span>
-                                      <span className="admin-atp-models-tree-node-count">{totalQuery.data ?? 0}</span>
+                                      <span className="admin-atp-models-tree-node-count">{allModelsCount}</span>
                                     </span>
                                   ),
                                 } as DataNode,
