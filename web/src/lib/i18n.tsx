@@ -3940,6 +3940,29 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "地闪密度记录": "Ground Flash Density Records",
   "高程文件记录": "Elevation File Records",
   "文件索引": "File Index",
+
+  // ── LP-179 风电场计算列表页中英词条补全 ──
+  "风电场计算": "Wind farm calculation",
+  "任务名称 / ID": "Task name / ID",
+  "风险分布 I/II/III/IV": "Risk distribution I/II/III/IV",
+  "已提交风电场计算任务": "Wind farm calculation task submitted",
+  "任务已取消": "Task cancelled",
+  "取消该计算任务？": "Cancel this calculation task?",
+  "取消会终止正在运行的 Wine 进程组，已产生的结果不会保留。":
+    "Cancelling terminates the running Wine process group; results already produced will not be kept.",
+  "删除该计算任务？": "Delete this calculation task?",
+  "仅删除任务记录与本地临时工作目录；对象存储中的原始输入输出仍可追溯。":
+    "Only the task record and the local temporary working directory are deleted; original inputs and outputs in object storage remain traceable.",
+  "已发送取消请求，任务状态暂未更新（可能已停止）。若仍未更新请稍后刷新或联系管理员":
+    "Cancellation request sent, but the task status has not updated yet (it may have stopped). If it still does not update, refresh later or contact the administrator",
+  "台": "turbines",
+  "停运": "Shutdown",
+  "停运(集电线)": "Shutdown (collector line)",
+  "停运(风电场)": "Shutdown (wind farm)",
+  "暂无结果": "No results",
+  "GBK 风险列与后端重算不一致": "GBK risk column differs from backend recalculation",
+  "以后端按 V 与 S 重算的风险等级为准，GBK 原文保留在结果表 raw_line 列。":
+    "The risk level recalculated by the backend from V and S takes precedence; the original GBK text is kept in the raw_line column of the results table.",
 };
 
 

@@ -715,7 +715,7 @@ export default function WindFarmCalcListPage() {
           placeholder={t("请选择已完成的批次")}
           options={(batchesQuery.data?.items ?? []).map((item) => ({
             value: item.id,
-            label: `${item.name || item.id}（${item.turbine_count} 台 · ${item.grid_nx}×${item.grid_ny}）`,
+            label: `${item.name || item.id}（${item.turbine_count} ${t("台")} · ${item.grid_nx}×${item.grid_ny}）`,
           }))}
         />
       </Form.Item>
