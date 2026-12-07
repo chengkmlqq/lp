@@ -345,3 +345,19 @@ test("LP-393: 列表主 Tab 标题改为「故障分析」", () => {
   );
 });
 
+test("LP-180: 分页总数使用 i18n 文案，英文模式无中文", () => {
+  const totalText = '`${t("共")} ${total} ${t("条")}`';
+  assert.ok(
+    PAGE.includes(`showTotal: (total) => ${totalText}`),
+    "列表视图分页总数应通过 t() 翻译",
+  );
+  assert.ok(
+    PAGE.includes(`showTotal={(total) => ${totalText}}`),
+    "卡片视图分页总数应通过 t() 翻译",
+  );
+  assert.ok(
+    !PAGE.includes("共 ${total} 条"),
+    "不应再使用硬编码中文分页总数文案",
+  );
+});
+

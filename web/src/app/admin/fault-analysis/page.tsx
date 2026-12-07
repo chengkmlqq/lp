@@ -783,6 +783,7 @@ export default function AdminFaultAnalysisPage() {
                           current: pagination.current,
                           pageSize: pagination.pageSize,
                           total: Math.max(filteredAnalyses.length, 1),
+                          showTotal: (total) => `${t("共")} ${total} ${t("条")}`,
                           onChange: (page, pageSize) => {
                             setPagination({ current: page, pageSize });
                           },
@@ -822,6 +823,7 @@ export default function AdminFaultAnalysisPage() {
                           current={pagination.current}
                           pageSize={pagination.pageSize}
                           total={Math.max(filteredAnalyses.length, 1)}
+                          showTotal={(total) => `${t("共")} ${total} ${t("条")}`}
                           onChange={(page, pageSize) => {
                             setPagination({ current: page, pageSize });
                           }}
