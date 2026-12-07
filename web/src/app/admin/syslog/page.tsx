@@ -504,7 +504,8 @@ export default function AdminSyslogPage() {
                       pagination={modoTablePagination({
                         current: currentPage,
                         pageSize,
-                        total: Math.max(total, 1),
+                        // 总数按真实结果计数：不再下限钳到 1，空结果时与空态一致显示 0 条
+                        total,
                         onChange: (page, nextPageSize) => {
                           setPageSize(nextPageSize);
                           setOffset((page - 1) * nextPageSize);
@@ -546,7 +547,7 @@ export default function AdminSyslogPage() {
                     <ModoPagination
                       current={currentPage}
                       pageSize={pageSize}
-                      total={Math.max(total, 1)}
+                      total={total}
                       onChange={(page, nextPageSize) => {
                         setPageSize(nextPageSize);
                         setOffset((page - 1) * nextPageSize);
