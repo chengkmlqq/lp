@@ -1,4 +1,4 @@
-import { translatePlainText } from "@/lib/i18n";
+import { detectBrowserLang, translatePlainText } from "@/lib/i18n";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
@@ -89,6 +89,8 @@ export async function fetchWithAuth(
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  // 界面语言随请求下发（LP-34）：后端产物/提示按 X-Lang 选择语言。
+  headers.set("X-Lang", detectBrowserLang());
 
   const response = await fetch(withApiPath(path), {
     ...init,
@@ -109,6 +111,7 @@ export async function fetchWithAuth(
   }
 
   const retryHeaders = new Headers(init.headers);
+  retryHeaders.set("X-Lang", detectBrowserLang());
   const nextToken = authHooks.getAccessToken();
   if (nextToken) {
     retryHeaders.set("Authorization", `Bearer ${nextToken}`);

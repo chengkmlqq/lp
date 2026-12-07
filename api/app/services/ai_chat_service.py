@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterator
 import json
+import logging
 import os
 from typing import Any
 
@@ -19,7 +20,58 @@ from ..schemas.ai_chat import (
     AiChatMessageSummary,
 )
 from ..services.system_param_service import get_system_param_by_key, get_system_param_decrypted
+from .backend_lang import current_backend_lang
 from .user_service import serialize_user
+
+logger = logging.getLogger(__name__)
+
+
+class AiChatNotConfiguredError(ValueError):
+    """AI 助手缺少模型配置。
+
+    异常文本含内部配置键名，仅用于日志排查；返回给用户的文案由
+    ``_localized_error_reply`` 按界面语言生成，不包含任何配置键名。
+    """
+
+
+# 面向用户的错误文案：按当前界面语言选取，绝不回显异常原文与配置键名。
+_AI_CHAT_ERROR_TEXT: dict[str, dict[str, str]] = {
+    "not_configured": {
+        "zh": "AI 服务未配置，请联系管理员。",
+        "en": "The AI service is not configured. Please contact your administrator.",
+    },
+    "unavailable": {
+        "zh": "AI 服务暂时不可用，请稍后重试。",
+        "en": "The AI service is temporarily unavailable. Please try again later.",
+    },
+}
+
+
+def _localized_error_reply(exc: Exception, lang: str | None = None) -> str:
+    """把内部异常映射为界面语言的用户提示（异常详情只写日志）。"""
+    key = "not_configured" if isinstance(exc, AiChatNotConfiguredError) else "unavailable"
+    texts = _AI_CHAT_ERROR_TEXT[key]
+    return texts.get(lang or current_backend_lang(), texts["zh"])
+
+
+def _persist_error_reply(
+    db: Session,
+    conversation_id: int,
+    exc: Exception,
+    *,
+    lang: str | None = None,
+) -> AiChatMessage:
+    """记录异常详情到日志，并把本地化后的提示作为助手消息落库。"""
+    logger.exception("AI chat reply failed (conversation_id=%s): %s", conversation_id, exc)
+    assistant_message = AiChatMessage(
+        conversation_id=conversation_id,
+        role="assistant",
+        content=_localized_error_reply(exc, lang),
+    )
+    db.add(assistant_message)
+    db.commit()
+    db.refresh(assistant_message)
+    return assistant_message
 
 
 def serialize_message(msg: AiChatMessage) -> AiChatMessageSummary:
@@ -255,16 +307,7 @@ def send_message(
             return serialize_message(user_message), serialize_message(assistant_message)
 
     except Exception as e:
-        reply_content = f"抱歉，AI服务暂时不可用：{str(e)}"
-        assistant_message = AiChatMessage(
-            conversation_id=conversation_id,
-            role="assistant",
-            content=reply_content,
-        )
-        db.add(assistant_message)
-        db.commit()
-        db.refresh(assistant_message)
-
+        assistant_message = _persist_error_reply(db, conversation_id, e)
         return serialize_message(user_message), serialize_message(assistant_message)
 
 
@@ -278,6 +321,9 @@ def stream_message(
     conv = get_conversation_by_id(db, conversation_id, user_id)
     if not conv:
         return None
+
+    # 流式生成在响应体阶段执行，先在此处固定界面语言，避免上下文变量失效后回落 zh。
+    lang = current_backend_lang()
 
     user_message = AiChatMessage(
         conversation_id=conversation_id,
@@ -307,18 +353,12 @@ def stream_message(
 
             yield {"type": "done", "reply": serialize_message(assistant_message).model_dump(mode="json")}
         except Exception as e:
-            reply_content = f"抱歉，AI服务暂时不可用：{str(e)}"
-            assistant_message = AiChatMessage(
-                conversation_id=conversation_id,
-                role="assistant",
-                content=reply_content,
-            )
-            db.add(assistant_message)
-            db.commit()
-            db.refresh(assistant_message)
-
-            yield {"type": "delta", "content": reply_content}
-            yield {"type": "done", "reply": serialize_message(assistant_message).model_dump(mode="json")}
+            assistant_message = _persist_error_reply(db, conversation_id, e, lang=lang)
+            yield {"type": "delta", "content": assistant_message.content}
+            yield {
+                "type": "done",
+                "reply": serialize_message(assistant_message).model_dump(mode="json"),
+            }
 
     return event_stream()
 
@@ -567,7 +607,9 @@ def _build_openai_chat_request(
         api_key = os.getenv("OPENAI_API_KEY")
 
     if not api_key:
-        raise ValueError("AI模型配置缺失：请在系统参数中配置 ai_chat.openai_api_key")
+        raise AiChatNotConfiguredError(
+            "AI 模型未配置：系统参数 ai_chat.openai_api_key 为空，且未设置环境变量 OPENAI_API_KEY"
+        )
 
     messages = []
     for msg in history:
