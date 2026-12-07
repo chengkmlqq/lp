@@ -952,7 +952,7 @@ export default function WindLightningDensityListPage() {
                 }
                 options={(prepBatchesQuery.data?.items ?? []).map((item) => ({
                   value: item.id,
-                  label: `${item.name || item.id}（${item.turbine_count} 台 · ${item.grid_nx}×${item.grid_ny}）`,
+                  label: `${item.name || item.id}（${item.turbine_count} ${t("台风机")} · ${item.grid_nx}×${item.grid_ny}）`,
                 }))}
               />
             </Form.Item>
