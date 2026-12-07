@@ -812,6 +812,8 @@ export default function AdminDocumentsPage() {
                         } else {
                           setSelectedChapterId(null);
                         }
+                        // 切换分区等同切换筛选条件，回到第一页，避免停在空分区的旧页码
+                        setPagination((prev) => ({ ...prev, current: 1 }));
                       }}
                     />
                   ) : (
@@ -962,7 +964,7 @@ export default function AdminDocumentsPage() {
                   pagination={modoTablePagination({
                     current: pagination.current,
                     pageSize: pagination.pageSize,
-                    total: Math.max(documentsData?.total ?? 0, 1),
+                    total: documentsData?.total ?? 0,
                     onChange: (page, pageSize) => {
                       setPagination({ current: page, pageSize });
                     },
@@ -1008,7 +1010,7 @@ export default function AdminDocumentsPage() {
                 <ModoPagination
                   current={pagination.current}
                   pageSize={pagination.pageSize}
-                  total={Math.max(documentsData?.total ?? 0, 1)}
+                  total={documentsData?.total ?? 0}
                   onChange={(page, pageSize) => {
                     setPagination({ current: page, pageSize });
                   }}

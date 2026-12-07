@@ -1319,6 +1319,8 @@ export const EN_DICT: Record<string, string> = {
   "文件数": "File Count",
   "搜索文件名": "Search file name",
   "共 {n} 个文件": "{n} files in total",
+  // 共享分页组件的总数文案（LP-192）：非 React 预设通过 formatTotalCount 读取
+  "共 {total} 条": "Total: {total}",
   "创建于": "Created at",
   "版本": "Version",
   "最近结果": "Last Result",
@@ -4360,6 +4362,17 @@ export function loadBootstrapLang(): Promise<AppLang> {
 /** 当前应使用的界面语言：用户选择 > 启动配置 > zh。 */
 export function detectBrowserLang(): AppLang {
   return resolveInitialLang(readStoredLang(), bootstrapLang);
+}
+
+/**
+ * 分页「共 X 条 / Total: X」文案（LP-192）。共享分页预设不是 React 组件，
+ * 无法调用 useI18n()，按 detectBrowserLang() 读取当前语言（与 setLang 同步
+ * 写入的 localStorage / 启动配置同源）。签名只接收 total，兼容 antd
+ * showTotal(total, range) 的调用约定。
+ */
+export function formatTotalCount(total: number): string {
+  const template = detectBrowserLang() === "en" ? EN_DICT["共 {total} 条"] : "共 {total} 条";
+  return template.replace("{total}", String(total));
 }
 
 /**

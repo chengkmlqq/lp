@@ -3,6 +3,7 @@
 import React from "react";
 import { Pagination } from "antd";
 import type { PaginationProps } from "antd";
+import { formatTotalCount } from "@/lib/i18n";
 import styles from "./modo-pagination.module.css";
 
 export interface ModoPaginationProps extends Omit<PaginationProps, "style"> {
@@ -19,7 +20,7 @@ export interface ModoPaginationProps extends Omit<PaginationProps, "style"> {
 export const ModoPagination: React.FC<ModoPaginationProps> = ({
   showSizeChanger = true,
   showQuickJumper = true,
-  showTotal = (total) => `共 ${total} 条`,
+  showTotal = formatTotalCount,
   containerClassName,
   style,
   ...props
