@@ -28,6 +28,14 @@ test("LP-198: 二级子菜单不再用 flex 容器直接承载文本", () => {
   assert.match(block, /text-overflow:\s*ellipsis/, "超长菜单名应显示省略号");
 });
 
+test("LP-198: 二级子菜单列足以区分 Export / Import", () => {
+  // 160px 时两条菜单都截成「Base Data Package …」，仅凭省略号无法区分，
+  // 因此列宽需 ≥180px，完整名称放不下时仍由省略号 + Tooltip 兜底。
+  const block = ruleBlock(".kb-nav-sub");
+  const width = Number(block.match(/width:\s*(\d+)px/)?.[1] ?? 0);
+  assert.ok(width >= 180, `二级子菜单列宽应不小于 180px，当前为 ${width}px`);
+});
+
 test("LP-198: 二级子菜单悬停可查看完整名称", () => {
   assert.match(
     LAYOUT,

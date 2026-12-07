@@ -366,7 +366,9 @@ body {
  * 双列侧边导航（迁移自 kb_compilation：对齐 MODO narrow 菜单）
  * 第一列 116px 一级方块卡（图标上/文字下，最小 60px 高、radius 8、
  * 选中 fill-2 #EFF4F9 + 图标主色；kb 原为 80px，因本系统一级菜单最长 7 字而加宽）
- * + 第二列 160px 子菜单（白底、项 36px/radius 4/间距 8、选中 fill-2 + 主色）
+ * + 第二列 184px 子菜单（白底、项 36px/radius 4/间距 8、选中 fill-2 + 主色；
+ *   160px 下「Base Data Package Export/Import」这类英文名会被裁切，且两条只差
+ *   结尾单词、省略后无法区分，故加宽到 184px）
  * ═══════════════════════════════════════════════════════════ */
 .kb-nav {
   display: flex;
@@ -442,7 +444,7 @@ body {
   font-weight: 600;
 }
 .kb-nav-sub {
-  width: 160px;
+  width: 184px;
   flex-shrink: 0;
   box-sizing: border-box;
   padding: 10px 8px;
