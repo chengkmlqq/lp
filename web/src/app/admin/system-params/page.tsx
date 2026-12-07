@@ -1219,7 +1219,8 @@ export default function AdminSystemParamsPage() {
                 pagination={modoTablePagination({
                   current: pagination.current,
                   pageSize: pagination.pageSize,
-                  total: Math.max(listQuery.data?.total ?? 0, 1),
+                  // 总数按真实结果计数：不再下限钳到 1，空结果时与空态一致显示 0 条
+                  total: listQuery.data?.total ?? 0,
                   onChange: (page, pageSize) => {
                     setPagination({ current: page, pageSize });
                   },
@@ -1265,7 +1266,7 @@ export default function AdminSystemParamsPage() {
               <ModoPagination
                 current={paginationCurrent}
                 pageSize={paginationPageSize}
-                total={Math.max(listQuery.data?.total ?? 0, 1)}
+                total={listQuery.data?.total ?? 0}
                 onChange={(page, pageSize) => {
                   setPagination({ current: page, pageSize });
                 }}
