@@ -173,8 +173,13 @@
   box-shadow: none !important;
 }
 
-/* Truncated label helper */
+/* 动态标签过长时由 CSS 省略号收尾，保留完整文案供 Tooltip 展示；
+   不用 JS 硬截前 7 字，否则同类标签前缀相同会全部撞成同一段文字。 */
 .tab-label-truncated {
   display: inline-block;
-  max-width: 100%;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }

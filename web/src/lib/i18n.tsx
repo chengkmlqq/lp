@@ -3926,6 +3926,11 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "地图加载失败": "Failed to load map",
   "天地图未配置或未启用，当前使用纯色底图。可在系统参数中开启。": "Tianditu is not configured or disabled; a plain background is shown. Enable it in system parameters.",
   "台风机": "turbines",
+
+  // ── LP-175 线路管理 UI/交互修复 ──
+  "线路编码": "Line code",
+  "查看线路详情": "View line details",
+  "请输入塔号": "Please enter the tower number",
 };
 
 

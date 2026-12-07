@@ -57,7 +57,7 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
   const { t, lang } = useI18n();
   const { user, initializing, fetchWithAuth, hasPermission, getAccessToken } = useAuth();
   const queryClient = useQueryClient();
-  const { message: messageApi } = App.useApp();
+  const { message: messageApi, modal: modalApi } = App.useApp();
 
   // 与后端 /lines/{id}/towers 契约一致：具备 line.read/line.manage 亦可读取杆塔列表
   const canTowerReadLocal =
@@ -76,7 +76,9 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
   const [towerKeyword, setTowerKeyword] = useState("");
   // 已生效的查询关键词：仅在点击「查询」/回车时同步，输入过程不触发接口请求
   const [appliedTowerKeyword, setAppliedTowerKeyword] = useState("");
+  // 塔型输入框当前值；与关键词一致，只有点「查询」/回车才同步到 applied 值并进入请求
   const [towerTypeFilter, setTowerTypeFilter] = useState("");
+  const [appliedTowerTypeFilter, setAppliedTowerTypeFilter] = useState("");
   const [towerPagination, setTowerPagination] = useState({ current: 1, pageSize: TOWER_TABLE_DEFAULT_PAGE_SIZE });
   // 手动刷新计数：每次点击「查询」都自增并作为 queryKey 的一部分，强制走一次接口，
   // 即使关键词/塔型/分页均未变化、或目标结果此前已被 react-query 缓存，也不会被缓存短路。
@@ -110,6 +112,9 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
     tower_z_2?: number | null;
     tower_z_3?: number | null;
   }>({});
+  // 编辑弹窗中只有「塔号」走 antd Form 校验（required + 保存前 validateFields），
+  // 其余字段仍由 state 承载；校验通过后把塔号合入 state 快照再提交。
+  const [towerEditForm] = Form.useForm<{ tower_no: string }>();
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const towerDetailScrollRef = useRef<HTMLDivElement | null>(null);
   const [tableScrollY, setTableScrollY] = useState(180);
@@ -147,17 +152,19 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
 
   const towerListPath = useMemo(() => {
     const params = new URLSearchParams();
-    params.set("limit", String(TOWER_TABLE_DEFAULT_PAGE_SIZE));
+    // limit 必须与 offset 使用同一个 pageSize：此前这里写死默认 20，切到 50 条/页后
+    // 界面按 50 分页、接口仍只回 20 条，翻页会跳记录。
+    params.set("limit", String(towerPagination.pageSize));
     params.set("offset", String((towerPagination.current - 1) * towerPagination.pageSize));
     if (appliedTowerKeyword.trim()) {
       params.set("keyword", appliedTowerKeyword.trim());
     }
-    if (towerTypeFilter) {
-      params.set("tower_type", towerTypeFilter);
+    if (appliedTowerTypeFilter) {
+      params.set("tower_type", appliedTowerTypeFilter);
     }
     const query = params.toString();
     return `/api/v1/lines/${lineId}/towers${query ? `?${query}` : ""}`;
-  }, [lineId, appliedTowerKeyword, towerTypeFilter, towerPagination]);
+  }, [lineId, appliedTowerKeyword, appliedTowerTypeFilter, towerPagination]);
 
   const towersQuery = useQuery({
     queryKey: [towerListPath, searchNonce],
@@ -188,9 +195,10 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
   const towers = useMemo(() => towersQuery.data?.items ?? [], [towersQuery.data?.items]);
 
   const handleSearch = () => {
-    // 输入框当前值同步为「已生效」关键词后，与分页/nonce 一起构成新 queryKey：
+    // 输入框当前值同步为「已生效」关键词/塔型后，与分页/nonce 一起构成新 queryKey：
     // 输入过程不查询，只有点「查询」/回车才把输入值落进请求路径。
     setAppliedTowerKeyword(towerKeyword.trim());
+    setAppliedTowerTypeFilter(towerTypeFilter.trim());
     // 每次点击「查询」都强制触发一次接口请求：searchNonce 作为 queryKey 的一部分自增，
     // 保证即便关键词/塔型/分页均未变化（目标 key 若已被 react-query 缓存会短路不发请求）
     // 也会产生新 key 重新拉取；同时回到第 1 页。
@@ -325,8 +333,9 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
       tower_z_2: item.tower_z_2,
       tower_z_3: item.tower_z_3,
     });
+    towerEditForm.setFields([{ name: "tower_no", value: item.tower_no ?? "", errors: [] }]);
     setEditModalOpen(true);
-  }, []);
+  }, [towerEditForm]);
 
   const setFormValue = useCallback(
     (key: keyof typeof towerForm, value: string | number | null) => {
@@ -336,29 +345,30 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
   );
 
   const updateTowerMutation = useMutation({
-    mutationFn: async () => {
+    // 入参取保存时校验过的值（含塔号），避免 state 异步更新导致提交旧值
+    mutationFn: async (formValues: typeof towerForm) => {
       if (!editingTower) {
         throw new Error(t("未选择待编辑杆塔"));
       }
       const payload: Record<string, unknown> = {};
-      if (towerForm.tower_no !== undefined) payload.tower_no = towerForm.tower_no;
-      if (towerForm.tower_model !== undefined) payload.tower_model = towerForm.tower_model || null;
-      if (towerForm.tower_type !== undefined) payload.tower_type = towerForm.tower_type || null;
-      if (towerForm.longitude !== undefined) payload.longitude = towerForm.longitude;
-      if (towerForm.latitude !== undefined) payload.latitude = towerForm.latitude;
-      if (towerForm.altitude_m !== undefined) payload.altitude_m = towerForm.altitude_m;
-      if (towerForm.ground_resistance_ohm !== undefined) payload.ground_resistance_ohm = towerForm.ground_resistance_ohm;
-      if (towerForm.lightning_density !== undefined) payload.lightning_density = towerForm.lightning_density;
-      if (towerForm.risk_level !== undefined) payload.risk_level = towerForm.risk_level || null;
-      if (towerForm.span_small_m !== undefined) payload.span_small_m = towerForm.span_small_m;
-      if (towerForm.span_large_m !== undefined) payload.span_large_m = towerForm.span_large_m;
-      if (towerForm.slope_1 !== undefined) payload.slope_1 = towerForm.slope_1;
-      if (towerForm.slope_2 !== undefined) payload.slope_2 = towerForm.slope_2;
+      if (formValues.tower_no !== undefined) payload.tower_no = formValues.tower_no;
+      if (formValues.tower_model !== undefined) payload.tower_model = formValues.tower_model || null;
+      if (formValues.tower_type !== undefined) payload.tower_type = formValues.tower_type || null;
+      if (formValues.longitude !== undefined) payload.longitude = formValues.longitude;
+      if (formValues.latitude !== undefined) payload.latitude = formValues.latitude;
+      if (formValues.altitude_m !== undefined) payload.altitude_m = formValues.altitude_m;
+      if (formValues.ground_resistance_ohm !== undefined) payload.ground_resistance_ohm = formValues.ground_resistance_ohm;
+      if (formValues.lightning_density !== undefined) payload.lightning_density = formValues.lightning_density;
+      if (formValues.risk_level !== undefined) payload.risk_level = formValues.risk_level || null;
+      if (formValues.span_small_m !== undefined) payload.span_small_m = formValues.span_small_m;
+      if (formValues.span_large_m !== undefined) payload.span_large_m = formValues.span_large_m;
+      if (formValues.slope_1 !== undefined) payload.slope_1 = formValues.slope_1;
+      if (formValues.slope_2 !== undefined) payload.slope_2 = formValues.slope_2;
       // ZV 四变量：空 → null（清空注入，回到默认值）
-      if (towerForm.wave_speed_m_s !== undefined) payload.wave_speed_m_s = towerForm.wave_speed_m_s;
-      if (towerForm.tower_z_1 !== undefined) payload.tower_z_1 = towerForm.tower_z_1;
-      if (towerForm.tower_z_2 !== undefined) payload.tower_z_2 = towerForm.tower_z_2;
-      if (towerForm.tower_z_3 !== undefined) payload.tower_z_3 = towerForm.tower_z_3;
+      if (formValues.wave_speed_m_s !== undefined) payload.wave_speed_m_s = formValues.wave_speed_m_s;
+      if (formValues.tower_z_1 !== undefined) payload.tower_z_1 = formValues.tower_z_1;
+      if (formValues.tower_z_2 !== undefined) payload.tower_z_2 = formValues.tower_z_2;
+      if (formValues.tower_z_3 !== undefined) payload.tower_z_3 = formValues.tower_z_3;
 
       const response = await fetchWithAuth(`/api/v1/lines/towers/${editingTower.id}`, {
         method: "PATCH",
@@ -573,13 +583,14 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
                 label: t("删除"),
                 danger: true,
                 onClick: () => {
-                  Modal.confirm({
+                  // 与线路列表页一致走 App.useApp() 的 modal，继承 antd v6 主题上下文
+                  modalApi.confirm({
                     title: t("确认删除该杆塔？"),
                     content: `${t("将删除杆塔")} ${row.tower_no}，${t("此操作不可恢复")}`,
                     okText: t("确认删除"),
                     cancelText: t("取消"),
-                    okButtonProps: { danger: true },
-                    onOk: () => deleteTowerMutation.mutate(row),
+                    okButtonProps: { danger: true, loading: deleteTowerMutation.isPending },
+                    onOk: () => deleteTowerMutation.mutateAsync(row),
                   });
                 },
               },
@@ -608,6 +619,16 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
 
   return (
     <div className="modo-page-card admin-power-line-detail-pane">
+      {/* 多开详情 Tab 后，内容区顶部直接显示当前线路，避免认不出是哪条线路 */}
+      <Card size="small" className="admin-power-line-detail-meta" style={{ marginBottom: 12, flexShrink: 0 }}>
+        <Space size={16} wrap>
+          <Typography.Text strong>{lineDetail.name || "-"}</Typography.Text>
+          <Typography.Text type="secondary">
+            {t("线路编码")}：{lineDetail.code || "-"}
+          </Typography.Text>
+        </Space>
+      </Card>
+
       <div className="admin-filter-bar">
         <Form layout="inline" className="flex flex-wrap items-center gap-2">
           <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
@@ -620,6 +641,7 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
             />
           </Form.Item>
           <Form.Item label={t("塔型")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+            {/* 与关键词一致：onChange 只改输入框状态，不进 towerListPath，逐字输入不会发请求 */}
             <Input
               value={towerTypeFilter}
               onChange={(event) => setTowerTypeFilter(event.target.value)}
@@ -794,11 +816,15 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
         width={720}
         destroyOnHidden
       >
-        <Form layout="vertical">
+        <Form form={towerEditForm} layout="vertical">
           <Row gutter={12}>
             <Col xs={24} md={12}>
-              <Form.Item label={t("塔号")} required>
-                <Input value={towerForm.tower_no} onChange={(e) => setFormValue("tower_no", e.target.value)} />
+              <Form.Item
+                name="tower_no"
+                label={t("塔号")}
+                rules={[{ required: true, whitespace: true, message: t("请输入塔号") }]}
+              >
+                <Input allowClear />
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
@@ -998,7 +1024,9 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
         <div style={{ textAlign: "right", borderTop: "1px solid var(--ant-color-border-secondary)", paddingTop: 16 }}>
           <Space>
             <Button
+              disabled={updateTowerMutation.isPending}
               onClick={() => {
+                if (updateTowerMutation.isPending) return;
                 setEditModalOpen(false);
                 setEditingTower(null);
               }}
@@ -1008,7 +1036,16 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
             <Button
               type="primary"
               loading={updateTowerMutation.isPending}
-              onClick={() => updateTowerMutation.mutate()}
+              onClick={async () => {
+                // 塔号 required 真正生效：校验不通过时 antd 会在字段下显示错误并阻止提交
+                let values: { tower_no: string };
+                try {
+                  values = await towerEditForm.validateFields();
+                } catch {
+                  return;
+                }
+                updateTowerMutation.mutate({ ...towerForm, tower_no: values.tower_no.trim() });
+              }}
             >
               {t("保存")}
             </Button>

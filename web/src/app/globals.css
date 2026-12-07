@@ -2518,6 +2518,14 @@ body {
     align-items: stretch;
   }
 
+  /* 全局筛选表单在窄屏必须允许换行且不再裁剪，否则末尾的查询按钮会被整块裁掉 */
+  .admin-filter-bar .ant-form {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
   .admin-filter-keyword-item {
     min-width: 100%;
     max-width: 100%;
@@ -5828,6 +5836,7 @@ body {
 /* LP-301: 线路卡片配色对齐 worker 监控页卡片（主色渐变背景、主色混合边框、柔和阴影、头部主色淡背景） */
 .admin-power-lines-line-card {
   height: 100%;
+  cursor: pointer;
   border-color: color-mix(in srgb, var(--fquiz-theme-primary) 26%, var(--ant-color-border-secondary));
   background:
     linear-gradient(
@@ -5856,6 +5865,12 @@ body {
 
 .admin-power-lines-line-card > .ant-card-body {
   padding: 0;
+}
+
+/* 卡片可键盘聚焦，给键盘用户明确的焦点环 */
+.admin-power-lines-line-card:focus-visible {
+  outline: 2px solid var(--fquiz-theme-primary);
+  outline-offset: 2px;
 }
 
 /* 悬浮无白线（卡片视图统一修复，2026-09-30 覆盖全部卡片双视图页）：
@@ -6135,21 +6150,18 @@ body {
    分页 margin-bottom 固定 8px，与各卡片分页容器（padding-bottom 8px）对齐。
    覆盖页面：power-lines / atp-models / elevation-records / fault-analysis /
    fl-analysis / lightning-currents / lightning-distribution / lightning-retrofit。 */
-.admin-power-lines-tabs .admin-power-lines-table-view .ant-table-wrapper,
 .admin-atp-models-table-view .ant-table-wrapper,
 .admin-elevation-table-anchor .ant-table-wrapper,
 .admin-fault-analysis-table-anchor .ant-table-wrapper,
 .admin-fl-analysis-table-view .ant-table-wrapper,
 .lightning-table-anchor .ant-table-wrapper,
 .admin-lightning-distribution-table-anchor .ant-table-wrapper,
-.admin-power-lines-tabs .admin-power-lines-table-view .ant-spin-nested-loading,
 .admin-atp-models-table-view .ant-spin-nested-loading,
 .admin-elevation-table-anchor .ant-spin-nested-loading,
 .admin-fault-analysis-table-anchor .ant-spin-nested-loading,
 .admin-fl-analysis-table-view .ant-spin-nested-loading,
 .lightning-table-anchor .ant-spin-nested-loading,
 .admin-lightning-distribution-table-anchor .ant-spin-nested-loading,
-.admin-power-lines-tabs .admin-power-lines-table-view .ant-spin-container,
 .admin-atp-models-table-view .ant-spin-container,
 .admin-elevation-table-anchor .ant-spin-container,
 .admin-fault-analysis-table-anchor .ant-spin-container,
@@ -6162,7 +6174,6 @@ body {
   flex-direction: column;
 }
 
-.admin-power-lines-tabs .admin-power-lines-table-view .ant-table,
 .admin-atp-models-table-view .ant-table,
 .admin-elevation-table-anchor .ant-table,
 .admin-fault-analysis-table-anchor .ant-table,
@@ -6866,7 +6877,7 @@ h5.ant-typography,
 }
 
 /* LP-46: 风电四页 + 线路管理的卡片/列表视图共用同一个外置 ModoPagination。
-   统一在此钉底（替代各页内联 style 与 .admin-power-lines-tabs 前缀/风电专属规则），
+   统一在此钉底（替代各页内联 style 与旧的页面前缀专属规则），
    与故障分析页内建分页同为 flex 底部吸附 + 8px 底部间距（分页容器自带 padding-bottom:8px）。
    高度算法按此类名读取真实分页高度，避免 64px 回退值导致表格底部留白。 */
 .admin-list-view-pagination {

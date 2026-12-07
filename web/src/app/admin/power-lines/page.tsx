@@ -223,7 +223,8 @@ export default function AdminPowerLinesPage() {
   });
   const lineError = linesQuery.error instanceof Error ? linesQuery.error.message : "";
   useToastFeedback({
-    errorMessage: error || lineError,
+    // lineError 已在列表内以 Alert 内联展示，不再重复弹 toast
+    errorMessage: error,
     successMessage: success,
     clearError: () => setError(""),
     clearSuccess: () => setSuccess(""),
@@ -362,7 +363,9 @@ export default function AdminPowerLinesPage() {
         ...previous,
         {
           key,
-          label: `${t("线路详情")} - ${line.name || line.code}`,
+          // 标签把线路名放在最前：ModoTabs 对非首标签做长度截断时保留的是线路名，
+          // 多开几条线路仍能一眼区分（如「500kV昆罗线 - 详情」）。
+          label: `${line.name || line.code} - ${t("详情")}`,
           closable: true,
           children: (
             <AdminPowerLinesDetailView
@@ -374,7 +377,7 @@ export default function AdminPowerLinesPage() {
       ];
     });
     setActiveTabKey(key);
-  }, [canTowerRead]);
+  }, [canTowerRead, t]);
 
   const openPreview = useCallback((line: LineSummary) => {
     const key = `preview-${line.id}`;
@@ -387,7 +390,7 @@ export default function AdminPowerLinesPage() {
         ...previous,
         {
           key,
-          label: `${t("线路预览")} - ${line.name || line.code}`,
+          label: `${line.name || line.code} - ${t("预览")}`,
           closable: true,
           children: (
             <div className="modo-page-card admin-power-line-preview-pane">
@@ -398,7 +401,7 @@ export default function AdminPowerLinesPage() {
       ];
     });
     setActiveTabKey(key);
-  }, [getAccessToken]);
+  }, [getAccessToken, t]);
 
   const handleTabsEdit = useCallback((targetKey: ReactMouseEvent | ReactKeyboardEvent | string, action: "add" | "remove") => {
     if (action !== "remove") {
@@ -569,7 +572,7 @@ export default function AdminPowerLinesPage() {
                                     content: `${t("确认删除线路")} ${line.name || line.code} ${t("吗？")}`,
                                     okText: t("删除"),
                                     cancelText: t("取消"),
-                                    okButtonProps: { danger: true },
+                                    okButtonProps: { danger: true, loading: deleteLineMutation.isPending },
                                     onOk: async () => {
                                       await deleteLineMutation.mutateAsync(line.id);
                                     },
@@ -605,7 +608,7 @@ export default function AdminPowerLinesPage() {
                               content: `${t("确认删除线路")} ${line.name || line.code} ${t("吗？")}`,
                               okText: t("删除"),
                               cancelText: t("取消"),
-                              okButtonProps: { danger: true },
+                              okButtonProps: { danger: true, loading: deleteLineMutation.isPending },
                               onOk: async () => {
                                 await deleteLineMutation.mutateAsync(line.id);
                               },
@@ -703,7 +706,18 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
       size="small"
       hoverable
       className="admin-power-lines-line-card"
+      role="button"
+      tabIndex={0}
+      aria-label={`${t("查看线路详情")}：${line.name || line.code}`}
       onClick={() => onDetail(line)}
+      onKeyDown={(event) => {
+        // 仅在焦点落在卡片本身时响应，避免卡内按钮的 Enter/Space 冒泡重复打开详情
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onDetail(line);
+        }
+      }}
     >
       <div className="flex flex-col">
         <div className="admin-power-lines-line-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">

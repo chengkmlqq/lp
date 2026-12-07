@@ -10,7 +10,9 @@ export interface ModoTabsProps extends TabsProps {
 }
 
 export const ModoTabs: React.FC<ModoTabsProps> = ({ className, items, ...props }) => {
-  // 动态标签页文字长度限制：除首个（页面标题）外超过 7 字截断 + Tooltip
+  // 动态标签页（非首个页面标题）文字过长时交给 CSS 省略号收尾，文案本身完整保留，
+  // Tooltip 仍展示完整标题。早期做法是硬截前 7 字 + "..."，多条同类标签（如线路详情）
+  // 前缀相同会全部变成「线路详情 -...」无法区分，故改为保留完整文本交由省略号处理。
   const processedItems = items?.map((item, index) => {
     const labelStr = typeof item.label === "string" ? item.label : null;
     if (labelStr && labelStr.length > 7 && index !== 0) {
@@ -18,9 +20,7 @@ export const ModoTabs: React.FC<ModoTabsProps> = ({ className, items, ...props }
         ...item,
         label: (
           <Tooltip title={labelStr}>
-            <span className={styles["tab-label-truncated"]}>
-              {labelStr.slice(0, 7)}...
-            </span>
+            <span className={styles["tab-label-truncated"]}>{labelStr}</span>
           </Tooltip>
         ),
       };
