@@ -72,7 +72,7 @@ const ROLE_TABLE_MIN_SCROLL_Y = 180;
 const ROLE_TABLE_FALLBACK_RESERVE = 220;
 
 export default function AdminRolesPage() {
-  const { t } = useI18n();
+  const { t, menuLabel } = useI18n();
   const { user, initializing, fetchWithAuth, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const isMobile = useMobileDetection();
@@ -283,7 +283,9 @@ export default function AdminRolesPage() {
       const children = childrenByParent.get(key) ?? [];
       return children.map((menu) => {
         const isDir = menu.type === "directory";
-        const label = isDir ? `📁 ${menu.name}` : `📄 ${menu.name}`;
+        // 菜单名来自后端中文 name，按当前语言查 code / 中文名译文（LP-188）。
+        const menuText = menuLabel(menu.code, menu.name);
+        const label = isDir ? `📁 ${menuText}` : `📄 ${menuText}`;
         const subChildren = buildNodes(menu.id);
         return {
           title: label,
@@ -296,11 +298,17 @@ export default function AdminRolesPage() {
     }
 
     return buildNodes(null);
-  }, [menus]);
+  }, [menus, menuLabel]);
 
-  const menuNameById = useMemo(() => {
-    return new Map(menus.map((menu) => [menu.id, menu.name]));
-  }, [menus]);
+  const menuLabelById = useMemo(() => {
+    return new Map(menus.map((menu) => [menu.id, menuLabel(menu.code, menu.name)]));
+  }, [menus, menuLabel]);
+
+  /** 菜单超出折叠数量时的后缀：中文「等 N 个」，英文「and N more」（LP-188）。 */
+  const menuMoreText = useCallback(
+    (count: number) => t("等 {count} 个").replace("{count}", String(count)),
+    [t],
+  );
 
   const validateRoleCodeFormat = useCallback((roleCode: string): string | null => {
     const trimmedCode = roleCode.trim();
@@ -560,10 +568,11 @@ export default function AdminRolesPage() {
           if (value.length === 0) {
             return <Typography.Text type="secondary">{t("未绑定菜单")}</Typography.Text>;
           }
-          const menuLabels = value.map((menuId) => menuNameById.get(menuId) ?? String(menuId));
-          const fullText = menuLabels.join("、");
+          const menuLabels = value.map((menuId) => menuLabelById.get(menuId) ?? String(menuId));
+          const separator = t("、");
+          const fullText = menuLabels.join(separator);
           const compactText = menuLabels.length > 5
-            ? `${menuLabels.slice(0, 5).join("、")}${t("等")}${menuLabels.length}${t("个")}...`
+            ? `${menuLabels.slice(0, 5).join(separator)} ${menuMoreText(menuLabels.length)}`
             : fullText;
           return (
             <Typography.Text
@@ -633,16 +642,17 @@ export default function AdminRolesPage() {
     }
 
     return base;
-  }, [t, canManage, createRoleMutation.isPending, deletingRoleId, deleteRoleMutation, menuNameById, savingRoleId, startEditRole, startEditPermissions, updateRoleMutation.isPending]);
+  }, [t, canManage, createRoleMutation.isPending, deletingRoleId, deleteRoleMutation, menuLabelById, menuMoreText, savingRoleId, startEditRole, startEditPermissions, updateRoleMutation.isPending]);
 
   const renderRoleCard = (role: RoleItem) => {
     const isDeleting = deletingRoleId === role.id;
     const isSaving = savingRoleId === role.id;
     const rowBusy = isDeleting || isSaving || createRoleMutation.isPending || updateRoleMutation.isPending;
     const menuLabels = role.menu_ids.length > 0
-      ? role.menu_ids.map((menuId) => menuNameById.get(menuId) ?? String(menuId))
+      ? role.menu_ids.map((menuId) => menuLabelById.get(menuId) ?? String(menuId))
       : [];
-    const fullText = menuLabels.length > 0 ? menuLabels.join("、") : t("未绑定菜单");
+    const separator = t("、");
+    const fullText = menuLabels.length > 0 ? menuLabels.join(separator) : t("未绑定菜单");
     const moreMenuItems: MenuProps["items"] = [
       {
         key: "view-menus",
@@ -724,7 +734,7 @@ export default function AdminRolesPage() {
               ellipsis={{ tooltip: fullText }}
             >
               {menuLabels.length > 5
-                ? `${menuLabels.slice(0, 5).join("、")}等${menuLabels.length}个...`
+                ? `${menuLabels.slice(0, 5).join(separator)} ${menuMoreText(menuLabels.length)}`
                 : fullText}
             </Typography.Text>
           </div>

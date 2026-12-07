@@ -3433,6 +3433,14 @@ export const EN_DICT: Record<string, string> = {
   "风电场": "Wind farm",
   "风电场名称": "Wind farm name",
   "默认 0.01°（约 1km），与核心程序一致；单边网格数超过 500 会被拒绝": "Default 0.01° (~1km), matching the core program; more than 500 cells per axis is rejected",
+  // LP-188 角色管理页菜单列：菜单名与超出数量文案
+  "系统监控": "System Monitor",
+  "系统调试": "System Debug",
+  "线路管理": "Power Lines",
+  "数据导入": "Data import",
+  "风电场计算": "Wind Farm Calculation",
+  "单风机计算": "Wind Turbine Calculation",
+  "等 {count} 个": "and {count} more",
 }
 
 export const MENU_LABELS_EN: Record<string, string> = {
