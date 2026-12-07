@@ -427,14 +427,18 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               )}
               {section.leaves.map((leaf) => {
                 const selected = leaf.id === activeItemId;
+                const label = menuLabel(leaf.code || leaf.id, leaf.name);
                 return (
-                  <div
-                    key={leaf.id}
-                    className={`kb-nav-sub-item${selected ? " is-active" : ""}`}
-                    title={menuLabel(leaf.code || leaf.id, leaf.name)}
-                    onClick={() => handleSubClick(leaf)}
-                  >
-                    {menuLabel(leaf.code || leaf.id, leaf.name)}
+                  <div key={leaf.id}>
+                    <Tooltip title={label} placement="right">
+                      <div
+                        className={`kb-nav-sub-item${selected ? " is-active" : ""}`}
+                        aria-label={label}
+                        onClick={() => handleSubClick(leaf)}
+                      >
+                        {label}
+                      </div>
+                    </Tooltip>
                   </div>
                 );
               })}
@@ -449,13 +453,18 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               {section.title && <div className="kb-nav-sub-title">{section.title}</div>}
               {section.leaves.map((leaf) => {
                 const selected = leaf.id === activeItemId;
+                const label = menuLabel(leaf.code || leaf.id, leaf.name);
                 return (
-                  <div
-                    key={leaf.id}
-                    className={`kb-nav-sub-item${selected ? " is-active" : ""}`}
-                    onClick={() => handleSubClick(leaf)}
-                  >
-                    {menuLabel(leaf.code || leaf.id, leaf.name)}
+                  <div key={leaf.id}>
+                    <Tooltip title={label} placement="right">
+                      <div
+                        className={`kb-nav-sub-item${selected ? " is-active" : ""}`}
+                        aria-label={label}
+                        onClick={() => handleSubClick(leaf)}
+                      >
+                        {label}
+                      </div>
+                    </Tooltip>
                   </div>
                 );
               })}

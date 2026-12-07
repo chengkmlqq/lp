@@ -460,8 +460,9 @@ body {
   text-overflow: ellipsis;
 }
 .kb-nav-sub-item {
-  display: flex;
-  align-items: center;
+  /* 文本节点必须是块级/普通行内流才能触发 text-overflow 省略号；
+     display:flex 会把文本变成匿名 flex item，导致超长时直接裁切、没有省略号。 */
+  display: block;
   height: 36px;
   padding: 0 7px;
   margin-bottom: 8px;
