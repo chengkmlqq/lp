@@ -1346,7 +1346,7 @@ export default function AdminUsersPage() {
                   pagination={modoTablePagination({
                     current: pagination.current,
                     pageSize: pagination.pageSize,
-                    total: Math.max(usersQuery.data?.total ?? 0, 1),
+                    total: usersQuery.data?.total ?? 0,
                     onChange: (page, pageSize) => {
                       setPagination({ current: page, pageSize });
                     },
