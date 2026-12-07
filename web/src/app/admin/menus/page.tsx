@@ -1046,7 +1046,7 @@ export default function AdminMenusPage() {
                   pagination={modoTablePagination({
                     current: pagination.current,
                     pageSize: pagination.pageSize,
-                    total: Math.max(filteredTotal, 1),
+                    total: filteredTotal,
                     onChange: (page, pageSize) => {
                       setPagination({ current: page, pageSize });
                     },
@@ -1091,7 +1091,7 @@ export default function AdminMenusPage() {
                 <ModoPagination
                   current={pagination.current}
                   pageSize={pagination.pageSize}
-                  total={Math.max(filteredTotal, 1)}
+                  total={filteredTotal}
                   onChange={(page, pageSize) => {
                     setPagination({ current: page, pageSize });
                   }}
