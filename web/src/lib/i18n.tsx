@@ -3932,6 +3932,14 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "线路编码": "Line code",
   "查看线路详情": "View line details",
   "请输入塔号": "Please enter the tower number",
+
+  // ── LP-176 系统总览统计卡片资产标签（后端 overview_service._ASSET_SOURCES 的 label） ──
+  "ATP参数模板": "ATP Param Templates",
+  "ATP参数定义": "ATP Param Definitions",
+  "闪电幅值记录": "Lightning Amplitude Records",
+  "地闪密度记录": "Ground Flash Density Records",
+  "高程文件记录": "Elevation File Records",
+  "文件索引": "File Index",
 };
 
 
