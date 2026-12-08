@@ -31,6 +31,8 @@ const MAX_VISIBLE_TAGS = 3;
 interface AtpModelCardProps {
   asset: AtpAssetSummary;
   canManage: boolean;
+  /** 电压等级已在树上下文中时传 false，卡片只显示塔型/场景/避雷器等组内差异字段 */
+  showVoltage?: boolean;
   deleteLoading: boolean;
   onView: (asset: AtpAssetSummary) => void;
   onEdit: (asset: AtpAssetSummary) => void;
@@ -103,6 +105,7 @@ function statusMeta(status: AtpAssetStatus, t: (s: string) => string): { text: s
 export function AtpModelCard({
   asset,
   canManage,
+  showVoltage = true,
   deleteLoading,
   onView,
   onEdit,
@@ -155,7 +158,7 @@ export function AtpModelCard({
   const hiddenTags = tags.slice(MAX_VISIBLE_TAGS);
 
   const specs = [
-    { key: "voltage", label: t("电压等级"), value: voltageText },
+    ...(showVoltage ? [{ key: "voltage", label: t("电压等级"), value: voltageText }] : []),
     { key: "tower", label: t("塔型"), value: towerText },
     { key: "scene", label: t("场景"), value: sceneText },
     { key: "arrester", label: t("避雷器"), value: arresterText },
@@ -268,10 +271,14 @@ export function AtpModelCard({
         {/* 页脚：左侧版本号 + 标签 + 异常状态（安静灰字），右侧操作 */}
         <div className="admin-atp-models-card-foot">
           <div className="admin-atp-models-card-foot-meta">
-            {/* 版本号：三格数据条撤下后挪到这里，与详情页一致的安静灰字，不抢视线也不换行 */}
-            <span className="admin-atp-models-card-version" title={`${t("版本")} ${asset.version || "-"}`}>
+            {/* 版本号与标签同为卡片元数据，统一为同款 tag pill，避免一个灰字一个胶囊 */}
+            <Tag
+              className="admin-atp-models-card-tag"
+              style={{ flex: "0 0 auto" }}
+              title={`${t("版本")} ${asset.version || "-"}`}
+            >
               {t("版本")} {asset.version || "-"}
-            </span>
+            </Tag>
             {/* 左下角展示发布时打的标签（2026-11-10 起） */}
             {visibleTags.map((tag) => (
               <Tag key={tag} className="admin-atp-models-card-tag" title={tag}>
@@ -291,6 +298,7 @@ export function AtpModelCard({
                 <Button
                   type="text"
                   size="small"
+                  aria-label={action.label}
                   danger={action.danger}
                   icon={action.icon}
                   disabled={action.disabled}
@@ -326,6 +334,7 @@ export function AtpModelCard({
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t("更多操作")}
                     icon={<MoreOutlined />}
                     onClick={(event) => event.stopPropagation()}
                   />

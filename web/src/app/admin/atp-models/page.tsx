@@ -64,6 +64,21 @@ import type { DimensionItemListResponse } from "@/types/dimension";
 /** 标签上限（2026-11-10）：与后端 schemas/atp_asset.py 的 MAX_TAGS 保持一致 */
 const MAX_TAGS = 8;
 
+// 电压等级是带单位的数字（35kV / 330kV / 1000kV），字典序会把 35 排到 330 之后、
+// 1000 排到最前。按前导数值升序，其余维度仍用中文拼音序。
+function compareDimensionLabel(left: string, right: string): number {
+  const leftNumber = Number.parseInt(left, 10);
+  const rightNumber = Number.parseInt(right, 10);
+  if (Number.isFinite(leftNumber) && Number.isFinite(rightNumber) && leftNumber !== rightNumber) {
+    return leftNumber - rightNumber;
+  }
+  return left.localeCompare(right, "zh-CN");
+}
+
+function sortTreeNodesByLabel<T extends { label: string }>(items: T[]): T[] {
+  return [...items].sort((left, right) => compareDimensionLabel(left.label, right.label));
+}
+
 type AssetFormValues = {
   voltage_level: string;
   tower_type: string;
@@ -714,7 +729,7 @@ export default function AtpModelsPage() {
       if (!response.ok) throw new Error(await readApiError(response));
       const payload = (await response.json()) as { items: TreeChildNode[] };
       return {
-        nodes: payload.items.map(treeChildToDataNode),
+        nodes: sortTreeNodesByLabel(payload.items).map(treeChildToDataNode),
         total: payload.items.reduce((sum, item) => sum + (item.count || 0), 0),
       };
     },
@@ -729,7 +744,7 @@ export default function AtpModelsPage() {
       const response = await fetchWithAuth(`/api/v1/atp/assets/tree/children?${params.toString()}`);
       if (!response.ok) throw new Error(await readApiError(response));
       const payload = (await response.json()) as { items: TreeChildNode[] };
-      return payload.items.map(treeChildToDataNode);
+      return sortTreeNodesByLabel(payload.items).map(treeChildToDataNode);
     },
   });
 
@@ -760,7 +775,7 @@ export default function AtpModelsPage() {
         const response = await fetchWithAuth(`/api/v1/atp/assets/tree/children?${params.toString()}`);
         if (!response.ok) throw new Error(await awaitResponseError(response));
         const payload = (await response.json()) as { items: TreeChildNode[] };
-        const children = payload.items.map(treeChildToDataNode);
+        const children = sortTreeNodesByLabel(payload.items).map(treeChildToDataNode);
         setLoadedTreeChildren((previous) => ({ ...previous, [key]: children }));
       } catch {
         // 静默失败：保持折叠，下次点击重试
@@ -909,6 +924,10 @@ export default function AtpModelsPage() {
   );
   const assetTotal = assetsQuery.data?.total ?? 0;
 
+  // 选中电压等级节点（或更深节点）时，当前分组内电压等级一致，卡片不再重复印这一维度，
+  // 只展示塔型/场景/避雷器等组内差异字段；选中「全部模型」时仍保留电压等级。
+  const hideVoltageInCard = parseAtpTreeKey(selectedTreeKey)?.voltage_level != null;
+
   // ===== 维度管理数据源（替代硬编码 DEFAULT_* 常量）=====
   // 卡片/表格的维度中文名已由后台一次性转换好随资产数据下发（serialize_asset 的
   // voltage_level_label 等字段），页面展示不再依赖这里的字典请求。
@@ -977,7 +996,11 @@ export default function AtpModelsPage() {
       const items = query.data?.items ?? [];
       map[field] = items
         .map((item) => ({ label: item.name, value: item.code }))
-        .sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
+        .sort((left, right) =>
+          field === "voltage_level"
+            ? compareDimensionLabel(left.label, right.label)
+            : left.label.localeCompare(right.label, "zh-CN"),
+        );
     });
     return map;
   }, [dimensionItemsQueries]);
@@ -1307,12 +1330,14 @@ export default function AtpModelsPage() {
               </Button>
             ) : null}
             {canRead ? (
-              <Button
-                icon={<ApartmentOutlined />}
-                onClick={openOverviewTab}
-              >
-                {t("模型总览")}
-              </Button>
+              <Tooltip title={t("按电压等级、塔型、场景汇总查看全部模型，与卡片/列表视图切换无关")}>
+                <Button
+                  icon={<ApartmentOutlined />}
+                  onClick={openOverviewTab}
+                >
+                  {t("模型总览")}
+                </Button>
+              </Tooltip>
             ) : null}
           </Space>
         }
@@ -1392,7 +1417,7 @@ export default function AtpModelsPage() {
                         <Form.Item label={t("发布状态")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
                           <Select
                             allowClear
-                            style={{ minWidth: 150 }}
+                            style={{ minWidth: 130 }}
                             value={publishStatusFilter}
                             options={[
                               { value: "new", label: t("新建") },
@@ -1411,7 +1436,7 @@ export default function AtpModelsPage() {
                             showSearch
                             optionFilterProp="label"
                             maxTagCount="responsive"
-                            style={{ minWidth: 200 }}
+                            style={{ minWidth: 160 }}
                             value={tagFilter}
                             options={tagOptions.map((tag) => ({ value: tag, label: tag }))}
                             placeholder={t("全部标签")}
@@ -1420,23 +1445,16 @@ export default function AtpModelsPage() {
                           />
                         </Form.Item>
                         <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                          <Input
-                            allowClear
-                            value={keywordInput}
-                            onChange={(event) => setKeywordInput(event.target.value)}
-                            placeholder={t("按编码/名称搜索")}
-                            onPressEnter={handleSearch}
-                          />
-                        </Form.Item>
-                        <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                          <Button
-                            htmlType="button"
-                            icon={<SearchOutlined />}
-                            onClick={handleSearch}
-                            className="admin-search-btn" loading={assetsQuery.isFetching}
-                          >
-                            {t("查询")}
-                          </Button>
+                          <Tooltip title={t("回车筛选")}>
+                            <Input
+                              allowClear
+                              style={{ width: 170 }}
+                              value={keywordInput}
+                              onChange={(event) => setKeywordInput(event.target.value)}
+                              placeholder={t("按编码/名称搜索")}
+                              onPressEnter={handleSearch}
+                            />
+                          </Tooltip>
                         </Form.Item>
                       </Form>
                       <div className="flex items-center">
@@ -1485,6 +1503,8 @@ export default function AtpModelsPage() {
                             current: pagination.current,
                             pageSize: pagination.pageSize,
                             total: Math.max(assetTotal, 1),
+                            // 快捷跳页补 Go 按钮，回车仍可跳转
+                            showQuickJumper: { goButton: true },
                             onChange: (page, pageSize) => {
                               setPagination({ current: page, pageSize });
                             },
@@ -1512,6 +1532,7 @@ export default function AtpModelsPage() {
                                 <AtpModelCardList
                                   assets={assetItems}
                                   canManage={canManage}
+                                  showVoltage={!hideVoltageInCard}
                                   deleteLoading={deleteMutation.isPending}
                                   onView={(asset) => openDetail(asset)}
                                   onEdit={(asset) => openEditModal(asset)}
@@ -1536,6 +1557,8 @@ export default function AtpModelsPage() {
                                 current={pagination.current}
                                 pageSize={pagination.pageSize}
                                 total={Math.max(assetTotal, 1)}
+                                // 快捷跳页补 Go 按钮，回车仍可跳转
+                                showQuickJumper={{ goButton: true }}
                                 onChange={(page, pageSize) => {
                                   setPagination({ current: page, pageSize });
                                 }}
