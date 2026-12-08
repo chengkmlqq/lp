@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import dayjs from "dayjs";
+import dayjs, { type Dayjs } from "dayjs";
 import type { ComponentType, RefAttributes } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Col,
+  DatePicker,
   Empty,
   Form,
   Input,
@@ -24,7 +25,7 @@ import {
   type CardProps,
   type TableColumnsType,
 } from "antd";
-import { CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, FileTextOutlined, SearchOutlined, SyncOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, DeleteOutlined, FileTextOutlined, ReloadOutlined, SearchOutlined, SyncOutlined, UnorderedListOutlined } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -45,6 +46,7 @@ import {
 } from "@/lib/task-monitor-display";
 
 const { Text } = Typography;
+const { RangePicker } = DatePicker;
 const AntCard = Card as unknown as ComponentType<CardProps & RefAttributes<HTMLDivElement>>;
 
 const TASK_MONITOR_TABLE_MIN_SCROLL_Y = 180;
@@ -60,7 +62,15 @@ const TASK_STATE_FILTER_OPTIONS = [
   "SUCCESS",
   "FAILURE",
   "REVOKED",
+  // 统计卡「待执行/失败」聚合了多个状态，后端 state 支持逗号分隔的 OR 过滤
+  "PENDING,RECEIVED,SCHEDULED,RETRY",
+  "FAILURE,REVOKED",
 ] as const;
+
+const COMPOSITE_STATE_LABELS: Record<string, string> = {
+  "PENDING,RECEIVED,SCHEDULED,RETRY": "待执行（全部）",
+  "FAILURE,REVOKED": "失败（全部）",
+};
 
 /** Response type from /api/v1/admin/task-monitor/overview */
 type OverviewStateBucketItem = {
@@ -184,6 +194,15 @@ export default function AdminTaskMonitorPage() {
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
   const [logTaskId, setLogTaskId] = useState<string | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(0);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  // 时间范围筛选默认近 24 小时；后端 overview 不支持服务端时间过滤，故在当前页已加载记录上过滤。
+  const [timeRange, setTimeRange] = useState<[Dayjs | null, Dayjs | null] | null>(() => [
+    dayjs().subtract(24, "hour"),
+    dayjs(),
+  ]);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
 
   const handleViewLog = useCallback((taskId: string) => {
     setLogTaskId(taskId);
@@ -224,6 +243,23 @@ export default function AdminTaskMonitorPage() {
   });
 
   const overviewData = overviewQuery.data;
+
+  // 自动刷新：纯前端定时触发 refetch，不改变请求口径；0 表示关闭。
+  const { refetch: refetchOverview } = overviewQuery;
+  useEffect(() => {
+    if (autoRefreshSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      void refetchOverview();
+    }, autoRefreshSeconds * 1000);
+    return () => window.clearInterval(timer);
+  }, [autoRefreshSeconds, refetchOverview]);
+
+  // 最近一次成功拉取的时间戳，用于监控页抬头显示「最后更新」。
+  useEffect(() => {
+    if (overviewQuery.dataUpdatedAt > 0) {
+      setLastUpdatedAt(overviewQuery.dataUpdatedAt);
+    }
+  }, [overviewQuery.dataUpdatedAt]);
 
   // 顶部统计卡：表格/卡片视图共用（同一关键词下聚合口径一致，均来自后端全量分桶）
   const activeOverview = overviewData;
@@ -276,26 +312,79 @@ export default function AdminTaskMonitorPage() {
     });
   }, [handleDeleteTask]);
 
+  // 批量删除：复用单条删除接口，逐条提交；任一条失败会汇总提示，不回滚已删除项。
+  const handleBatchDelete = useCallback(() => {
+    if (!canManage || selectedTaskIds.length === 0) {
+      return;
+    }
+    Modal.confirm({
+      title: t("批量删除任务"),
+      content: `${t("确认删除选中的")} ${selectedTaskIds.length} ${t("条任务？")}`,
+      okText: t("删除"),
+      cancelText: t("取消"),
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        setBatchDeleting(true);
+        const failedIds: string[] = [];
+        try {
+          for (const taskId of selectedTaskIds) {
+            try {
+              const response = await fetchWithAuth(
+                `/api/v1/admin/task-monitor/tasks/${encodeURIComponent(taskId)}`,
+                { method: "DELETE" },
+              );
+              if (!response.ok) {
+                failedIds.push(taskId);
+              }
+            } catch {
+              failedIds.push(taskId);
+            }
+          }
+          setSelectedTaskIds([]);
+          await overviewQuery.refetch();
+          if (failedIds.length > 0) {
+            Modal.error({
+              title: t("部分任务删除失败"),
+              content: `${failedIds.length} ${t("条任务未删除，请重试")}`,
+            });
+          }
+        } finally {
+          setBatchDeleting(false);
+        }
+      },
+    });
+  }, [canManage, selectedTaskIds, fetchWithAuth, overviewQuery, t]);
+
   const taskColumns = useMemo<TableColumnsType<TaskTableRow>>(
     () => [
       {
         title: t("任务 ID"),
         dataIndex: "task_id",
         key: "task_id",
-        width: 286,
+        width: 150,
         ellipsis: { showTitle: false },
         render: (value: string) => (
-          <Text copyable style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block' }}>
-            {value}
-          </Text>
+          <Tooltip title={value}>
+            <Text
+              copyable={{ text: value }}
+              className="font-mono"
+              style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'bottom' }}
+            >
+              {value}
+            </Text>
+          </Tooltip>
         ),
       },
       {
         title: t("任务名称"),
         dataIndex: "name",
         key: "name",
-        width: 242,
-        render: (value: string) => getTaskDisplayName(value, t),
+        width: 160,
+        render: (value: string) => (
+          <Tooltip title={getTaskDisplayName(value, t)}>
+            <span className="block truncate">{getTaskDisplayName(value, t)}</span>
+          </Tooltip>
+        ),
       },
       {
         title: t("状态"),
@@ -373,6 +462,26 @@ export default function AdminTaskMonitorPage() {
   // 分页总数使用后端真实 total（服务端过滤后计数）。
   const taskTotal = overviewData?.total ?? 0;
 
+  // 时间范围筛选：后端 overview 不提供时间参数，因此按开始/完成时间在当前页已加载记录上过滤。
+  const visibleRows = useMemo<TaskTableRow[]>(() => {
+    if (!timeRange || (!timeRange[0] && !timeRange[1])) {
+      return allTaskRows;
+    }
+    const [start, end] = timeRange;
+    return allTaskRows.filter((row) => {
+      const times = [row.started_at, row.finished_at]
+        .filter((value): value is string => Boolean(value))
+        .map((value) => dayjs(value))
+        .filter((value) => value.isValid());
+      if (times.length === 0) {
+        return false;
+      }
+      return times.some(
+        (value) => (!start || !value.isBefore(start)) && (!end || !value.isAfter(end)),
+      );
+    });
+  }, [allTaskRows, timeRange]);
+
   // 删除/筛选后 total 缩小，若 current 超出最大页则回退到最后一页，避免空白页
   useEffect(() => {
     if (taskTotal <= 0) {
@@ -396,6 +505,16 @@ export default function AdminTaskMonitorPage() {
     (value: string | undefined) => {
       setPendingState(value);
       setTaskState(value);
+      resetTaskListPagination();
+    },
+    [resetTaskListPagination],
+  );
+
+  // 统计卡联动筛选：点击后把该卡代表的状态写入筛选器并回到第 1 页。
+  const handleStatCardClick = useCallback(
+    (state: string | undefined) => {
+      setPendingState(state);
+      setTaskState(state);
       resetTaskListPagination();
     },
     [resetTaskListPagination],
@@ -448,7 +567,7 @@ export default function AdminTaskMonitorPage() {
     window.requestAnimationFrame(updateTableScrollY);
   }, [
     overviewQuery.isFetching,
-    allTaskRows.length,
+    visibleRows.length,
     updateTableScrollY,
     viewMode,
   ]);
@@ -506,6 +625,7 @@ export default function AdminTaskMonitorPage() {
         icon: <UnorderedListOutlined />,
         tone: "#4d5e7d",
         toneBg: "#eff4f9",
+        stateFilter: undefined,
       },
       {
         key: "running",
@@ -515,6 +635,7 @@ export default function AdminTaskMonitorPage() {
         icon: <SyncOutlined />,
         tone: "#3261ce",
         toneBg: "rgba(50, 97, 206, 0.08)",
+        stateFilter: "STARTED",
       },
       {
         key: "pending",
@@ -524,6 +645,7 @@ export default function AdminTaskMonitorPage() {
         icon: <ClockCircleOutlined />,
         tone: "#cb7f16",
         toneBg: "rgba(245, 166, 35, 0.12)",
+        stateFilter: "PENDING,RECEIVED,SCHEDULED,RETRY",
       },
       {
         key: "success",
@@ -533,6 +655,7 @@ export default function AdminTaskMonitorPage() {
         icon: <CheckCircleOutlined />,
         tone: "#36a071",
         toneBg: "rgba(85, 188, 138, 0.14)",
+        stateFilter: "SUCCESS",
       },
       {
         key: "failed",
@@ -542,6 +665,7 @@ export default function AdminTaskMonitorPage() {
         icon: <CloseCircleOutlined />,
         tone: "#c3342f",
         toneBg: "rgba(195, 52, 47, 0.1)",
+        stateFilter: "FAILURE,REVOKED",
       },
     ],
     [t, taskStats],
@@ -604,6 +728,7 @@ export default function AdminTaskMonitorPage() {
             <Button
               type="text"
               size="small"
+              aria-label={t("日志")}
               icon={<FileTextOutlined />}
               onClick={(event) => {
                 event.stopPropagation();
@@ -667,21 +792,86 @@ export default function AdminTaskMonitorPage() {
             children: (
               <div ref={pageCardRef} className="modo-page-card admin_task_monitor_list_pane">
         <div className="admin-task-monitor-stats">
-          {statCards.map((card) => (
-            <div key={card.key} className="admin-task-monitor-stat-card">
+          {statCards.map((card) => {
+            const active = taskState === card.stateFilter;
+            return (
               <div
-                className="admin-task-monitor-stat-icon"
-                style={{ color: card.tone, background: card.toneBg }}
+                key={card.key}
+                className="admin-task-monitor-stat-card"
+                role="button"
+                tabIndex={0}
+                aria-pressed={active}
+                aria-label={`${t("筛选")}${card.label}`}
+                title={t("点击筛选该状态的任务")}
+                onClick={() => handleStatCardClick(card.stateFilter)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    handleStatCardClick(card.stateFilter);
+                  }
+                }}
+                style={{
+                  cursor: "pointer",
+                  ...(active ? { outline: `2px solid ${card.tone}`, outlineOffset: -2 } : {}),
+                }}
               >
-                {card.icon}
+                <div
+                  className="admin-task-monitor-stat-icon"
+                  style={{ color: card.tone, background: card.toneBg }}
+                >
+                  {card.icon}
+                </div>
+                <div className="admin-task-monitor-stat-meta">
+                  <div className="admin-task-monitor-stat-label">{card.label}</div>
+                  <div className="admin-task-monitor-stat-value">{card.value}</div>
+                  <div className="admin-task-monitor-stat-hint">{card.hint}</div>
+                </div>
               </div>
-              <div className="admin-task-monitor-stat-meta">
-                <div className="admin-task-monitor-stat-label">{card.label}</div>
-                <div className="admin-task-monitor-stat-value">{card.value}</div>
-                <div className="admin-task-monitor-stat-hint">{card.hint}</div>
-              </div>
-            </div>
-          ))}
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 text-xs" style={{ color: "var(--ant-color-text-secondary)" }}>
+          <div className="flex items-center gap-2">
+            {viewMode === "table" && canManage && (
+              <Button
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                disabled={selectedTaskIds.length === 0}
+                loading={batchDeleting}
+                onClick={handleBatchDelete}
+              >
+                {t("批量删除")}{selectedTaskIds.length > 0 ? ` (${selectedTaskIds.length})` : ""}
+              </Button>
+            )}
+          </div>
+          <Space size={8} wrap>
+            <span>
+              {t("最后更新")}：{lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : "-"}
+            </span>
+            <Select
+              size="small"
+              value={autoRefreshSeconds}
+              onChange={setAutoRefreshSeconds}
+              aria-label={t("自动刷新间隔")}
+              style={{ width: 120 }}
+              options={[
+                { value: 0, label: t("关闭自动刷新") },
+                { value: 10, label: t("每 10 秒") },
+                { value: 30, label: t("每 30 秒") },
+                { value: 60, label: t("每 60 秒") },
+              ]}
+            />
+            <Tooltip title={t("立即刷新")}>
+              <Button
+                size="small"
+                icon={<ReloadOutlined />}
+                aria-label={t("立即刷新")}
+                loading={overviewQuery.isFetching}
+                onClick={() => void refetchOverview()}
+              />
+            </Tooltip>
+          </Space>
         </div>
         {viewMode === "card" ? (
           <div className="admin-filter-bar">
@@ -709,9 +899,25 @@ export default function AdminTaskMonitorPage() {
                   onChange={handleStateChange}
                   options={TASK_STATE_FILTER_OPTIONS.map((state) => ({
                     value: state,
-                    label: getTaskStateDisplay(state, t).label,
+                    label: COMPOSITE_STATE_LABELS[state]
+                      ? t(COMPOSITE_STATE_LABELS[state])
+                      : getTaskStateDisplay(state, t).label,
                   }))}
                 />
+              </Form.Item>
+
+              <Form.Item label={t("时间范围")} style={{ marginBottom: 0 }}>
+                <Tooltip title={t("按开始/完成时间筛选当前页已加载的任务记录")}>
+                  <RangePicker
+                    showTime
+                    allowEmpty={[true, true]}
+                    value={timeRange}
+                    onChange={(value) => setTimeRange(value ? [value[0], value[1]] : null)}
+                    format="YYYY-MM-DD HH:mm"
+                    style={{ width: 320 }}
+                    placeholder={[t("开始时间"), t("结束时间")]}
+                  />
+                </Tooltip>
               </Form.Item>
 
               <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
@@ -751,9 +957,25 @@ export default function AdminTaskMonitorPage() {
                   onChange={handleStateChange}
                   options={TASK_STATE_FILTER_OPTIONS.map((state) => ({
                     value: state,
-                    label: getTaskStateDisplay(state, t).label,
+                    label: COMPOSITE_STATE_LABELS[state]
+                      ? t(COMPOSITE_STATE_LABELS[state])
+                      : getTaskStateDisplay(state, t).label,
                   }))}
                 />
+              </Form.Item>
+
+              <Form.Item label={t("时间范围")} style={{ marginBottom: 0 }}>
+                <Tooltip title={t("按开始/完成时间筛选当前页已加载的任务记录")}>
+                  <RangePicker
+                    showTime
+                    allowEmpty={[true, true]}
+                    value={timeRange}
+                    onChange={(value) => setTimeRange(value ? [value[0], value[1]] : null)}
+                    format="YYYY-MM-DD HH:mm"
+                    style={{ width: 320 }}
+                    placeholder={[t("开始时间"), t("结束时间")]}
+                  />
+                </Tooltip>
               </Form.Item>
 
               <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
@@ -789,7 +1011,16 @@ export default function AdminTaskMonitorPage() {
             <Table<TaskTableRow>
               rowKey={(record) => record.task_id}
               columns={taskColumns}
-              dataSource={allTaskRows}
+              dataSource={visibleRows}
+              rowSelection={
+                canManage
+                  ? {
+                      selectedRowKeys: selectedTaskIds,
+                      onChange: (keys) => setSelectedTaskIds(keys.map(String)),
+                      getCheckboxProps: () => ({ disabled: batchDeleting }),
+                    }
+                  : undefined
+              }
               loading={overviewQuery.isFetching}
               tableLayout="fixed"
               pagination={modoTablePagination({
@@ -809,16 +1040,16 @@ export default function AdminTaskMonitorPage() {
                   />
                 ),
               }}
-              scroll={{ x: 1190, y: tableScrollY }}
+              scroll={{ x: 1180, y: tableScrollY }}
             />
           </div>
         ) : (
           <div className="admin-task-monitor-card-view">
-            {overviewQuery.isFetching && allTaskRows.length === 0 ? (
+            {overviewQuery.isFetching && visibleRows.length === 0 ? (
               <div className="admin-task-monitor-card-view-state">
                 <Spin />
               </div>
-            ) : allTaskRows.length === 0 ? (
+            ) : visibleRows.length === 0 ? (
               <div className="admin-task-monitor-card-view-state">
                 <Empty
                   image={Empty.PRESENTED_IMAGE_SIMPLE}
@@ -828,7 +1059,7 @@ export default function AdminTaskMonitorPage() {
             ) : (
               <div className="admin-task-monitor-card-view-content">
                 <Row gutter={[12, 12]}>
-                  {allTaskRows.map((task) => (
+                  {visibleRows.map((task) => (
                     <Col key={task.key} xs={24} sm={24} md={12} lg={8} xl={6}>
                       {renderTaskCard(task)}
                     </Col>
