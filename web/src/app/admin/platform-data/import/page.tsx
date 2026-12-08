@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import { Alert, App, Button, Form, Modal, Select, Space, Typography, Upload, type UploadFile } from "antd";
-import { InboxOutlined, MonitorOutlined, UploadOutlined } from "@ant-design/icons";
+import { InboxOutlined, MonitorOutlined } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
@@ -233,6 +233,7 @@ export default function PlatformDataImportPage() {
         okText={t("导入")}
         cancelText={t("取消")}
         confirmLoading={importLoading}
+        okButtonProps={{ disabled: !importFile && !sourceJobId }}
         onCancel={() => {
           if (importLoading) return;
           setImportOpen(false);
@@ -240,10 +241,22 @@ export default function PlatformDataImportPage() {
         onOk={() => void handleImport()}
       >
         <Form layout="vertical">
-          <Form.Item label={t("上传包")}>
-            <Upload
+          <Form.Item
+            label={t("上传包")}
+            extra={t("支持点击选择或拖拽 .zip 文件；也可改用下方「复用历史导出」，二选一。")}
+          >
+            <Upload.Dragger
+              name="file"
+              accept=".zip,application/zip"
               maxCount={1}
               beforeUpload={(file) => {
+                const isZip =
+                  file.type === "application/zip" ||
+                  file.name.toLowerCase().endsWith(".zip");
+                if (!isZip) {
+                  message.warning(t("仅支持 .zip 文件"));
+                  return Upload.LIST_IGNORE;
+                }
                 setImportFile(file as unknown as File);
                 return false;
               }}
@@ -252,8 +265,12 @@ export default function PlatformDataImportPage() {
                 importFile ? ([{ uid: "-1", name: importFile.name, status: "done" }] as UploadFile[]) : []
               }
             >
-              <Button icon={<UploadOutlined />}>{t("选择 ZIP")}</Button>
-            </Upload>
+              <p className="ant-upload-drag-icon">
+                <InboxOutlined />
+              </p>
+              <p className="ant-upload-text">{t("点击或拖拽 ZIP 文件到此处")}</p>
+              <p className="ant-upload-hint">{t("仅支持 .zip 格式，一次上传一个包")}</p>
+            </Upload.Dragger>
           </Form.Item>
           <Form.Item label={t("复用历史导出")}>
             <Select
