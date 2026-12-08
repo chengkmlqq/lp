@@ -73,6 +73,15 @@ const STATUS_META: Record<string, { color: string; label: string }> = {
   cancelled: { color: "warning", label: "已取消" },
 };
 
+// 风险 chip 覆盖 antd 浅色底上的默认文字色：用 MODO 色板 8 级加深文字，
+// 并把计数加粗，避免「II 21」里罗马数字与计数同权重、难以扫读。
+const RISK_TAG_TEXT_COLORS: Record<number, string> = {
+  1: "#0C6845",
+  2: "#115E8D",
+  3: "#A15E0B",
+  4: "#881014",
+};
+
 const RISK_COUNT_KEYS: Record<number, keyof WindFarmCalcJobSummary> = {
   1: "risk_I_count",
   2: "risk_II_count",
@@ -402,8 +411,12 @@ export default function WindFarmCalcListPage() {
         render: (_value, record) => (
           <Space size={2}>
             {[1, 2, 3, 4].map((level) => (
-              <Tag key={level} color={RISK_COLORS[level]} style={{ marginInlineEnd: 0 }}>
-                {RISK_LABELS[level]} {record[RISK_COUNT_KEYS[level]] as number}
+              <Tag
+                key={level}
+                color={RISK_COLORS[level]}
+                style={{ marginInlineEnd: 0, color: RISK_TAG_TEXT_COLORS[level] }}
+              >
+                {RISK_LABELS[level]} <span className="font-semibold">{record[RISK_COUNT_KEYS[level]] as number}</span>
               </Tag>
             ))}
           </Space>
@@ -649,8 +662,12 @@ export default function WindFarmCalcListPage() {
               </Text>
               <Space size={2} wrap>
                 {[1, 2, 3, 4].map((level) => (
-                  <Tag key={level} color={RISK_COLORS[level]} style={{ marginInlineEnd: 0 }}>
-                    {RISK_LABELS[level]} {record[RISK_COUNT_KEYS[level]] as number}
+                  <Tag
+                    key={level}
+                    color={RISK_COLORS[level]}
+                    style={{ marginInlineEnd: 0, color: RISK_TAG_TEXT_COLORS[level] }}
+                  >
+                    {RISK_LABELS[level]} <span className="font-semibold">{record[RISK_COUNT_KEYS[level]] as number}</span>
                   </Tag>
                 ))}
               </Space>
@@ -665,18 +682,19 @@ export default function WindFarmCalcListPage() {
             ) : null}
           </div>
 
-          <div className="admin-lightning-distribution-event-card-actions flex items-center justify-between px-4 py-2 border-t border-gray-200">
+          <div className="flex items-center justify-between gap-2 px-4 pb-2">
             {record.status === "processing" || record.status === "pending" ? (
               <Progress percent={record.progress} size="small" className="flex-1 max-w-40" />
             ) : (
-              <div />
+              <span />
             )}
-            <Space size="small" className="flex-wrap">
+            <Space size="small" className="flex-wrap justify-end">
               {primaryActions.map((action) => (
                 <Tooltip key={action.key} title={action.label}>
                   <Button
                     type="text"
                     size="small"
+                    aria-label={action.label}
                     danger={action.danger}
                     icon={action.icon}
                     onClick={(event) => {
@@ -691,6 +709,7 @@ export default function WindFarmCalcListPage() {
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t("更多操作")}
                     icon={<MoreOutlined />}
                     onClick={(event) => event.stopPropagation()}
                   />
