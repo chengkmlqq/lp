@@ -16,6 +16,7 @@ import {
   Space,
   Spin,
   Table,
+  Tag,
   Tooltip,
   TreeSelect,
   Typography,
@@ -553,37 +554,46 @@ export default function AdminRolesPage() {
         title: t("角色编码"),
         dataIndex: "code",
         width: 140,
+        render: (value: string) => (
+          <Typography.Text code type="secondary">
+            {value}
+          </Typography.Text>
+        ),
       },
       {
         title: t("角色名称"),
         dataIndex: "name",
         width: 140,
+        render: (value: string) => <Typography.Text strong>{value}</Typography.Text>,
       },
       {
-        title: t("菜单"),
+        title: t("菜单权限"),
         dataIndex: "menu_ids",
         // 不设置固定宽度：在 tableLayout="fixed" 下作为弹性列吸收表格富余宽度，
         // 使「角色编码」「角色名称」「操作」等固定宽度列不随窗口缩放而变化。
         render: (value: string[]) => {
-          if (value.length === 0) {
+          if (!value || value.length === 0) {
             return <Typography.Text type="secondary">{t("未绑定菜单")}</Typography.Text>;
           }
           const menuLabels = value.map((menuId) => menuLabelById.get(menuId) ?? String(menuId));
           const separator = t("、");
-          const fullText = menuLabels.join(separator);
-          const compactText = menuLabels.length > 5
-            ? `${menuLabels.slice(0, 5).join(separator)} ${menuMoreText(menuLabels.length)}`
-            : fullText;
+          const shown = menuLabels.slice(0, 3);
+          const rest = menuLabels.slice(3);
           return (
-            <Typography.Text
-              title={fullText}
-              style={{
-                display: "inline-block",
-                verticalAlign: "bottom",
-              }}
-            >
-              {compactText}
-            </Typography.Text>
+            <Space size={4} wrap>
+              {shown.map((label) => (
+                <Tooltip key={label} title={label}>
+                  <Tag style={{ marginInlineEnd: 0 }}>{label}</Tag>
+                </Tooltip>
+              ))}
+              {rest.length > 0 ? (
+                <Tooltip title={rest.join(separator)}>
+                  <Tag color="default" style={{ marginInlineEnd: 0, color: "var(--ant-color-text-secondary)" }}>
+                    +{rest.length}
+                  </Tag>
+                </Tooltip>
+              ) : null}
+            </Space>
           );
         },
       },
@@ -603,46 +613,52 @@ export default function AdminRolesPage() {
           // 操作列按线路管理页（power-lines）模式：最多 2 个按钮直接展示，
           // 多余的收进「⋯」三点下拉（删除为破坏性操作，放下拉并标红）。
           return (
-            <ModoActionGroup
-              actions={[
-                {
-                  key: "edit",
-                  label: t("编辑"),
-                  disabled: rowBusy,
-                  onClick: () => startEditRole(role),
-                },
-                {
-                  key: "permissions",
-                  label: t("权限"),
-                  disabled: rowBusy,
-                  onClick: () => startEditPermissions(role),
-                },
-                {
-                  key: "delete",
-                  label: t("删除"),
-                  icon: <DeleteOutlined />,
-                  danger: true,
-                  disabled: rowBusy,
-                  onClick: () => {
-                    Modal.confirm({
-                      title: `${t("确认删除角色")} ${role.code} ${t("吗？")}`,
-                      content: t("删除后无法恢复，请谨慎操作。"),
-                      okText: t("删除"),
-                      cancelText: t("取消"),
-                      okButtonProps: { danger: true, loading: isDeleting },
-                      onOk: () => deleteRoleMutation.mutate(role.id),
-                    });
+            <Space size={4}>
+              {/* 权限分配是角色管理的核心动作，单独前置并用主色 link 突出 */}
+              <Button
+                type="link"
+                size="small"
+                icon={<KeyOutlined />}
+                disabled={rowBusy}
+                onClick={() => startEditPermissions(role)}
+              >
+                {t("权限")}
+              </Button>
+              <ModoActionGroup
+                actions={[
+                  {
+                    key: "edit",
+                    label: t("编辑"),
+                    disabled: rowBusy,
+                    onClick: () => startEditRole(role),
                   },
-                },
-              ]}
-            />
+                  {
+                    key: "delete",
+                    label: t("删除"),
+                    icon: <DeleteOutlined />,
+                    danger: true,
+                    disabled: rowBusy,
+                    onClick: () => {
+                      Modal.confirm({
+                        title: `${t("确认删除角色")} ${role.code} ${t("吗？")}`,
+                        content: t("删除后无法恢复，请谨慎操作。"),
+                        okText: t("删除"),
+                        cancelText: t("取消"),
+                        okButtonProps: { danger: true, loading: isDeleting },
+                        onOk: () => deleteRoleMutation.mutate(role.id),
+                      });
+                    },
+                  },
+                ]}
+              />
+            </Space>
           );
         },
       });
     }
 
     return base;
-  }, [t, canManage, createRoleMutation.isPending, deletingRoleId, deleteRoleMutation, menuLabelById, menuMoreText, savingRoleId, startEditRole, startEditPermissions, updateRoleMutation.isPending]);
+  }, [t, canManage, createRoleMutation.isPending, deletingRoleId, deleteRoleMutation, menuLabelById, savingRoleId, startEditRole, startEditPermissions, updateRoleMutation.isPending]);
 
   const renderRoleCard = (role: RoleItem) => {
     const isDeleting = deletingRoleId === role.id;
