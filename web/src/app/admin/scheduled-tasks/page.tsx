@@ -107,11 +107,151 @@ function renderTaskType(value: ScheduledTaskSummary["task_type"], t: (s: string)
   return value;
 }
 
+const CRON_MONTH_LABELS = [
+  "一月", "二月", "三月", "四月", "五月", "六月",
+  "七月", "八月", "九月", "十月", "十一月", "十二月",
+];
+const CRON_WEEKDAY_LABELS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+const CRON_MONTH_NAMES_EN = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const CRON_WEEKDAY_NAMES_EN = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+
+type CronPart = "minute" | "hour" | "dom" | "month" | "dow";
+
+function cronPartUnit(part: CronPart): string {
+  if (part === "minute") return "分钟";
+  if (part === "hour") return "小时";
+  if (part === "dom") return "日";
+  if (part === "month") return "月";
+  return "天";
+}
+
+function cronValueLabel(part: CronPart, raw: string): string {
+  const upper = raw.toUpperCase();
+  if (part === "month") {
+    const nameIndex = CRON_MONTH_NAMES_EN.indexOf(upper);
+    if (nameIndex >= 0) {
+      return CRON_MONTH_LABELS[nameIndex];
+    }
+  }
+  if (part === "dow") {
+    const nameIndex = CRON_WEEKDAY_NAMES_EN.indexOf(upper);
+    if (nameIndex >= 0) {
+      return CRON_WEEKDAY_LABELS[nameIndex];
+    }
+  }
+
+  const value = Number(raw);
+  if (Number.isNaN(value)) {
+    return raw;
+  }
+  if (part === "month") {
+    return CRON_MONTH_LABELS[value - 1] ?? raw;
+  }
+  if (part === "dow") {
+    // 标准 cron 中 0 和 7 都表示周日
+    return CRON_WEEKDAY_LABELS[value % 7] ?? raw;
+  }
+  if (part === "minute" || part === "hour") {
+    return String(value).padStart(2, "0");
+  }
+  return String(value);
+}
+
+/** 把单个 cron 字段的列表 / 区间 / 步长翻译为中文片段。 */
+function describeCronField(field: string, part: CronPart): string {
+  const unit = cronPartUnit(part);
+  return field.split(",").map((piece) => {
+    const [range, step] = piece.split("/");
+    if (range === "*") {
+      return step ? `每 ${step} ${unit}` : "每";
+    }
+    let base: string;
+    if (range.includes("-")) {
+      const [from, to] = range.split("-");
+      base = `${cronValueLabel(part, from)}至${cronValueLabel(part, to)}`;
+    } else {
+      base = cronValueLabel(part, range);
+    }
+    return step ? `${base}起每 ${step} ${unit}` : base;
+  }).join("、");
+}
+
+/** 把标准 5 段 cron 表达式翻译为人类可读的中文描述（解析失败时返回空串/提示，不影响原表达式展示）。 */
+function describeCron(expression: string): string {
+  const fields = (expression ?? "").trim().split(/\s+/).filter(Boolean);
+  if (fields.length === 0) {
+    return "";
+  }
+  if (fields.length !== 5) {
+    return "无法识别的 Cron 表达式";
+  }
+
+  const [minute, hour, dom, month, dow] = fields;
+  const stepOf = (value: string): number | null => {
+    const matched = /^\*\/(\d+)$/.exec(value);
+    return matched ? Number(matched[1]) : null;
+  };
+  const minuteStep = stepOf(minute);
+  const hourStep = stepOf(hour);
+
+  // 高频表达式给出简短描述，避免“每天 每分钟”这类累赘表述
+  if (dom === "*" && month === "*" && dow === "*") {
+    if (minute === "*" && hour === "*") {
+      return "每分钟";
+    }
+    if (minuteStep !== null && hour === "*") {
+      return `每 ${minuteStep} 分钟`;
+    }
+    if (hourStep !== null && minute === "*") {
+      return `每 ${hourStep} 小时`;
+    }
+  }
+
+  let day: string;
+  if (month !== "*") {
+    day = `每年${describeCronField(month, "month")}`;
+    if (dom !== "*") {
+      day += `${describeCronField(dom, "dom")}日`;
+    }
+    if (dow !== "*") {
+      day += `的${describeCronField(dow, "dow")}`;
+    }
+  } else if (dom !== "*") {
+    day = `每月${describeCronField(dom, "dom")}日`;
+    if (dow !== "*") {
+      day += `或${describeCronField(dow, "dow")}`;
+    }
+  } else if (dow !== "*") {
+    day = `每${describeCronField(dow, "dow")}`;
+  } else {
+    day = "每天";
+  }
+
+  let time: string;
+  if (minuteStep !== null) {
+    time = `${describeCronField(hour, "hour")}时的每 ${minuteStep} 分钟`;
+  } else if (hourStep !== null) {
+    time = minute === "0"
+      ? `每 ${hourStep} 小时`
+      : `每 ${hourStep} 小时的第 ${describeCronField(minute, "minute")} 分钟`;
+  } else if (hour === "*") {
+    time = `每小时的第 ${describeCronField(minute, "minute")} 分钟`;
+  } else if (minute === "*") {
+    time = `${describeCronField(hour, "hour")}时每分钟`;
+  } else {
+    time = `${describeCronField(hour, "hour")}:${describeCronField(minute, "minute")}`;
+  }
+
+  return `${day} ${time}`;
+}
+
 export default function AdminScheduledTasksPage() {
   const { t } = useI18n();
   const { user, initializing, fetchWithAuth, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const [formApi] = Form.useForm<FormState>();
+  // 编辑弹窗里实时预览 cron 含义，保存前就能看出表达式写错没有
+  const cronPreview = Form.useWatch("cron_expression", formApi);
 
   const [keywordInput, setKeywordInput] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -277,6 +417,20 @@ export default function AdminScheduledTasksPage() {
     }
   }, [runMutation]);
 
+  // 手动执行会立刻触发一次系统清理任务，先二次确认避免误触；确认后仍复用原执行逻辑
+  const confirmRunTask = useCallback((item: ScheduledTaskSummary) => {
+    Modal.confirm({
+      title: t("立即执行定时任务"),
+      content: `${t("确定立即执行任务")}「${item.name}」${t("吗？系统会立即触发一次该任务。")}`,
+      okText: t("立即执行"),
+      cancelText: t("取消"),
+      centered: true,
+      onOk: () => {
+        void runTask(item);
+      },
+    });
+  }, [runTask, t]);
+
   useToastFeedback({
     errorMessage: error || (listQuery.error instanceof Error ? listQuery.error.message : ""),
     successMessage: success,
@@ -311,11 +465,15 @@ export default function AdminScheduledTasksPage() {
       {
         title: t("Cron / 时区"),
         key: "cron",
-        width: 220,
+        // 加宽以容纳完整 cron 表达式 + 可读描述 + 时区，避免窄列裁切
+        width: 300,
         render: (_, record) => (
           <Space direction="vertical" size={0}>
             <Typography.Text className="font-mono text-xs">{record.cron_expression}</Typography.Text>
-            <Typography.Text type="secondary">{record.timezone}</Typography.Text>
+            <Typography.Text type="secondary" className="text-xs">
+              {describeCron(record.cron_expression)}
+            </Typography.Text>
+            <Typography.Text type="secondary" className="text-xs">{record.timezone}</Typography.Text>
           </Space>
         ),
       },
@@ -372,7 +530,7 @@ export default function AdminScheduledTasksPage() {
                 key: "run",
                 label: t("执行"),
                 loading: runningId === record.id,
-                onClick: () => void runTask(record),
+                onClick: () => confirmRunTask(record),
               },
             ]}
           />
@@ -381,7 +539,7 @@ export default function AdminScheduledTasksPage() {
     }
 
     return baseColumns;
-  }, [canManage, runTask, runningId, startEdit]);
+  }, [canManage, confirmRunTask, runningId, startEdit, t]);
 
   const updateTableScrollY = useCallback(() => {
     if (typeof window === "undefined") {
@@ -496,6 +654,11 @@ export default function AdminScheduledTasksPage() {
             closable: false,
             children: (
               <div className="modo-page-card admin_scheduled_tasks_list_pane">
+                <div className="mb-3">
+                  <Typography.Text type="secondary" className="text-xs">
+                    {t("系统内置定时任务，不可新增，仅可调整 Cron 与启用状态，或手动触发执行。")}
+                  </Typography.Text>
+                </div>
                 <div className="admin-filter-bar">
                   <Form layout="inline">
                     <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
@@ -539,7 +702,7 @@ export default function AdminScheduledTasksPage() {
                     loading={listQuery.isFetching}
                     dataSource={items}
                     columns={columns}
-                    scroll={{ x: 1330, y: tableScrollY }}
+                    scroll={{ x: 1600, y: tableScrollY }}
                     pagination={modoTablePagination({
                       current: tablePagination.current,
                       pageSize: tablePagination.pageSize,
@@ -597,7 +760,12 @@ export default function AdminScheduledTasksPage() {
                 name="cron_expression"
                 label={t("Cron 表达式")}
                 rules={[{ required: true, message: t("请输入 Cron 表达式") }]}
-                extra={t("格式：分钟 小时 日 月 周，例如 `0 3 * * *`。")}
+                extra={(
+                  <Space direction="vertical" size={0}>
+                    <span>{t("格式：分钟 小时 日 月 周，例如 `0 3 * * *`。")}</span>
+                    <span>{describeCron(cronPreview)}</span>
+                  </Space>
+                )}
               >
                 <Input placeholder="0 3 * * *" />
               </Form.Item>
