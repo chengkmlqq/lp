@@ -40,6 +40,7 @@ import type {
 } from "@/types/auth";
 import {
   RECLOSURE_LABELS,
+  RECLOSURE_TAG_COLORS,
   type FaultAnalysis,
   type CreateFaultAnalysisFormValues,
   type DetailTabItem,
@@ -630,7 +631,10 @@ export default function AdminFaultAnalysisPage() {
         title: t("故障项"),
         dataIndex: "fault_phase",
         width: 182,
-        render: (value: string) => formatNullable(value),
+        render: (value: string) => {
+          const label = formatNullable(value);
+          return label === "-" ? "-" : <Tag color="blue">{label}</Tag>;
+        },
       },
       {
         title: t("重合闸情况"),
@@ -638,7 +642,11 @@ export default function AdminFaultAnalysisPage() {
         width: 182,
         render: (value: string) => {
           if (!value) return "-";
-          return RECLOSURE_LABELS[value] ?? formatNullable(value);
+          return (
+            <Tag color={RECLOSURE_TAG_COLORS[value] ?? "default"}>
+              {RECLOSURE_LABELS[value] ?? formatNullable(value)}
+            </Tag>
+          );
         },
       },
       {
@@ -801,7 +809,8 @@ export default function AdminFaultAnalysisPage() {
                     </div>
                   ) : (
                     <div className="admin-fault-analysis-card-view">
-                      <div className="admin-fault-analysis-card-scroll">
+                      {/* 滚动区底部留白，避免末行卡片被分页条裁切（globals.css 归 LP-200，此处仅页面特有渲染） */}
+                      <div className="admin-fault-analysis-card-scroll" style={{ paddingBottom: 16 }}>
                         <AnalysisCardList
                           analyses={paginatedAnalyses}
                           selectedId={null}

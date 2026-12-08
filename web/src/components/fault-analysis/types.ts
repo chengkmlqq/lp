@@ -94,3 +94,10 @@ export const RECLOSURE_LABELS: Record<string, string> = {
   failed: "失败",
   not_applicable: "不适用",
 };
+
+/** 重合闸是状态值：成功绿 / 失败红 / 不适用灰，未知值保持中性灰避免误读。 */
+export const RECLOSURE_TAG_COLORS: Record<string, string> = {
+  success: "green",
+  failed: "red",
+  not_applicable: "default",
+};

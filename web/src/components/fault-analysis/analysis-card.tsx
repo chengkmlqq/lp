@@ -1,9 +1,9 @@
-import { Badge, Button, Dropdown, Progress, Space, Tooltip, Typography, type MenuProps } from "antd";
-import { ClockCircleOutlined, CheckCircleOutlined, CloseCircleOutlined, EyeOutlined, FileTextOutlined, ThunderboltOutlined, DeploymentUnitOutlined, MoreOutlined, ApartmentOutlined } from "@ant-design/icons";
+import { Badge, Button, Dropdown, Progress, Space, Tag, Tooltip, Typography, type MenuProps } from "antd";
+import { ClockCircleOutlined, CheckCircleOutlined, CloseCircleOutlined, EyeOutlined, FileTextOutlined, DeploymentUnitOutlined, MoreOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useI18n } from "@/lib/i18n";
 import { Card } from "@/components/ui-antd";
-import { RECLOSURE_LABELS } from "./types";
+import { RECLOSURE_LABELS, RECLOSURE_TAG_COLORS } from "./types";
 import type { FaultAnalysis } from "./types";
 
 const { Text } = Typography;
@@ -75,25 +75,38 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
           </div>
         </div>
 
+        {/* 参数区去掉逐行图标：线路/时刻/故障项/重合闸四行各带图标且前两者相似，只会增加噪声；
+            标签本身已能说明字段，仅对故障项与重合闸这类状态/枚举值做 Tag 色编码。 */}
         <div className="flex flex-col gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
-            <ApartmentOutlined className="text-gray-500 text-xs" />
             <Text type="secondary" className="text-xs">{t("故障线路")}：{analysis.line_name || '-'}</Text>
           </div>
 
           <div className="flex items-center gap-2">
-            <ClockCircleOutlined className="text-gray-500 text-xs" />
             <Text type="secondary" className="text-xs">{t("故障时刻")}：{formatDateTime(analysis.fault_time)}</Text>
           </div>
 
           <div className="flex items-center gap-2">
-            <ThunderboltOutlined className="text-gray-500 text-xs" />
-            <Text type="secondary" className="text-xs">{t("故障项")}：{analysis.fault_phase || '-'}</Text>
+            <Text type="secondary" className="text-xs shrink-0">{t("故障项")}：</Text>
+            {analysis.fault_phase ? (
+              <Tag color="blue" className="m-0 text-xs">{analysis.fault_phase}</Tag>
+            ) : (
+              <Text type="secondary" className="text-xs">-</Text>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
-            <DeploymentUnitOutlined className="text-gray-500 text-xs" />
-            <Text type="secondary" className="text-xs">{t("重合闸")}：{analysis.reclosure_status ? t(RECLOSURE_LABELS[analysis.reclosure_status] ?? analysis.reclosure_status) : '-'}</Text>
+            <Text type="secondary" className="text-xs shrink-0">{t("重合闸")}：</Text>
+            {analysis.reclosure_status ? (
+              <Tag
+                color={RECLOSURE_TAG_COLORS[analysis.reclosure_status] ?? "default"}
+                className="m-0 text-xs"
+              >
+                {t(RECLOSURE_LABELS[analysis.reclosure_status] ?? analysis.reclosure_status)}
+              </Tag>
+            ) : (
+              <Text type="secondary" className="text-xs">-</Text>
+            )}
           </div>
         </div>
 
@@ -108,6 +121,7 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
               <Button
                 type="text"
                 size="small"
+                aria-label={t("详情")}
                 icon={<EyeOutlined />}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -120,6 +134,7 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
                 <Button
                   type="text"
                   size="small"
+                  aria-label={t("分析日志")}
                   icon={<FileTextOutlined />}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -134,6 +149,7 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t("更多操作")}
                     icon={<MoreOutlined />}
                     onClick={(event) => event.stopPropagation()}
                   />
