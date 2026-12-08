@@ -14,6 +14,7 @@ import {
   Progress,
   Segmented,
   Select,
+  Skeleton,
   Space,
   Spin,
   Table,
@@ -78,6 +79,30 @@ const POWER_LINES_TABLE_MIN_SCROLL_Y = 180;
 const POWER_LINES_TABLE_ESTIMATED_HEADER_HEIGHT = 56;
 const POWER_LINES_TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
 const POWER_LINES_TABLE_BOTTOM_GAP = 8;
+
+// 首载/筛选查询期间的表格骨架，保持列表形状，避免只转圈导致页面闪跳。
+// 骨架只在此页面文件内定义，不改动共享的 AdminPageLoading。
+function PowerLinesListSkeleton({ viewMode }: { viewMode: "card" | "list" }) {
+  if (viewMode === "card") {
+    return (
+      <div className="grid w-full gap-3 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
+          <div
+            key={index}
+            className="rounded-md border border-solid border-[var(--ant-color-border-secondary)] p-4"
+          >
+            <Skeleton active title paragraph={{ rows: 3 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="w-full px-2 py-1" aria-busy="true">
+      <Skeleton active title={false} paragraph={{ rows: 8 }} />
+    </div>
+  );
+}
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) {
@@ -284,6 +309,14 @@ export default function AdminPowerLinesPage() {
     setPagination((prev) => ({ ...prev, current: 1 }));
     setSearchNonce((n) => n + 1);
   };
+  const handleResetFilters = () => {
+    setKeywordInput("");
+    setVoltageFilterInput(undefined);
+    setKeyword("");
+    setVoltageFilter(null);
+    setPagination((prev) => ({ ...prev, current: 1 }));
+    setSearchNonce((n) => n + 1);
+  };
   const saveLineMutation = useMutation({
     mutationFn: async (values: LineFormValues) => {
       if (!canLineManage) {
@@ -483,7 +516,7 @@ export default function AdminPowerLinesPage() {
               <div className="modo-page-card admin-power-lines-list-pane">
                 <div className="admin-filter-bar">
                   <Form layout="inline">
-                    <Form.Item label={t("线路名称")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                    <Form.Item label={t("线路名称")} colon={false} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
                       <Input
                         value={keywordInput}
                         allowClear
@@ -492,7 +525,7 @@ export default function AdminPowerLinesPage() {
                         onPressEnter={handleSearch}
                       />
                     </Form.Item>
-                    <Form.Item label={t("电压等级")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                    <Form.Item label={t("电压等级")} colon={false} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
                       <Select<string | undefined>
                         value={voltageFilterInput}
                         allowClear
@@ -507,11 +540,11 @@ export default function AdminPowerLinesPage() {
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                       <Button
+                        type="primary"
                         htmlType="button"
                         icon={<SearchOutlined />}
                         onClick={handleSearch}
                         loading={linesQuery.isFetching}
-                        className="admin-search-btn"
                       >
                         {t("查询")}
                       </Button>
@@ -538,13 +571,23 @@ export default function AdminPowerLinesPage() {
 
                 {lines.length === 0 ? (
                   linesQuery.isFetching ? (
-                    // 首载/空结果且请求进行中：列表区域整体垂直+水平居中显示加载指示；
+                    // 首载/空结果且请求进行中：展示列表/卡片骨架保持页面形状；
                     // 已有数据时走下方卡片/表格分支保留旧数据并叠加遮罩，避免查询开始时列表闪空
-                    <div className="flex w-full flex-1 items-center justify-center">
-                      <Spin />
-                    </div>
+                    <PowerLinesListSkeleton viewMode={viewMode} />
                   ) : (
-                    <Empty description={t("暂无线路数据")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    <div className="flex w-full flex-1 flex-col items-center justify-center gap-3 py-10">
+                      <Empty description={t("暂无线路数据")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                      <Space size={12}>
+                        {canCreateLine ? (
+                          <Button type="primary" icon={<PlusOutlined />} onClick={openCreateLineModal}>
+                            {t("新建线路")}
+                          </Button>
+                        ) : null}
+                        <Button type="link" onClick={handleResetFilters}>
+                          {t("清除筛选")}
+                        </Button>
+                      </Space>
+                    </div>
                   )
                 ) : (
                   // 卡片 / 列表两视图共用同一个受控服务端分页器：total 来自后端，

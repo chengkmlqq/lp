@@ -16,8 +16,8 @@ import {
   Row,
   Col,
   Select,
+  Skeleton,
   Space,
-  Spin,
   Table,
   Typography,
   Upload,
@@ -47,6 +47,15 @@ import type {
 
 const TOWER_TABLE_DEFAULT_PAGE_SIZE = 20;
 const TOWER_MAP_QUERY_LIMIT = 500;
+
+// 杆塔表首载骨架：请求进行中先占位，避免首屏只有转圈、数据到达时高度闪跳。
+function TowerTableSkeleton() {
+  return (
+    <div className="w-full px-2 py-1" aria-busy="true">
+      <Skeleton active title={false} paragraph={{ rows: 8 }} />
+    </div>
+  );
+}
 
 type AdminPowerLinesDetailViewProps = {
   lineId: string;
@@ -561,8 +570,11 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
     {
       title: t("操作"),
       key: "actions",
-      width: 160,
+      width: 190,
       fixed: "right",
+      // 操作列右侧留出内边距，避免按钮组贴着表格右边框拥挤
+      onCell: () => ({ style: { paddingRight: 16 } }),
+      onHeaderCell: () => ({ style: { paddingRight: 16 } }),
       render: (_: unknown, row) => {
         return (
           <ModoActionGroup
@@ -624,7 +636,12 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
         <Space size={16} wrap>
           <Typography.Text strong>{lineDetail.name || "-"}</Typography.Text>
           <Typography.Text type="secondary">
-            {t("线路编码")}：{lineDetail.code || "-"}
+            {t("线路编码")}：
+            {lineDetail.code ? (
+              <Typography.Text copyable={{ text: lineDetail.code }}>{lineDetail.code}</Typography.Text>
+            ) : (
+              "-"
+            )}
           </Typography.Text>
         </Space>
       </Card>
@@ -681,11 +698,9 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
         style={{ "--admin-power-line-detail-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
       >
         {towers.length === 0 && towersQuery.isFetching ? (
-          // 首载/空结果且请求进行中：整区垂直+水平居中加载指示；已有数据时保留 Table 并
+          // 首载/空结果且请求进行中：展示表格骨架保持页面形状；已有数据时保留 Table 并
           // 由 antd 内置 loading 遮罩覆盖，接口返回前不清空现有行
-          <div className="flex w-full flex-1 items-center justify-center">
-            <Spin />
-          </div>
+          <TowerTableSkeleton />
         ) : towers.length === 0 ? (
           // 空结果：不渲染表格，参考线路管理列表页空态（Empty 占位）
           <div className="flex w-full flex-1 items-center justify-center">
