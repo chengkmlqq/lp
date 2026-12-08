@@ -94,6 +94,33 @@ const ASSET_ICONS: Record<string, ReactNode> = {
   role: <SafetyCertificateOutlined />,
 };
 
+// 徽标语义色：线路/塔沿用品牌蓝，ATP 用紫，闪电用橙，文件/系统对象用灰。
+// 仅在组件内指定类名，不修改主题 token（品牌主色保持不变）。
+type IconTone = "brand" | "purple" | "orange" | "neutral";
+
+const ICON_TONE_CLASS: Record<IconTone, string> = {
+  brand: "bg-[var(--ant-color-primary-bg)] text-[var(--ant-color-primary)]",
+  purple: "bg-[#f3f0ff] text-[#722ed1]",
+  orange: "bg-[#fff2e8] text-[#d4380d]",
+  neutral: "bg-[var(--ant-color-fill-tertiary)] text-[var(--ant-color-text)]",
+};
+
+const ASSET_ICON_TONES: Record<string, IconTone> = {
+  line: "brand",
+  line_tower: "brand",
+  tower_model: "brand",
+  atp_asset: "purple",
+  atp_param_template: "purple",
+  atp_param_definition: "purple",
+  lightning_amplitude: "orange",
+  lightning_distribution: "orange",
+  elevation_file_record: "neutral",
+  file_index: "neutral",
+  document: "neutral",
+  user: "neutral",
+  role: "neutral",
+};
+
 export const WIDGET_TYPE_META: Record<OverviewWidgetType, { label: string; defaultTitle: string; hint: string }> = {
   asset_stats: { label: "资产统计", defaultTitle: "系统资产统计", hint: "各业务对象的数量，可勾选要展示的类别" },
   task_summary: { label: "任务总览", defaultTitle: "任务总览", hint: "历史任务总数 / 队列积压 / 定时任务" },
@@ -106,33 +133,52 @@ export function widgetDefaultTitle(type: OverviewWidgetType, t: (s: string) => s
   return meta ? t(meta.defaultTitle) : t("卡片");
 }
 
-/** MODO 统计瓦片：图标徽标 + 数值，可点击的带 hover 反馈。 */
+/** MODO 统计瓦片：图标徽标 + 数值，可点击的带 hover 反馈；0 值/无路由降级为弱化态。 */
 function StatTile({
   label,
   value,
   icon,
   href,
+  tone = "brand",
 }: {
   label: string;
   value: number;
   icon: ReactNode;
   href?: string | null;
+  tone?: IconTone;
 }) {
+  const isEmpty = value === 0;
+  const isDisabled = !href;
+  // 0 值或无路由时徽标去色，避免空数据仍以强调色和大号数字呈现。
+  const badgeClass =
+    isEmpty || isDisabled
+      ? "bg-[var(--ant-color-fill-tertiary)] text-[var(--ant-color-text-secondary)]"
+      : ICON_TONE_CLASS[tone];
+
   const body = (
     <div
-      className={`flex h-full items-center gap-3 rounded-md bg-[var(--ant-color-fill-quaternary)] px-4 py-3 ${
-        href ? "transition-colors hover:bg-[var(--ant-color-fill-tertiary)]" : ""
-      }`}
+      className={[
+        "flex h-full items-center gap-3 rounded-md border border-[var(--ant-color-border-secondary)]",
+        "bg-[var(--ant-color-fill-quaternary)] px-4 py-3 shadow-[0_2px_5px_0_rgba(36,46,67,0.1)]",
+        href
+          ? "transition-colors hover:bg-[var(--ant-color-fill-tertiary)]"
+          : "cursor-default opacity-60",
+      ].join(" ")}
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--ant-color-primary-bg)] text-[18px] text-[var(--ant-color-primary)]">
+      <span
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-[18px] ${badgeClass}`}
+      >
         {icon}
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className="truncate text-xs leading-5 text-[var(--ant-color-text-tertiary)]">{label}</span>
+        {/* 标签用正文色 #242E43，在浅灰底上对比度远高于 WCAG AA 的 4.5:1 */}
+        <span className="truncate text-xs leading-5 text-[var(--ant-color-text)]">{label}</span>
         <span
-          className={`text-2xl font-semibold leading-8 text-[var(--ant-color-text-heading)] ${
-            href ? "transition-colors group-hover:text-[var(--ant-color-primary)]" : ""
-          }`}
+          className={`text-2xl font-semibold leading-8 ${
+            isEmpty || isDisabled
+              ? "text-[var(--ant-color-text-secondary)]"
+              : "text-[var(--ant-color-text-heading)]"
+          } ${href ? "transition-colors group-hover:text-[var(--ant-color-primary)]" : ""}`}
         >
           {value}
         </span>
@@ -155,19 +201,22 @@ function AssetStatsCard({ widget, data }: { widget: OverviewWidget; data: Overvi
   const items = data.assets.filter((item) => selectedKeys.includes(item.key));
 
   return (
-    <Row gutter={[12, 12]}>
+    // flex-wrap + flex-1：每行自动排满（宽屏 13 项 -> 5+5+3），末行剩余瓦片会拉伸铺满，
+    // 不会出现「4×3+1」那种只有一个孤零零小卡的末行。
+    <div className="flex flex-wrap gap-3">
       {items.map((item) => (
-        <Col key={item.key} xs={12} sm={8} md={6} lg={6}>
+        <div key={item.key} className="min-w-[200px] flex-1">
           <StatTile
             label={t(item.label)}
             value={item.count}
             icon={ASSET_ICONS[item.key] ?? <DatabaseOutlined />}
             href={item.route}
+            tone={ASSET_ICON_TONES[item.key] ?? "neutral"}
           />
-        </Col>
+        </div>
       ))}
       {items.length === 0 ? <Text type="secondary">{t("未选择任何资产类别")}</Text> : null}
-    </Row>
+    </div>
   );
 }
 
