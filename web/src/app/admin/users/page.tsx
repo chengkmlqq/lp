@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Avatar,
-  Badge,
   Button,
   Card,
   Col,
@@ -17,6 +16,7 @@ import {
   Select,
   Space,
   Spin,
+  Switch,
   Table,
   Tag,
   Tooltip,
@@ -71,6 +71,13 @@ function statusLabel(status: string, t: (s: string) => string): string {
   if (status === "active") return t("启用");
   if (status === "disabled") return t("禁用");
   return status || "-";
+}
+
+// 用户 ID（UUID）在表格里只展示首尾片段，完整值放 Tooltip 并提供一键复制，
+// 避免长 ID 折行把整行撑高。
+function shortUserId(id: string): string {
+  if (id.length <= 16) return id;
+  return `${id.slice(0, 8)}…${id.slice(-4)}`;
 }
 
 // 状态过滤下拉的选中项/选项以 Tag 展示，颜色与表格状态列保持一致
@@ -930,32 +937,41 @@ export default function AdminUsersPage() {
 
   const columns: ColumnsType<UserPublic> = [
     {
-      title: "Logo",
-      key: "avatar",
-      width: 80,
-      render: (_value, row) => (
-        <Avatar
-          size={32}
-          src={row.avatar_url ? `${getApiBaseUrl()}${row.avatar_url}?t=${encodeURIComponent(row.updated_at ?? "")}` : undefined}
-          style={{ backgroundColor: "var(--ant-color-primary)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18 }}
-        >
-          {!row.avatar_url ? row.username.trim().charAt(0).toUpperCase() || "U" : undefined}
-        </Avatar>
-      ),
-    },
-    {
       title: t("用户 ID"),
       dataIndex: "id",
-      width: 140,
+      width: 150,
+      render: (value: string) => (
+        <Tooltip title={value}>
+          <Typography.Text
+            code
+            copyable={{ text: value }}
+            className="inline-block max-w-[120px] overflow-hidden text-ellipsis whitespace-nowrap align-bottom"
+          >
+            {shortUserId(value)}
+          </Typography.Text>
+        </Tooltip>
+      ),
     },
     {
       title: t("用户名"),
       dataIndex: "username",
+      render: (value: string, row: UserPublic) => (
+        <Space size={8}>
+          <Avatar
+            size={24}
+            src={row.avatar_url ? `${getApiBaseUrl()}${row.avatar_url}?t=${encodeURIComponent(row.updated_at ?? "")}` : undefined}
+            style={{ backgroundColor: "var(--ant-color-primary)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14 }}
+          >
+            {!row.avatar_url ? row.username.trim().charAt(0).toUpperCase() || "U" : undefined}
+          </Avatar>
+          <Typography.Text strong>{value}</Typography.Text>
+        </Space>
+      ),
     },
     {
       title: t("角色"),
       dataIndex: "role_codes",
-      width: 180,
+      width: 110,
       render: (roleCodes: string[]) => (
         <Space wrap size={[4, 4]}>
           {roleCodes && roleCodes.length > 0 ? (
@@ -973,16 +989,48 @@ export default function AdminUsersPage() {
     {
       title: t("邮箱"),
       dataIndex: "email",
-      width: 200,
+      width: 180,
+      render: (value: string | null) =>
+        value ? (
+          <Typography.Text ellipsis={{ tooltip: value }} className="inline-block max-w-[160px] align-bottom">
+            {value}
+          </Typography.Text>
+        ) : (
+          "-"
+        ),
     },
     {
       title: t("状态"),
       dataIndex: "status",
-      width: 100,
-      align: "center",
-      render: (value: string) => (
-        <Tag color={value === "active" ? "green" : "red"}>{statusLabel(value, t)}</Tag>
-      ),
+      width: 130,
+      render: (_value: string, row: UserPublic) => {
+        const isSelf = row.id === user?.id;
+        const toggleStatus = (checked: boolean) => {
+          if (isSelf) {
+            setError(new ApiError(t("不能修改当前登录账号的状态")));
+            return;
+          }
+          updateUserProfileMutation.mutate({
+            userId: row.id,
+            payload: { status: checked ? "active" : "disabled" },
+          });
+        };
+        return (
+          <Space size={6}>
+            <Switch
+              size="small"
+              checked={row.status === "active"}
+              loading={updatingStatusUserId === row.id}
+              disabled={isSelf}
+              onChange={toggleStatus}
+              aria-label={`${row.username} ${t("启用状态")}`}
+            />
+            <Typography.Text type="secondary" className="text-xs">
+              {statusLabel(row.status, t)}
+            </Typography.Text>
+          </Space>
+        );
+      },
     },
     {
       title: t("操作"),
@@ -1033,19 +1081,6 @@ export default function AdminUsersPage() {
                 disabled: rowBusy,
                 onClick: () => openResetPasswordModal(row),
               },
-              {
-                key: "toggle-status",
-                label: row.status === "active" ? t("禁用") : t("启用"),
-                disabled: rowBusy || row.id === user?.id,
-                onClick: () => {
-                  if (row.id === user?.id) {
-                    setError(new ApiError(t("不能修改当前登录账号的状态")));
-                    return;
-                  }
-                  const nextStatus: "active" | "disabled" = row.status === "active" ? "disabled" : "active";
-                  updateUserProfileMutation.mutate({ userId: row.id, payload: { status: nextStatus } });
-                },
-              },
             ]}
           />
         );
@@ -1095,20 +1130,6 @@ export default function AdminUsersPage() {
           openResetPasswordModal(userItem);
         },
       },
-      {
-        key: "toggle-status",
-        label: userItem.status === "active" ? t("禁用") : t("启用"),
-        disabled: rowBusy || userItem.id === user?.id,
-        onClick: (info) => {
-          info.domEvent?.stopPropagation();
-          if (userItem.id === user?.id) {
-            setError(new ApiError(t("不能修改当前登录账号的状态")));
-            return;
-          }
-          const nextStatus: "active" | "disabled" = userItem.status === "active" ? "disabled" : "active";
-          updateUserProfileMutation.mutate({ userId: userItem.id, payload: { status: nextStatus } });
-        },
-      },
     ];
 
     return (
@@ -1121,15 +1142,35 @@ export default function AdminUsersPage() {
       >
         <div className="admin-users-user-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
           <Typography.Text strong className="truncate flex-1">{userItem.username}</Typography.Text>
-          <div className="flex flex-shrink-0 items-center gap-2">
-            <Badge status={userItem.status === "active" ? "success" : "error"} />
+          <div className="flex flex-shrink-0 items-center gap-2" onClick={(event) => event.stopPropagation()}>
+            <Switch
+              size="small"
+              checked={userItem.status === "active"}
+              loading={updatingLoading}
+              disabled={userItem.id === user?.id}
+              aria-label={`${userItem.username} ${t("启用状态")}`}
+              onChange={(checked) => {
+                if (userItem.id === user?.id) {
+                  setError(new ApiError(t("不能修改当前登录账号的状态")));
+                  return;
+                }
+                updateUserProfileMutation.mutate({
+                  userId: userItem.id,
+                  payload: { status: checked ? "active" : "disabled" },
+                });
+              }}
+            />
             <Typography.Text type="secondary" className="text-xs">{statusLabel(userItem.status, t)}</Typography.Text>
           </div>
         </div>
         <Space direction="vertical" size={10} style={{ width: "100%" }} className="px-4 py-3">
           <div className="admin-users-user-card-field">
             <Typography.Text type="secondary">{t("用户 ID")}</Typography.Text>
-            <Typography.Text>{userItem.id}</Typography.Text>
+            <Tooltip title={userItem.id}>
+              <Typography.Text code copyable={{ text: userItem.id }}>
+                {shortUserId(userItem.id)}
+              </Typography.Text>
+            </Tooltip>
           </div>
           <div className="admin-users-user-card-field">
             <Typography.Text type="secondary">{t("角色")}</Typography.Text>
@@ -1274,6 +1315,7 @@ export default function AdminUsersPage() {
 
                   <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                     <Button
+                      type="primary"
                       htmlType="button"
                       icon={<SearchOutlined />}
                       onClick={handleSearch}
@@ -1319,6 +1361,7 @@ export default function AdminUsersPage() {
     
                   <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                     <Button
+                      type="primary"
                       htmlType="button"
                       icon={<SearchOutlined />}
                       onClick={handleSearch}
