@@ -796,6 +796,7 @@ export default function AdminLightningCurrentsPage() {
                 <Button
                   type="text"
                   size="small"
+                  aria-label={t("详情")}
                   icon={<EyeOutlined />}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -808,6 +809,7 @@ export default function AdminLightningCurrentsPage() {
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t("回填")}
                     icon={<SendOutlined />}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -886,6 +888,7 @@ export default function AdminLightningCurrentsPage() {
                   <Button
                     type="text"
                     size="small"
+                    aria-label={t("更多操作")}
                     icon={<MoreOutlined />}
                     onClick={(event) => event.stopPropagation()}
                   />
