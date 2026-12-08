@@ -22,8 +22,8 @@ export const modoThemeToken: ThemeConfig = {
     // 3. 字体与圆角 (Typography & Radius)
     fontFamily:
       "Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'noto sans', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif",
-    fontSize: 12, // --font-size-base
-    borderRadius: 2, // --border-radius-medium
+    fontSize: 13, // --font-size-base（正文基准，侧栏/卡片小号标签仍用 12）
+    borderRadius: 6, // --border-radius-medium
 
     // Control Heights (Button Sizes)
     controlHeight: 28, // Default (Small - 28px)
@@ -52,15 +52,17 @@ export const modoThemeToken: ThemeConfig = {
     Button: {
       paddingContentHorizontal: 16,
       defaultShadow: "none",
-      primaryShadow: "none",
-      dangerShadow: "none",
+      defaultBorderColor: "#E3E9EF", // 默认按钮 1px 浅边框，与填充背景拉开边界
+      primaryShadow: "0 2px 5px 0 rgba(36, 46, 67, 0.1)", // Tier1 抬升，体现可点击
+      dangerShadow: "0 2px 5px 0 rgba(36, 46, 67, 0.1)", // 与 primary 保持一致的层次
       marginXS: 4,
     },
     Input: {
       colorBgContainer: "#EFF4F9",
       activeBorderColor: "#3261CE",
-      hoverBorderColor: "transparent",
-      colorBorder: "transparent",
+      activeShadow: "0 0 0 2px rgba(50, 97, 206, 0.16)", // focus 2px 主色描边 + 阴影
+      hoverBorderColor: "#E3E9EF", // hover 给一档浅边框，避免字段边界消失
+      colorBorder: "transparent", // 保留填充式风格，未聚焦无边框
       colorBgContainerDisabled: "#EFF4F9", // fill-2
     },
     Select: {
@@ -68,6 +70,10 @@ export const modoThemeToken: ThemeConfig = {
       colorBorder: "transparent",
       hoverBorderColor: "transparent",
       colorBgContainerDisabled: "#EFF4F9", // fill-2
+    },
+    Segmented: {
+      itemSelectedBg: "#E8F3FF",
+      itemSelectedColor: "#3261CE", // 视图切换选中态一眼可辨
     },
     Form: {
       labelColor: "#4D5E7D", // --color-text-2
