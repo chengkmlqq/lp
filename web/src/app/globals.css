@@ -217,21 +217,6 @@ body {
   gap: 16px;
 }
 
-/* LP-200: 顶栏左区面包屑（divider 之后撑起留白） */
-.admin-design-header-breadcrumb {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.admin-design-header-breadcrumb .ant-breadcrumb-link,
-.admin-design-header-breadcrumb a {
-  color: var(--ant-color-text-secondary);
-}
-.admin-design-header-crumb-current {
-  color: var(--ant-color-text);
-  font-weight: 500;
-}
 .admin-design-header-msg-title {
   display: flex;
   align-items: center;
@@ -245,7 +230,6 @@ body {
 }
 
 @media (max-width: 900px) {
-  .admin-design-header-breadcrumb,
   .admin-design-header-divider {
     display: none;
   }
@@ -445,17 +429,6 @@ body {
 .kb-nav-rail::-webkit-scrollbar-thumb {
   background: #c3d0e0;
   border-radius: 3px;
-}
-.kb-nav-rail-section + .kb-nav-rail-section {
-  margin-top: 8px;
-}
-.kb-nav-rail-section-title {
-  padding: 2px 4px 6px;
-  font-size: 10px;
-  line-height: 14px;
-  letter-spacing: 0.5px;
-  text-transform: uppercase;
-  color: #95a6ba;
 }
 .kb-nav-card {
   position: relative;
