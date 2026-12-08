@@ -284,7 +284,7 @@ function MarkdownPreview({
     <div
       className={
         compact
-          ? "max-h-24 min-w-[260px] overflow-hidden text-sm leading-6"
+          ? "max-h-12 min-w-[260px] overflow-hidden text-sm leading-6"
           : "min-h-[180px] overflow-auto rounded-md border border-[var(--ant-color-border)] bg-[var(--ant-color-fill-quaternary)] p-3 text-sm leading-6"
       }
     >
@@ -703,7 +703,21 @@ export default function AdminSystemMessagesPage() {
       title: t("内容"),
       dataIndex: "content",
       key: "content",
-      render: (value: string) => <MarkdownPreview compact content={value} />,
+      render: (value: string, record: SystemMessageSummary) => (
+        <Tooltip title={t("点击查看完整内容")}>
+          <div
+            className="cursor-pointer"
+            onClick={() => setDetailMessage(record)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") setDetailMessage(record);
+            }}
+            role="button"
+            tabIndex={0}
+          >
+            <MarkdownPreview compact content={value} />
+          </div>
+        </Tooltip>
+      ),
     },
     {
       title: t("状态"),
@@ -1029,6 +1043,23 @@ export default function AdminSystemMessagesPage() {
 
             <Form.Item label={t("目标用户 ID")} name="target_user_id" className="md:col-span-2">
               <Input allowClear placeholder={t("留空表示全员广播")} />
+            </Form.Item>
+            <Form.Item shouldUpdate noStyle>
+              {() => {
+                const targetUserId = String(formApi.getFieldValue("target_user_id") ?? "").trim();
+                return (
+                  <Alert
+                    className="md:col-span-2"
+                    type="info"
+                    showIcon
+                    message={
+                      targetUserId
+                        ? `${t("发送前确认")}：${t("仅通知指定用户")} ${targetUserId}`
+                        : `${t("发送前确认")}：${t("该消息将广播给全部用户")}`
+                    }
+                  />
+                );
+              }}
             </Form.Item>
           </div>
 
