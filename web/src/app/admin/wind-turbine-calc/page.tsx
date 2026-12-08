@@ -71,7 +71,8 @@ const STATUS_META: Record<string, { color: string; label: string }> = {
   processing: { color: "processing", label: "计算中" },
   completed: { color: "success", label: "已完成" },
   failed: { color: "error", label: "失败" },
-  cancelled: { color: "warning", label: "已取消" },
+  // 已取消是终止态而非告警态，用中性灰避免读成「警告/进行中」
+  cancelled: { color: "default", label: "已取消" },
 };
 
 type DetailTabData = {
@@ -96,6 +97,64 @@ function formatDuration(seconds: number | null | undefined): string {
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m}m ${s}s`;
   return `${s}s`;
+}
+
+const SUPERSCRIPT_DIGITS: Record<string, string> = {
+  "-": "⁻",
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+};
+
+// 失效率常见量级是 1e-3 ~ 1e-6，9 位小数指数读起来像噪声；
+// 保留 3 位有效数字并用上标指数，扫读更快。
+function formatFailureRate(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "-";
+  if (value === 0) return "0";
+  const [mantissa, exponent] = value.toExponential(2).split("e");
+  const superscript = String(Number(exponent))
+    .split("")
+    .map((char) => SUPERSCRIPT_DIGITS[char] ?? char)
+    .join("");
+  return `${mantissa}×10${superscript}`;
+}
+
+// 参数摘要用 label/value 两列网格，value 深色加粗；数组只显示前几项，
+// 其余用 +N 折叠，完整值放 Tooltip，避免 12 个角度把卡片撑高。
+function ParamItem({ label, value, emphasized }: { label: string; value: ReactNode; emphasized?: boolean }) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-2">
+      <span className="shrink-0" style={{ color: "var(--ant-color-text-secondary)" }}>
+        {label}
+      </span>
+      <span
+        className={`min-w-0 truncate ${emphasized ? "font-semibold" : ""}`}
+        title={typeof value === "string" ? value : undefined}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
+
+function ArrayPreview({ values, max = 4 }: { values: number[] | null | undefined; max?: number }) {
+  if (!values || values.length === 0) return <>-</>;
+  const rest = values.length - max;
+  return (
+    <Tooltip title={values.join(", ")}>
+      <span className="cursor-help">
+        {values.slice(0, max).join(", ")}
+        {rest > 0 ? ` +${rest}` : ""}
+      </span>
+    </Tooltip>
+  );
 }
 
 function parseNumberList(text: string): number[] {
@@ -573,21 +632,21 @@ export default function WindTurbineCalcListPage() {
         title: t("参数摘要"),
         key: "params",
         render: (_: unknown, record) => (
-          <div style={{ fontSize: 12, lineHeight: 1.5 }}>
-            <div>
-              {t("轮毂高度")} {record.hub_height} · {t("叶片长度")} {record.blade_length} · {t("起始雷电流")} {record.start_current}
-            </div>
-            {record.turbine_model_name || record.blade_model_name ? (
-              <Text type="secondary" ellipsis style={{ maxWidth: 260, display: "block" }}>
-                {t("机组型号")} {record.turbine_model_name || "-"} · {t("叶片型号")} {record.blade_model_name || "-"}
-              </Text>
-            ) : null}
-            <Text type="secondary" ellipsis style={{ maxWidth: 260, display: "block" }}>
-              {t("接闪器径向位置")}：[{record.receptor_radii?.join(", ")}]
-            </Text>
-            <Text type="secondary" ellipsis style={{ maxWidth: 260, display: "block" }}>
-              {t("旋转角")}：[{record.angle_list?.join(", ")}]
-            </Text>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1" style={{ fontSize: 12, lineHeight: 1.5 }}>
+            <ParamItem label={t("轮毂高度")} value={String(record.hub_height)} emphasized />
+            <ParamItem label={t("叶片长度")} value={String(record.blade_length)} emphasized />
+            <ParamItem label={t("起始雷电流")} value={String(record.start_current)} emphasized />
+            <ParamItem label={t("角度数")} value={String(record.angle_count)} emphasized />
+            {(record.turbine_model_name || record.blade_model_name) && (
+              <div className="col-span-2 min-w-0 truncate">
+                <ParamItem
+                  label={t("机组型号")}
+                  value={`${record.turbine_model_name || "-"} / ${t("叶片型号")} ${record.blade_model_name || "-"}`}
+                />
+              </div>
+            )}
+            <ParamItem label={t("接闪器径向位置")} value={<ArrayPreview values={record.receptor_radii} />} />
+            <ParamItem label={t("旋转角")} value={<ArrayPreview values={record.angle_list} />} />
           </div>
         ),
       },
@@ -595,7 +654,7 @@ export default function WindTurbineCalcListPage() {
         title: t("平均失效率"),
         dataIndex: "mean_failure_rate",
         key: "mean_failure_rate",
-        render: (v: number | null) => (v === null ? "-" : v.toExponential(9)),
+        render: (v: number | null) => formatFailureRate(v),
       },
       {
         title: t("状态"),
@@ -775,7 +834,7 @@ export default function WindTurbineCalcListPage() {
     return (
       <Card
         key={record.id}
-        className="admin-lightning-distribution-event-card"
+        className={`admin-lightning-distribution-event-card ${record.status === "cancelled" ? "opacity-60" : ""}`}
         size="small"
         hoverable
         onClick={() => openDetail(record.id, title)}
@@ -795,21 +854,28 @@ export default function WindTurbineCalcListPage() {
             </div>
           </div>
 
-          <div className="flex flex-col gap-1 px-4 py-3">
-            <Text type="secondary" className="text-xs">
-              {t("轮毂高度")} {record.hub_height} · {t("叶片长度")} {record.blade_length} · {t("起始雷电流")} {record.start_current}
-            </Text>
-            {record.turbine_model_name || record.blade_model_name ? (
-              <Text type="secondary" className="text-xs">
-                {t("机组型号")} {record.turbine_model_name || "-"} · {t("叶片型号")} {record.blade_model_name || "-"}
-              </Text>
-            ) : null}
-            <Text type="secondary" className="text-xs">
-              {t("角度数")}：{record.angle_count} · {t("接闪器径向位置")}：[{record.receptor_radii?.join(", ")}]
-            </Text>
-            <Text type="secondary" className="text-xs">
-              {t("耗时")}：{formatDuration(record.duration_seconds)} · {t("创建时间")}：{formatDateTime(record.create_date)}
-            </Text>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 px-4 py-3 text-xs">
+            <ParamItem label={t("轮毂高度")} value={String(record.hub_height)} emphasized />
+            <ParamItem label={t("叶片长度")} value={String(record.blade_length)} emphasized />
+            <ParamItem label={t("起始雷电流")} value={String(record.start_current)} emphasized />
+            <ParamItem label={t("角度数")} value={String(record.angle_count)} emphasized />
+            {(record.turbine_model_name || record.blade_model_name) && (
+              <div className="col-span-2 min-w-0 truncate">
+                <ParamItem
+                  label={t("机组型号")}
+                  value={`${record.turbine_model_name || "-"} / ${t("叶片型号")} ${record.blade_model_name || "-"}`}
+                />
+              </div>
+            )}
+            <ParamItem label={t("接闪器径向位置")} value={<ArrayPreview values={record.receptor_radii} />} />
+            <ParamItem label={t("旋转角")} value={<ArrayPreview values={record.angle_list} />} />
+          </div>
+          <div
+            className="flex items-center gap-3 px-4 pb-1 text-xs"
+            style={{ color: "var(--ant-color-text-secondary)" }}
+          >
+            <span>{t("耗时")}：{formatDuration(record.duration_seconds)}</span>
+            <span>{t("创建时间")}：{formatDateTime(record.create_date)}</span>
           </div>
 
           <div className="admin-lightning-distribution-event-card-actions flex items-center justify-between px-4 py-2 border-t border-gray-200">
@@ -820,6 +886,7 @@ export default function WindTurbineCalcListPage() {
                   <Button
                     type="text"
                     size="small"
+                    aria-label={action.label}
                     danger={action.danger}
                     icon={action.icon}
                     onClick={(event) => {
@@ -835,6 +902,7 @@ export default function WindTurbineCalcListPage() {
                     <Button
                       type="text"
                       size="small"
+                      aria-label={t("更多操作")}
                       icon={<MoreOutlined />}
                       onClick={(event) => {
                         event.stopPropagation();
