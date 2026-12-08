@@ -30,6 +30,7 @@ import { resolveIcon } from "@/lib/icon-registry";
 import {
   Avatar,
   Badge,
+  Breadcrumb,
   Button,
   Drawer,
   Dropdown,
@@ -188,6 +189,104 @@ function buildSubMenuSections(children: MenuTreeItem[]): SubMenuSection[] {
   return sections.filter((s) => s.leaves.length > 0 || s.title);
 }
 
+/** 一级分组的三段式归类（后端未下发 group 元数据，按 code 归类，未知菜单归「计算」）。 */
+type RailSectionKey = "asset" | "compute" | "system";
+type RailSection = { key: RailSectionKey; title: { zh: string; en: string }; items: MenuTreeItem[] };
+
+const RAIL_SECTION_ORDER: RailSectionKey[] = ["asset", "compute", "system"];
+const RAIL_SECTION_TITLES: Record<RailSectionKey, { zh: string; en: string }> = {
+  asset: { zh: "资产", en: "ASSETS" },
+  compute: { zh: "计算", en: "ANALYSIS" },
+  system: { zh: "系统", en: "SYSTEM" },
+};
+const RAIL_ASSET_PREFIXES = [
+  "admin.power_lines", "admin.basic_data", "admin.wind_data_prep",
+  "admin.elevation", "admin.docs_view", "admin.tower_models",
+];
+const RAIL_SYSTEM_PREFIXES = [
+  "admin.overview", "admin.system", "admin.system_monitor", "admin.system_params",
+  "admin.system_message", "admin.task_monitor", "admin.debug", "admin.users",
+  "admin.roles", "admin.menus", "admin.scheduled_tasks", "admin.files",
+  "admin.matlab_engine", "admin.documents", "admin.dimensions",
+  "admin.platform_data", "admin.ai_chat",
+];
+
+/** 两个不同数据集在英文下都叫 Ground Flash Density Statistics，加短后缀消歧，避免重复入口。 */
+const RAIL_DUPLICATE_LABELS: Record<string, { zh: string; en: string }> = {
+  "admin.lightning_distribution": { zh: "地闪密度·线路", en: "Flash Density: Lines" },
+  "admin.wind_lightning_density": { zh: "地闪密度·风电", en: "Flash Density: Wind" },
+};
+
+function railLabel(
+  item: MenuTreeItem,
+  menuLabel: (code: string | null | undefined, zhName: string) => string,
+  lang: string,
+): string {
+  const override = RAIL_DUPLICATE_LABELS[item.code];
+  if (override) {
+    return lang === "en" ? override.en : override.zh;
+  }
+  return menuLabel(item.code || item.id, item.name);
+}
+
+function railSectionKey(item: MenuTreeItem): RailSectionKey {
+  const code = item.code || "";
+  if (RAIL_SYSTEM_PREFIXES.some((prefix) => code === prefix || code.startsWith(`${prefix}.`))) {
+    return "system";
+  }
+  if (RAIL_ASSET_PREFIXES.some((prefix) => code === prefix || code.startsWith(`${prefix}.`))) {
+    return "asset";
+  }
+  return "compute";
+}
+
+/** 分组 + 去重：同名入口只保留一个，按资产/计算/系统归入三段。 */
+function buildRailSections(
+  items: MenuTreeItem[],
+  menuLabel: (code: string | null | undefined, zhName: string) => string,
+  lang: string,
+): RailSection[] {
+  const seen = new Set<string>();
+  const buckets = new Map<RailSectionKey, MenuTreeItem[]>();
+  for (const item of items) {
+    const label = railLabel(item, menuLabel, lang);
+    if (seen.has(label)) {
+      continue;
+    }
+    seen.add(label);
+    const key = railSectionKey(item);
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(item);
+    buckets.set(key, bucket);
+  }
+  return RAIL_SECTION_ORDER.map((key) => ({
+    key,
+    title: RAIL_SECTION_TITLES[key],
+    items: buckets.get(key) ?? [],
+  })).filter((section) => section.items.length > 0);
+}
+
+/** 从当前选中叶子回溯到一级分组，供顶栏面包屑使用。 */
+function findMenuChain(
+  items: MenuTreeItem[],
+  targetId: string,
+  trail: MenuTreeItem[] = [],
+): MenuTreeItem[] {
+  for (const item of items) {
+    const next = [...trail, item];
+    if (item.id === targetId) {
+      return next;
+    }
+    if (item.children.length > 0) {
+      const hit = findMenuChain(item.children, targetId, next);
+      if (hit.length > 0) {
+        return hit;
+      }
+    }
+  }
+  return [];
+}
+
 function AdminCenteredState({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[var(--ant-color-bg-layout)] px-6 py-20">
@@ -270,6 +369,26 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     () => (hasSub && currentGroup ? buildSubMenuSections(currentGroup.children) : []),
     [currentGroup, hasSub],
   );
+  const railSections = useMemo(
+    () => buildRailSections(menuTree, menuLabel, lang),
+    [menuTree, menuLabel, lang],
+  );
+  const breadcrumbItems = useMemo(() => {
+    const items: { title: ReactNode }[] = [
+      { title: <Link href={firstMenuPath ?? "/admin"}>{t("首页")}</Link> },
+    ];
+    const chain = activeItemId ? findMenuChain(menuTree, activeItemId) : [];
+    chain.forEach((node, index) => {
+      const label = menuLabel(node.code || node.id, node.name);
+      const isLast = index === chain.length - 1;
+      items.push({
+        title: !isLast && node.path
+          ? <Link href={node.path}>{label}</Link>
+          : <span className="admin-design-header-crumb-current">{label}</span>,
+      });
+    });
+    return items;
+  }, [activeItemId, firstMenuPath, menuLabel, menuTree, t]);
 
   const handleGroupClick = (item: MenuTreeItem) => {
     setGroupOverride(item.id);
@@ -396,26 +515,33 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   /** 双列 rail 导航（桌面侧栏与移动端 Drawer 共用）。 */
   const renderKbNav = () => (
     <div className="kb-nav">
-      {/* 第一列：一级菜单方块卡片 */}
+      {/* 第一列：一级菜单方块卡片（按资产/计算/系统分段，同名入口去重） */}
       <div className="kb-nav-rail">
-        {menuTree.map((item) => {
-          const selected = item.id === groupId;
-          return (
-            <div
-              key={item.id}
-              className={`kb-nav-card${selected ? " is-active" : ""}`}
-              title={menuLabel(item.code || item.id, item.name)}
-              onClick={() => handleGroupClick(item)}
-            >
-              <span className="kb-nav-card-icon">
-                {resolveMenuIcon(item.icon) ?? <UserOutlined />}
-              </span>
-              <span className="kb-nav-card-label">
-                {menuLabel(item.code || item.id, item.name)}
-              </span>
+        {railSections.map((section) => (
+          <div className="kb-nav-rail-section" key={section.key}>
+            <div className="kb-nav-rail-section-title">
+              {lang === "en" ? section.title.en : section.title.zh}
             </div>
-          );
-        })}
+            {section.items.map((item) => {
+              const selected = item.id === groupId;
+              const label = railLabel(item, menuLabel, lang);
+              return (
+                <Tooltip key={item.id} title={label} placement="right">
+                  <div
+                    className={`kb-nav-card${selected ? " is-active" : ""}`}
+                    aria-label={label}
+                    onClick={() => handleGroupClick(item)}
+                  >
+                    <span className="kb-nav-card-icon">
+                      {resolveMenuIcon(item.icon) ?? <UserOutlined />}
+                    </span>
+                    <span className="kb-nav-card-label">{label}</span>
+                  </div>
+                </Tooltip>
+              );
+            })}
+          </div>
+        ))}
       </div>
       {/* 第二列：当前一级分组下的子菜单（无二级菜单时不渲染整列） */}
       {isDesktop && !subCollapsed && hasSub && (
@@ -553,6 +679,11 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <span className="admin-design-header-title">{t("防雷计算")}</span>
           </Link>
           <div className="admin-design-header-divider" />
+          <Breadcrumb
+            className="admin-design-header-breadcrumb"
+            items={breadcrumbItems}
+            separator="/"
+          />
         </div>
 
         <div className="admin-design-header-right">
@@ -560,7 +691,21 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
 
           <Tooltip title={t("系统消息")}>
             <Popover
-              title={t("系统消息")}
+              title={(
+                <div className="admin-design-header-msg-title">
+                  <span>{t("系统消息")}</span>
+                  {messages.length > 0 && (
+                    <Button
+                      type="link"
+                      size="small"
+                      className="admin-design-header-mark-all"
+                      onClick={() => markAsRead(messages.map((message) => message.id))}
+                    >
+                      {lang === "en" ? "Mark all as read" : "全部已读"}
+                    </Button>
+                  )}
+                </div>
+              )}
               trigger="click"
               open={messagePopoverOpen}
               onOpenChange={(open) => {
@@ -641,7 +786,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               }
               placement="bottomRight"
             >
-              <Badge count={unreadMessageCount} size="small">
+              <Badge
+                dot={unreadMessageCount > 99}
+                count={unreadMessageCount > 99 ? 0 : unreadMessageCount}
+                color="var(--ant-color-error)"
+                size="small"
+                showZero={false}
+              >
                 <Button icon={<BellOutlined />} type="text" />
               </Badge>
             </Popover>

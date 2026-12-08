@@ -118,18 +118,19 @@ body {
 
 /* 表格：浅灰表头、紧凑内边距、无竖线、行 hover */
 .ant-table-wrapper .ant-table-thead > tr > th {
-  background: #f9fbfd !important;
-  font-weight: 500;
-  color: #4d5e7d;
-  padding: 7px 8px !important;
+  background: #eef2f7 !important;
+  font-weight: 600;
+  color: #354663;
+  padding: 8px 10px !important;
   border-inline-end: none !important;
+  border-bottom: 1px solid #dce4ee !important;
 }
 .ant-table-wrapper .ant-table-tbody > tr > td {
-  padding: 7px 8px !important;
+  padding: 8px 10px !important;
   border-inline-end: none !important;
 }
 .ant-table-wrapper .ant-table-tbody > tr:hover > td {
-  background: #f9fbfd !important;
+  background: #eaf2fb !important;
 }
 
 /* Tabs 导航条贴合页面标题带 */
@@ -181,7 +182,9 @@ body {
 
 .admin-design-header-left {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
+  min-width: 0;
   gap: 8px;
 }
 
@@ -209,8 +212,43 @@ body {
 
 .admin-design-header-right {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+}
+
+/* LP-200: 顶栏左区面包屑（divider 之后撑起留白） */
+.admin-design-header-breadcrumb {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.admin-design-header-breadcrumb .ant-breadcrumb-link,
+.admin-design-header-breadcrumb a {
+  color: var(--ant-color-text-secondary);
+}
+.admin-design-header-crumb-current {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+.admin-design-header-msg-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+}
+.admin-design-header-mark-all {
+  height: 24px !important;
+  padding: 0 2px !important;
+  font-size: 12px !important;
+}
+
+@media (max-width: 900px) {
+  .admin-design-header-breadcrumb,
+  .admin-design-header-divider {
+    display: none;
+  }
 }
 
 /* 语言切换：纯图标按钮 + 下拉（MODO 基线：控件 28px、圆角 2px） */
@@ -287,13 +325,17 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #eff4f9;
+  background-color: #fff;
+  border: 1px solid #d9e2ec;
   border-radius: 50%;
-  transition: box-shadow 0.2s;
+  /* LP-200: 默认即带边框 + 常驻浅阴影，折叠按钮在浅灰底上可发现 */
+  box-shadow: 0 1px 4px rgba(36, 46, 67, 0.12);
+  transition: box-shadow 0.2s, border-color 0.2s;
   z-index: 10;
 }
 .admin-design-sider-collapse:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+  border-color: var(--fquiz-theme-primary);
+  box-shadow: 0 2px 8px rgba(36, 46, 67, 0.2);
 }
 
 .admin-design-main {
@@ -305,7 +347,8 @@ body {
   flex-direction: column;
   height: calc(100vh - 48px);
   overflow: hidden;
-  padding: 10px;
+  /* LP-200: 与 modo-page-card 的 12/16 同属 4px 标尺，不再出现 10+16=26 */
+  padding: 12px;
   background: #eff4f9;
 }
 
@@ -383,29 +426,61 @@ body {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  padding: 10px 8px;
+  padding: 10px 6px 10px 8px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* LP-200: 预留滚动条槽，末项不再被裁且出现滚动时布局不跳动 */
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #c3d0e0 transparent;
   background: #f9fbfd;
   border-right: 1px solid #e3e9ef;
 }
+.kb-nav-rail::-webkit-scrollbar {
+  width: 6px;
+}
+.kb-nav-rail::-webkit-scrollbar-track {
+  background: transparent;
+}
+.kb-nav-rail::-webkit-scrollbar-thumb {
+  background: #c3d0e0;
+  border-radius: 3px;
+}
+.kb-nav-rail-section + .kb-nav-rail-section {
+  margin-top: 8px;
+}
+.kb-nav-rail-section-title {
+  padding: 2px 4px 6px;
+  font-size: 10px;
+  line-height: 14px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #95a6ba;
+}
 .kb-nav-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  /* LP-200: 固定高度 + 单行省略，消除英文长标签折 3 行导致的卡片底边参差 */
+  box-sizing: border-box;
+  height: 60px;
   min-height: 60px;
-  padding: 8px 4px;
+  padding: 6px 4px;
   row-gap: 4px;
   margin-bottom: 8px;
   cursor: pointer;
+  overflow: hidden;
   background: #f9fbfd;
+  border: 1px solid transparent;
   border-radius: 8px;
-  transition: background 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease;
 }
 .kb-nav-card:hover {
-  background: #eff4f9;
+  /* 比选中态 #e8f3ff 浅一档，三态不再撞色 */
+  background: #f4f8fb;
 }
 .kb-nav-card-icon {
   display: flex;
@@ -423,24 +498,32 @@ body {
   text-align: center;
   color: #4d5e7d;
   font-weight: 400;
-  /* 中文标签（≤7 字）在 92px 可用宽内单行放得下；英文标签更长，
-     允许折行且最多 3 行，超出以省略号收尾，保证不溢出侧栏。
-     完整的菜单名另有卡片 title 悬浮提示兜底。 */
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  /* 固定单行省略；完整名称由卡片 antd Tooltip 兜底 */
+  display: block;
+  white-space: nowrap;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  text-overflow: ellipsis;
 }
 .kb-nav-card.is-active {
-  background: #eff4f9;
+  background: #e8f3ff;
+  border-color: color-mix(in srgb, var(--fquiz-theme-primary) 16%, transparent);
+}
+/* 左侧 3px 主色竖条，与 hover 的浅灰底明确区分 */
+.kb-nav-card.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--fquiz-theme-primary);
 }
 .kb-nav-card.is-active .kb-nav-card-icon {
   color: #3261ce !important;
 }
 .kb-nav-card.is-active .kb-nav-card-label {
-  color: #4d5e7d;
+  color: #2454bf;
   font-weight: 600;
 }
 .kb-nav-sub {
@@ -562,7 +645,7 @@ body {
   }
 
   .admin-design-content {
-    padding: 10px;
+    padding: 12px;
   }
 }
 
@@ -4461,9 +4544,33 @@ body {
 
 .admin-filter-bar .ant-form {
   flex: 1;
-  flex-wrap: nowrap;
-  overflow: hidden;
-  row-gap: 12px;
+  min-width: 0;
+  /* LP-200: 允许换行且不再裁剪，避免末尾查询按钮在窄屏被整块裁掉 */
+  flex-wrap: wrap;
+  overflow: visible;
+  row-gap: 8px;
+}
+
+/* LP-200: 筛选栏统一间距标尺——label→控件间距一致，控件/查询按钮基线 32px */
+.admin-filter-bar .ant-form-item {
+  align-items: center;
+  margin-bottom: 0 !important;
+}
+.admin-filter-bar .ant-form-item-label > label {
+  height: 32px;
+}
+.admin-filter-bar .ant-form-item-control-input {
+  min-height: 32px;
+}
+.admin-filter-bar .ant-input,
+.admin-filter-bar .ant-input-number,
+.admin-filter-bar .ant-select-selector,
+.admin-filter-bar .ant-picker {
+  min-height: 32px;
+}
+.admin-filter-bar .admin-search-btn {
+  align-self: center;
+  height: 32px;
 }
 
 /* Task-monitor filter form: allow wrapping on narrow width */
@@ -6806,6 +6913,38 @@ h5.ant-typography,
 /* 白卡统一内边距（覆盖各页 list-pane 私有 padding，保证 40 页一致） */
 .modo-page-card {
   padding: 12px 16px;
+}
+
+/* LP-200: 卡片操作条统一——去掉独立底带与 border-top，按钮 inline 收右下角 */
+.admin-system-messages-message-card-actions,
+.admin-users-user-card-actions,
+.admin-documents-document-card-actions,
+.admin-menus-menu-card-actions,
+.admin-task-monitor-task-card-actions,
+.admin-roles-role-card-actions,
+.admin-system-params-param-card-actions,
+.admin-lightning-events-card-actions,
+.admin-elevation-record-card-actions,
+.admin-fl-analysis-job-card-actions,
+.admin-lightning-distribution-event-card-actions,
+.admin-fault-analysis-card-actions,
+.admin-power-lines-line-card-actions,
+.admin-platform-data-job-card-actions {
+  border-top: 0 !important;
+  margin-top: 0 !important;
+  padding-top: 8px !important;
+  justify-content: flex-end !important;
+}
+/* 左侧仍保留说明性内容的操作条：只去割裂线，不改左右分布 */
+.admin-tower-models-card-actions,
+.admin-matlab-module-card-actions,
+.admin-matlab-version-card-actions {
+  border-top: 0 !important;
+  margin-top: 0 !important;
+}
+.admin-matlab-tree-card > .ant-card-actions,
+.admin-system-params-sider-card > .ant-card-actions {
+  border-top: 0 !important;
 }
 
 /* AntCard 形态的页面白卡（tower-models 等尚未改为 div 结构的页）：对齐 modo-page-card 口径 */
