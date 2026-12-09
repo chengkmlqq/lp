@@ -6898,7 +6898,9 @@ h5.ant-typography,
   padding: 12px 16px;
 }
 
-/* LP-200: 卡片操作条统一——去掉独立底带与 border-top，按钮 inline 收右下角 */
+/* LP-221: 恢复内容区与操作条之间的 1px 分隔线（回退 LP-200 的 border-top: 0），
+   按钮仍收右下角。只声明线与间距，不写 border-top 颜色——
+   颜色由下方各页 .admin-*-card-actions 的 border-top-color 决定，保持各页主题色。 */
 .admin-system-messages-message-card-actions,
 .admin-users-user-card-actions,
 .admin-documents-document-card-actions,
@@ -6913,22 +6915,14 @@ h5.ant-typography,
 .admin-fault-analysis-card-actions,
 .admin-power-lines-line-card-actions,
 .admin-platform-data-job-card-actions {
-  border-top: 0 !important;
-  margin-top: 0 !important;
-  padding-top: 8px !important;
+  border-top-width: 1px !important;
+  border-top-style: solid !important;
+  margin-top: 2px !important;
+  padding-top: 12px !important;
   justify-content: flex-end !important;
 }
-/* 左侧仍保留说明性内容的操作条：只去割裂线，不改左右分布 */
-.admin-tower-models-card-actions,
-.admin-matlab-module-card-actions,
-.admin-matlab-version-card-actions {
-  border-top: 0 !important;
-  margin-top: 0 !important;
-}
-.admin-matlab-tree-card > .ant-card-actions,
-.admin-system-params-sider-card > .ant-card-actions {
-  border-top: 0 !important;
-}
+/* 左侧仍保留说明性内容的操作条（tower-models / matlab-module / matlab-version）
+   恢复各自本地规则的分隔线与间距；antd Card 的树卡片与参数侧栏卡片恢复默认分隔线。 */
 
 /* AntCard 形态的页面白卡（tower-models 等尚未改为 div 结构的页）：对齐 modo-page-card 口径 */
 .admin-tower-models-page-card {
