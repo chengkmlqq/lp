@@ -850,7 +850,6 @@ export default function AdminTaskMonitorPage() {
               {t("最后更新")}：{lastUpdatedAt ? new Date(lastUpdatedAt).toLocaleTimeString() : "-"}
             </span>
             <Select
-              size="small"
               value={autoRefreshSeconds}
               onChange={setAutoRefreshSeconds}
               aria-label={t("自动刷新间隔")}
@@ -864,7 +863,6 @@ export default function AdminTaskMonitorPage() {
             />
             <Tooltip title={t("立即刷新")}>
               <Button
-                size="small"
                 icon={<ReloadOutlined />}
                 aria-label={t("立即刷新")}
                 loading={overviewQuery.isFetching}

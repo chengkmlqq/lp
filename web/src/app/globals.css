@@ -4524,26 +4524,36 @@ body {
   row-gap: 8px;
 }
 
-/* LP-200: 筛选栏统一间距标尺——label→控件间距一致，控件/查询按钮基线 32px */
+/* LP-219: 筛选栏统一间距标尺——label→控件间距一致，控件/查询按钮基线 28px。
+   LP-200 曾把这组标尺抬到 32px，但漏了 .ant-input-affix-wrapper（allowClear /
+   前后缀 Input 的外层仍是 28px，只有内层 input 被撑高），并与 5 个左右分栏页
+   「左树搜索框 28px 对齐右侧筛选条底边」的既有规则冲突。
+   现统一回落到 antd controlHeight=28：输入框（含 affix 外壳）、数字框、下拉、
+   日期选择、查询按钮同一基线，左右分栏页底边线重新齐平。 */
 .admin-filter-bar .ant-form-item {
   align-items: center;
   margin-bottom: 0 !important;
 }
 .admin-filter-bar .ant-form-item-label > label {
-  height: 32px;
+  height: 28px;
 }
 .admin-filter-bar .ant-form-item-control-input {
-  min-height: 32px;
+  min-height: 28px;
 }
-.admin-filter-bar .ant-input,
+/* 量高只作用于控件外壳；内层 input.ant-input 由 affix 外壳撑高，
+   不能再给它设 min-height，否则会把 allowClear / 前后缀输入框顶出外壳。 */
+.admin-filter-bar .ant-input-affix-wrapper,
 .admin-filter-bar .ant-input-number,
-.admin-filter-bar .ant-select-selector,
+.admin-filter-bar .ant-select,
 .admin-filter-bar .ant-picker {
-  min-height: 32px;
+  min-height: 28px;
+}
+.admin-filter-bar .ant-form-item-control-input-content > .ant-input {
+  min-height: 28px;
 }
 .admin-filter-bar .admin-search-btn {
   align-self: center;
-  height: 32px;
+  height: 28px;
 }
 
 /* Task-monitor filter form: allow wrapping on narrow width */
