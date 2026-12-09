@@ -404,11 +404,12 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       });
       if (response.ok) {
         await loadMessages();
+        void loadUnreadCount();
       }
     } catch (error) {
       console.error("Failed to mark messages as read:", error);
     }
-  }, [fetchWithAuth, loadMessages]);
+  }, [fetchWithAuth, loadMessages, loadUnreadCount]);
 
   /** 双列 rail 导航（桌面侧栏与移动端 Drawer 共用）。 */
   const renderKbNav = () => (
@@ -672,13 +673,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               }
               placement="bottomRight"
             >
-              <Badge
-                dot={unreadMessageCount > 99}
-                count={unreadMessageCount > 99 ? 0 : unreadMessageCount}
-                color="var(--ant-color-error)"
-                size="small"
-                showZero={false}
-              >
+              <Badge count={unreadMessageCount} size="small">
                 <Button icon={<BellOutlined />} type="text" />
               </Badge>
             </Popover>
