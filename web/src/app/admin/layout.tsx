@@ -630,9 +630,13 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                             </Button>,
                           ]}
                           onClick={() => {
-                            if (item.link_url) {
-                              markAsRead([item.id]);
-                              window.location.href = item.link_url;
+                            if (!item.link_url) return;
+                            void markAsRead([item.id]);
+                            setMessagePopoverOpen(false);
+                            if (/^https?:\/\//i.test(item.link_url)) {
+                              window.location.href = item.link_url; // 外链兜底
+                            } else {
+                              router.push(item.link_url);
                             }
                           }}
                         >
