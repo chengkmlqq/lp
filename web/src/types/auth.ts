@@ -1082,9 +1082,6 @@ export type AtpModelSummary = {
   latest_version_no: number;
   active_version_no: number | null;
   version_count: number;
-  run_count: number;
-  last_run_status: AtpSimulationRunStatus | null;
-  last_run_date: string | null;
   create_date: string;
   create_user: string | null;
   update_date: string;

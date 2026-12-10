@@ -372,13 +372,7 @@ def get_atp_asset_detail(
     item = get_asset_by_id(db, asset_id)
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
-    detail = serialize_asset(
-        item,
-        run_count=len(item.runs),
-        last_run_status=item.runs[0].status if item.runs else None,
-        last_run_date=item.runs[0].create_date if item.runs else None,
-        db=db,
-    )
+    detail = serialize_asset(item, db=db)
     return AtpAssetDetail(**detail.model_dump())
 
 
