@@ -187,6 +187,8 @@ def _seed_asset(
         storage_mount_code="main",
         storage_root_path=f"/atp-assets/{code}",
         is_published=published,
+        # LP-226：正常已发布版本同时生效，选版按 is_active + is_published 定位。
+        is_active=published,
     )
     session.add(asset)
     session.flush()
@@ -615,10 +617,11 @@ def test_execute_job_asset_root_mode_no_release(tmp_path, monkeypatch) -> None:
     finally:
         session.close()
 
-def test_auto_resolve_picks_published_version_over_unpublished(tmp_path) -> None:
-    """LP-16 回归：双版本模型（V1 未发布、V2 已发布）自动选资产时只命中已发布的 V2。
+def test_auto_resolve_picks_active_published_version(tmp_path) -> None:
+    """LP-226 回归：双版本模型（V1 已发布未生效、V2 已发布且生效）自动选资产只命中生效的 V2。
 
-    弃用 is_active 后，选择完全由发布状态决定——不再因 V1 是「生效版」而误选 V1。
+    放开多发布版本后，仅看 is_published 会让 limit(1) 随机命中历史版本；
+    必须按「生效且已发布」选取。
     """
     testing_session = _build_sessionmaker()
     session: Session = testing_session()
@@ -634,8 +637,8 @@ def test_auto_resolve_picks_published_version_over_unpublished(tmp_path) -> None
             arrester_config="noM",
             model_id="lp16-a",
             version="v1",
-            is_active=True,
-            is_published=False,
+            is_active=False,
+            is_published=True,
         )
         v2 = AtpAssetVersion(
             code="LP16-V2",
@@ -648,7 +651,7 @@ def test_auto_resolve_picks_published_version_over_unpublished(tmp_path) -> None
             arrester_config="noM",
             model_id="lp16-a",
             version="v2",
-            is_active=False,
+            is_active=True,
             is_published=True,
         )
         session.add_all([v1, v2])
@@ -664,6 +667,57 @@ def test_auto_resolve_picks_published_version_over_unpublished(tmp_path) -> None
         assert resolved is not None
         assert resolved.id == v2.id
         assert resolved.code == "LP16-V2"
+    finally:
+        session.close()
+
+
+def test_auto_resolve_follows_manual_activation_switch(tmp_path) -> None:
+    """LP-226：手动切回历史已发布版本后，下一次防雷计算选用切回的版本。"""
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        common = dict(
+            status="enabled",
+            voltage_level="220",
+            tower_type="ganzi",
+            scene_type="fanji",
+            arrester_config="noM",
+            model_id="lp226-rollback",
+        )
+        v1 = AtpAssetVersion(
+            code="LP226-V1", version_code="LP226-V1", name="回滚测试 V1",
+            version="v1", is_published=True, is_active=True, **common,
+        )
+        v2 = AtpAssetVersion(
+            code="LP226-V2", version_code="LP226-V2", name="回滚测试 V2",
+            version="v2", is_published=True, is_active=False, **common,
+        )
+        session.add_all([v1, v2])
+        session.commit()
+
+        def resolve_id() -> str:
+            asset = fl_analysis_external._auto_resolve_asset(
+                session,
+                tower_type="ganzi",
+                line_voltage_kv=220,
+                scene_type="fanji",
+                adapter_config_json={},
+            )
+            assert asset is not None
+            return asset.id
+
+        assert resolve_id() == v1.id
+        # 直接切换生效标记：activate_asset 服务本身在 test_atp_asset_service 中覆盖，
+        # 这里只验证防雷选版会跟随生效版本（避免该测试依赖 dimension_item 等表）。
+        v1.is_active = False
+        session.commit()  # 先失效旧版本（与 _exclusive_activate 同序，避免唯一索引中间态）
+        v2.is_active = True
+        session.commit()
+        assert resolve_id() == v2.id
+
+        session.refresh(v1)
+        assert v1.is_published is True   # 被取代的旧版本保留「已发布（未生效）」
+        assert v1.is_active is False
     finally:
         session.close()
 
@@ -704,7 +758,7 @@ def test_auto_resolve_single_published_version(tmp_path) -> None:
 
 
 def test_auto_resolve_ignores_unpublished_asset(tmp_path) -> None:
-    """LP-16 回归：某维度组所有版本均未发布时，自动选资产应报找不到（不兜底误选）。"""
+    """LP-226 回归：生效但未发布的版本不参与仿真，自动选资产应报找不到（不兜底误选）。"""
     testing_session = _build_sessionmaker()
     session: Session = testing_session()
     try:

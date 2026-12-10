@@ -149,7 +149,7 @@ export function AtpModelCard({
   const abnormal = statusMeta(asset.status, t);
   // 发布生命周期四态（2026-11-10）：新建 / 变更 / 已发布 / 下线
   const publishState = resolvePublishState(asset);
-  const publishMeta = publishStateMeta(publishState, t);
+  const publishMeta = publishStateMeta(publishState, t, asset.is_active);
   const published = publishState === "published";
 
   // 页脚左下角展示发布时打的标签（2026-11-10 起）。
@@ -186,7 +186,7 @@ export function AtpModelCard({
         icon: <SendOutlined />,
         tooltip:
           publishState === "changed"
-            ? t("重新发布变更版本（发布后取代上一个已发布版本）")
+            ? t("重新发布变更版本（发布后成为生效版本）")
             : publishState === "offline"
               ? t("重新发布上线（发布后重新参与仿真定位）")
               : t("发布该版本（发布后参与仿真定位）"),

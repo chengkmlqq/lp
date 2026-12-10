@@ -487,12 +487,11 @@ def publish_atp_asset_endpoint(
     current_user: CurrentUser = Depends(require_permission("atp.manage")),
     db: Session = Depends(get_db),
 ) -> AtpAssetDetail:
-    """发布该版本（2026-11-05）：发布后参与仿真定位。
+    """发布该版本（LP-226）：发布即生效，并参与仿真定位。
 
-    2026-11-10：支持随发布填写版本描述（release_notes）与标签（tags），均选填，
-    兼容旧客户端不传 body。
-    2026-11-10（版本切换）：set_active=true 时把该版本一并切成同维度组内唯一生效版本，
-    用于「变更版本重新发布后立即上线」。
+    支持随发布填写版本描述（release_notes）与标签（tags），均选填，
+    兼容旧客户端不传 body。同模型其他已发布版本保留「已发布（未生效）」，
+    可用 /assets/{id}/activate 随时切回；set_active 入参仅为旧客户端兼容保留。
     """
     updated = publish_asset(
         db,
@@ -511,7 +510,7 @@ def unpublish_atp_asset_endpoint(
     current_user: CurrentUser = Depends(require_permission("atp.manage")),
     db: Session = Depends(get_db),
 ) -> AtpAssetDetail:
-    """下线该版本（2026-11-05）：下线后不参与仿真定位，文件与运行记录保留。"""
+    """下线该版本（LP-226）：仅人工下线，生效版本需先切换生效再下线。"""
     updated = unpublish_asset(db, asset_id=asset_id, actor_user_id=current_user.user.id)
     return AtpAssetDetail(**updated.model_dump())
 

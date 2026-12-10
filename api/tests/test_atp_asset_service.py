@@ -820,6 +820,14 @@ def test_publish_state_lifecycle(tmp_path) -> None:
         published = atp_asset_service.publish_asset(session, asset_id=created.id, actor_user_id="tester")
         assert published.publish_state == "published"
         assert published.is_published is True
+        assert published.is_active is True  # LP-226：发布即生效
+
+        # LP-226：生效版本禁止下线，需先取消生效
+        from fastapi import HTTPException
+        with pytest.raises(HTTPException) as excinfo:
+            atp_asset_service.unpublish_asset(session, asset_id=created.id, actor_user_id="tester")
+        assert excinfo.value.status_code == 400
+        atp_asset_service.deactivate_asset(session, asset_id=created.id, actor_user_id="tester")
 
         offline = atp_asset_service.unpublish_asset(session, asset_id=created.id, actor_user_id="tester")
         assert offline.publish_state == "offline"
@@ -1100,12 +1108,8 @@ def test_failed_upload_rolls_back_forked_changed_version(monkeypatch, tmp_path) 
         session.close()
 
 
-def test_publish_asset_unpublishes_siblings_in_same_model(tmp_path) -> None:
-    """LP-16：发布某版本时，同一模型（model_id）其余版本自动下线。
-
-    双版本模型先让 V1 已发布、V2 未发布，发布 V2 后 V1 应被自动置为未发布，
-    保证同模型同时只有一个已发布版本（资产选择无歧义）。
-    """
+def test_publish_asset_keeps_siblings_published_and_switches_active(tmp_path) -> None:
+    """LP-226：发布新版本不再把兄弟版本置为未发布，只切换生效标记。"""
     testing_session = _build_sessionmaker()
     session: Session = testing_session()
     try:
@@ -1122,6 +1126,7 @@ def test_publish_asset_unpublishes_siblings_in_same_model(tmp_path) -> None:
             model_id="model-a",
             version="v1",
             is_published=True,
+            is_active=True,
         )
         v2 = AtpAssetVersion(
             code="MODEL-A-V2",
@@ -1149,6 +1154,7 @@ def test_publish_asset_unpublishes_siblings_in_same_model(tmp_path) -> None:
             model_id="model-b",
             version="v1",
             is_published=True,
+            is_active=True,
         )
         session.add_all([v1, v2, other])
         session.commit()
@@ -1159,14 +1165,17 @@ def test_publish_asset_unpublishes_siblings_in_same_model(tmp_path) -> None:
         session.refresh(v2)
         session.refresh(other)
         assert v2.is_published is True
-        assert v1.is_published is False
+        assert v2.is_active is True
+        assert v1.is_published is True  # 历史版本保留「已发布（未生效）」，可回滚
+        assert v1.is_active is False
         assert other.is_published is True
+        assert other.is_active is True
     finally:
         session.close()
 
 
-def test_publish_asset_null_model_id_falls_back_to_dimension_group(tmp_path) -> None:
-    """LP-16：model_id 为 NULL（过渡期存量）时，发布按维度组兜底下线同组其余版本。"""
+def test_publish_asset_null_model_id_activates_only_target(tmp_path) -> None:
+    """LP-226：model_id 为 NULL 时按维度组互斥切换生效，兄弟版本保留已发布。"""
     testing_session = _build_sessionmaker()
     session: Session = testing_session()
     try:
@@ -1183,6 +1192,7 @@ def test_publish_asset_null_model_id_falls_back_to_dimension_group(tmp_path) -> 
             model_id=None,
             version="v1",
             is_published=True,
+            is_active=True,
         )
         v2 = AtpAssetVersion(
             code="NULL-MODEL-V2",
@@ -1209,6 +1219,7 @@ def test_publish_asset_null_model_id_falls_back_to_dimension_group(tmp_path) -> 
             model_id=None,
             version="v1",
             is_published=True,
+            is_active=True,
         )
         session.add_all([v1, v2, other_group])
         session.commit()
@@ -1219,8 +1230,11 @@ def test_publish_asset_null_model_id_falls_back_to_dimension_group(tmp_path) -> 
         session.refresh(v2)
         session.refresh(other_group)
         assert v2.is_published is True
-        assert v1.is_published is False
+        assert v2.is_active is True
+        assert v1.is_published is True
+        assert v1.is_active is False
         assert other_group.is_published is True
+        assert other_group.is_active is True
     finally:
         session.close()
 

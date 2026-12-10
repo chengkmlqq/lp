@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, Index, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..core.database import Base
@@ -82,6 +82,14 @@ class AtpAssetVersion(Base):
               "scene_type", "arrester_config", "shield_wire", "is_active"),
         Index("idx_atp_asset_version_model_published", "model_id", "is_published"),
         Index("idx_atp_asset_version_model_state", "model_id", "publish_state"),
+        # LP-226：每模型至多一个生效版本（部分唯一索引；model_id 为 NULL 的存量行互不冲突）
+        Index(
+            "uq_atp_asset_version_active_per_model",
+            "model_id",
+            unique=True,
+            postgresql_where=text("is_active = true AND model_id IS NOT NULL"),
+            sqlite_where=text("is_active = true AND model_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: uuid4().hex)

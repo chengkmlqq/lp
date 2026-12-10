@@ -1604,9 +1604,10 @@ def _auto_resolve_asset(
     arrester_a/b/c 推导 > 兜底 noM（对齐 C# 任务输入 A/B/C 相=否，即无避雷器）。
     塔型支持 C# 式编码（s500guxing→guxing）与 DB 规范编码（500-guxing）归一。
 
-    版本选择（LP-16）：同维度组（同一 model_id）内仅按「发布状态」is_published 定位，
-    取唯一已发布版本；弃用 is_active（生效）/ status（生命周期）双控制。组内至多一个
-    已发布版本由 publish_asset 的发布互斥逻辑保证，故此处无需「生效优先 / 兜底」分支。
+    版本选择（LP-226）：同维度组内按「生效版本」定位，且要求该版本同时已发布
+    （is_active=true AND is_published=true）。一个模型允许多个已发布历史版本，
+    唯一生效版本由 publish_asset / activate_asset 的互斥切换与数据库部分唯一索引保证；
+    只看 is_published 会让 limit(1) 在多个已发布版本间随机命中历史版本（防雷选错模型）。
     """
     from ..models.atp_asset import AtpAssetVersion  # noqa: PLC0415
 
@@ -1634,11 +1635,13 @@ def _auto_resolve_asset(
     tower = _normalize_tower_shape_code(tower_type or "") or str(config.get("tower_type") or "").strip()
 
     def _query(tower_filter: str | None, arrester_filter: str | None) -> AtpAssetVersion | None:
-        # LP-16：资产选择仅按「发布状态」(is_published) 单一控制，弃用 is_active（生效）
-        # 与 status（生命周期）双控制带来的歧义。同一模型（model_id）经发布逻辑保证
-        # 至多一个版本 is_published=true（publish_asset 发布时自动下线同模型其余版本），
-        # 故此处直接按发布状态定位、取唯一已发布版本即可，无需「生效优先 / 兜底」分支。
-        stmt = select(AtpAssetVersion).where(AtpAssetVersion.is_published.is_(True))
+        # LP-226：多发布版本并存，必须按「生效版本」选取并校验其已发布，
+        # 否则同模型多个已发布版本会让 limit(1) 随机命中历史版本（防雷选错模型）。
+        stmt = (
+            select(AtpAssetVersion)
+            .where(AtpAssetVersion.is_active.is_(True))
+            .where(AtpAssetVersion.is_published.is_(True))
+        )
         if voltage_kv is not None:
             stmt = stmt.where(AtpAssetVersion.voltage_level == str(voltage_kv))
         if tower_filter:

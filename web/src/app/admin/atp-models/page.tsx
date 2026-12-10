@@ -5,7 +5,6 @@ import {
   Alert,
   App,
   Button,
-  Checkbox,
   Empty,
   Form,
   Input,
@@ -1193,7 +1192,7 @@ export default function AtpModelsPage() {
         width: 110,
         render: (_, item) => {
           // 发布生命周期四态（2026-11-10）：新建 / 变更 / 已发布 / 下线
-          const stateMeta = publishStateMeta(resolvePublishState(item), t);
+          const stateMeta = publishStateMeta(resolvePublishState(item), t, item.is_active);
           return (
             <span className="inline-flex items-center gap-2">
               <Tooltip title={stateMeta.hint}>
@@ -1853,7 +1852,7 @@ export default function AtpModelsPage() {
               showIcon
               message={
                 resolvePublishState(publishTarget) === "changed"
-                  ? t("发布后该版本将取代上一个已发布版本")
+                  ? t("发布后该版本成为生效版本，旧版本保留为已发布（未生效）")
                   : t("发布后该版本参与仿真定位")
               }
               description={
@@ -1884,13 +1883,9 @@ export default function AtpModelsPage() {
                   placeholder={t("如：修正上字塔横担斜材坡度，几何与 115 线路实测一致")}
                 />
               </Form.Item>
-              <Form.Item
-                name="set_active"
-                valuePropName="checked"
-                extra={t("同维度组合内只能有一个生效版本；发布后旧版本自动失效，可在版本历史里随时切回")}
-              >
-                <Checkbox>{t("同时设为生效版本")}</Checkbox>
-              </Form.Item>
+              <div className="text-xs text-neutral-500">
+                {t("发布后本版本自动生效；同模型其他已发布版本保留为已发布（未生效），可在版本历史里随时切回")}
+              </div>
             </Form>
           </div>
         ) : null}

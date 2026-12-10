@@ -405,7 +405,7 @@ export function AtpModelDetailTab({
   const abnormal = asset ? statusMeta(asset.status, t) : null;
   // 发布生命周期四态（2026-11-10）：新建 / 变更 / 已发布 / 下线
   const publishState = asset ? resolvePublishState(asset) : "new";
-  const publishMeta = publishStateMeta(publishState, t);
+  const publishMeta = publishStateMeta(publishState, t, asset?.is_active);
 
   const fileColumns: ColumnsType<AtpAssetFileListResponse["items"][number]> = [
     {
@@ -984,7 +984,7 @@ export function AtpModelDetailTab({
             showIcon
             message={
               publishState === "changed"
-                ? t("发布后该版本将取代上一个已发布版本")
+                ? t("发布后该版本成为生效版本，旧版本保留为已发布（未生效）")
                 : publishState === "offline"
                   ? t("发布后重新参与仿真定位")
                   : t("发布后该版本参与仿真定位")
@@ -1044,7 +1044,7 @@ export function AtpModelDetailTab({
                 .filter((item) => item.id !== assetId)
                 .map((item) => ({
                   value: item.id,
-                  label: `${item.version} · ${publishStateMeta(resolvePublishState(item), t).text}`,
+                  label: `${item.version} · ${publishStateMeta(resolvePublishState(item), t, item.is_active).text}`,
                 }))}
               placeholder={t("选择要对比的版本")}
             />
@@ -1070,8 +1070,8 @@ export function AtpModelDetailTab({
                   {
                     key: "published",
                     label: t("发布状态"),
-                    a: publishStateMeta(resolvePublishState(compareQuery.data.asset_a), t).text,
-                    b: publishStateMeta(resolvePublishState(compareQuery.data.asset_b), t).text,
+                    a: publishStateMeta(resolvePublishState(compareQuery.data.asset_a), t, compareQuery.data.asset_a.is_active).text,
+                    b: publishStateMeta(resolvePublishState(compareQuery.data.asset_b), t, compareQuery.data.asset_b.is_active).text,
                   },
                   {
                     key: "release_notes",

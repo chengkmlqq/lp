@@ -24,13 +24,17 @@ type Translate = (key: string) => string;
 export function publishStateMeta(
   state: AtpAssetPublishState | undefined,
   t: Translate,
+  active: boolean = true,
 ): AtpPublishStateMeta {
   switch (state) {
     case "published":
+      // LP-226：一个模型可有多个已发布版本，状态列区分「生效 / 未生效」。
       return {
-        text: t("已发布"),
+        text: active ? t("已发布（生效）") : t("已发布（未生效）"),
         className: "is-published",
-        hint: t("文件即发布内容，参与仿真定位"),
+        hint: active
+          ? t("文件即发布内容，参与仿真定位")
+          : t("已发布但未生效，可切换为生效版本参与仿真"),
       };
     case "changed":
       return {

@@ -2064,18 +2064,17 @@ def publish_asset(
 ) -> AtpAssetSummary:
     """发布该版本（2026-11-05）：置 is_published=1 并记录发布时间。
 
-    发布后版本参与仿真定位（fl_analysis 资产 _query 只在已发布版本中选取）。
+    发布后版本参与仿真定位（fl_analysis 资产 _query 只选「生效且已发布」的版本）。
     幂等：已发布的资产再次发布只刷新 published_date。
     release_notes（2026-11-10）：发布弹窗填写的版本描述，随发布写入；传空串视为清除。
     tags（2026-11-10）：发布时打的标签，整组覆盖；None = 保留原标签，[] = 清空。
-    set_active（2026-11-10 版本切换）：True 时把该版本一并切成同维度组内唯一生效版本。
+    set_active：旧客户端入参，保留兼容但不再控制行为——发布即生效。
     发布是「新建 → 已发布」「变更 → 已发布」「下线 → 重新上线」的统一出口，
     因此这里统一把 publish_state 落成 published。
 
-    LP-16：同一模型（model_id）在任一时刻只能有一个已发布版本。发布本版本时，自动将
-    该模型下其余版本的 is_published 置为 false（model_id 为 NULL 则按维度组兜底），
-    从根本上消除多版本同时发布导致的资产选择歧义。事务内先 SELECT ... FOR UPDATE 锁定
-    本行，再批量更新同模型其余行，防止并发发布竞态。
+    LP-226：一个模型允许多个已发布版本，发布本版本不再把兄弟版本置为未发布。
+    发布动作即生效：同一事务内走 _exclusive_activate 完成互斥切换，保证每模型至多
+    一个 is_active=true（数据库部分唯一索引兜底）。同维度组锁行防并发发布/激活竞态。
     """
     asset = db.scalar(
         select(AtpAssetVersion).where(AtpAssetVersion.id == asset_id).with_for_update()
@@ -2084,21 +2083,6 @@ def publish_asset(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
     if asset.status == "archived":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="已归档的模型不能发布，请先恢复")
-    # 同模型（model_id）其余版本自动下线，保证「每模型仅一个已发布版本」。
-    # model_id 为 NULL（过渡期存量/回滚）时按维度组兜底，避免同组双发布。
-    if asset.model_id is not None:
-        sibling_stmt = (
-            update(AtpAssetVersion)
-            .where(AtpAssetVersion.id != asset.id)
-            .where(AtpAssetVersion.model_id == asset.model_id)
-        )
-    else:
-        sibling_stmt = (
-            update(AtpAssetVersion)
-            .where(AtpAssetVersion.id != asset.id)
-            .where(*_dimension_group_conditions(asset))
-        )
-    db.execute(sibling_stmt.values(is_published=False))
     asset.is_published = True
     asset.publish_state = PUBLISH_STATE_PUBLISHED
     asset.published_date = utcnow()
@@ -2106,8 +2090,8 @@ def publish_asset(
         asset.release_notes = release_notes.strip()[:1000] or None
     if tags is not None:
         asset.tags_json = _normalize_tags(tags)
-    if set_active:
-        _exclusive_activate(db, asset)
+    # 发布即生效：同事务内完成互斥切换（set_active 入参仅为旧客户端兼容保留）。
+    _exclusive_activate(db, asset)
     if actor_user_id:
         asset.update_user = actor_user_id
     asset.update_date = utcnow()
@@ -2119,14 +2103,22 @@ def publish_asset(
 
 
 def unpublish_asset(db: Session, *, asset_id: str, actor_user_id: str | None = None) -> AtpAssetSummary:
-    """下线该版本（2026-11-05）：置 is_published=0，不再参与仿真定位。
+    """下线该版本（LP-226）：仅用于人工下线，publish_state 落成 offline。
 
-    不清除 is_active（生效标记保留，重新发布后立即恢复原生效语义）。
-    2026-11-10：publish_state 落成 offline（「下线」），重新发布会回到 published。
+    生效版本禁止下线——否则防雷选版按「生效且已发布」将选不到资产；请先用
+    /assets/{id}/activate 切换到其他已发布版本。「被新版本取代」不算下线：
+    兄弟版本保留「已发布（未生效）」，随时可切回。
     """
-    asset = get_asset_by_id(db, asset_id)
+    asset = db.scalar(
+        select(AtpAssetVersion).where(AtpAssetVersion.id == asset_id).with_for_update()
+    )
     if not asset:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+    if asset.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="该版本正在生效，请先把其他已发布版本切为生效后再下线",
+        )
     asset.is_published = False
     asset.publish_state = PUBLISH_STATE_OFFLINE
     if actor_user_id:
