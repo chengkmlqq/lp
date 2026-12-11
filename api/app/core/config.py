@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     # 缓存一份到本地磁盘可避免每次从对象存储全量下载（线上 1.27GB DEM 单次下载约 140s）。
     raster_cache_dir: str = "./data/raster_cache"
     raster_cache_enabled: bool = True
+    # 栅格缓存目录总大小上限（GB）：定时清理在按 mtime 过期删除之外，还会超过该上限时
+    # 从最旧缓存开始做 LRU 淘汰，避免高频访问导致缓存无限增长。0=不做容量淘汰。
+    raster_cache_max_size_gb: float = 5.0
     # 文件上传大小上限（MB），供统一上传校验 validate_upload 使用（模块级可覆盖）
     upload_max_file_size_mb: int = 50
     # 两段式上传的临时区目录（本机磁盘）。留空则用 <file_vfs_root 同级>/tmp/uploads。

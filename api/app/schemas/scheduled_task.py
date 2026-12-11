@@ -9,7 +9,9 @@ from .auth import UserPublic
 
 
 ScheduledTaskStatus = Literal["idle", "queued", "running", "success", "failed", "disabled"]
-ScheduledTaskType = Literal["syslog_cleanup", "fl_run_cleanup"]
+ScheduledTaskType = Literal[
+    "syslog_cleanup", "fl_run_cleanup", "atp_runs_cleanup", "raster_cache_cleanup"
+]
 
 
 class ScheduledTaskSummary(BaseModel):

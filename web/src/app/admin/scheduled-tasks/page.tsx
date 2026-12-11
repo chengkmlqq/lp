@@ -97,14 +97,53 @@ function renderStatus(value: ScheduledTaskSummary["status"], t: (s: string) => s
   return <Tag color="default">{t("空闲")}</Tag>;
 }
 
-function renderTaskType(value: ScheduledTaskSummary["task_type"], t: (s: string) => string = (s) => s) {
+function renderTaskType(value: string, t: (s: string) => string = (s) => s) {
   if (value === "syslog_cleanup") {
     return t("系统日志清理");
   }
   if (value === "fl_run_cleanup") {
     return t("防雷计算产物清理");
   }
+  if (value === "atp_runs_cleanup") {
+    return t("ATP 运行目录清理");
+  }
+  if (value === "raster_cache_cleanup") {
+    return t("DEM 栅格缓存清理");
+  }
   return value;
+}
+
+function formatBytes(value: unknown): string {
+  const bytes = Number(value);
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return "0 B";
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = bytes;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size >= 10 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
+}
+
+/** 把后端清理任务的 last_result_json 摘要成一行，供结果列直接展示。 */
+function describeLastResult(result: Record<string, unknown> | undefined, t: (s: string) => string): string {
+  if (!result || typeof result !== "object") {
+    return "";
+  }
+  const parts: string[] = [];
+  if (result.scanned !== undefined) {
+    parts.push(`${t("扫描")} ${Number(result.scanned) || 0}`);
+  }
+  if (result.deleted_count !== undefined) {
+    parts.push(`${t("删除")} ${Number(result.deleted_count) || 0}`);
+  }
+  if (result.freed_bytes !== undefined) {
+    parts.push(`${t("释放")} ${formatBytes(result.freed_bytes)}`);
+  }
+  return parts.join(" / ");
 }
 
 const CRON_MONTH_LABELS = [
@@ -361,12 +400,13 @@ export default function AdminScheduledTasksPage() {
 
       const values = await formApi.validateFields();
 
-      // 只允许更新 cron_expression 和 enabled 字段
+      // 只允许更新 cron_expression / retain_days / enabled 字段
       const response = await fetchWithAuth(`/api/v1/admin/scheduled-tasks/${editingId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cron_expression: values.cron_expression.trim(),
+          retain_days: values.retain_days,
           enabled: values.enabled,
         }),
       });
@@ -502,17 +542,25 @@ export default function AdminScheduledTasksPage() {
       {
         title: t("结果"),
         key: "result",
-        width: 320,
-        render: (_, record) => (
-          <Space direction="vertical" size={0}>
-            <Typography.Text type="secondary">
-              {t("最近成功：")}{formatDateTime(record.last_success_at)}
-            </Typography.Text>
-            <Typography.Text type={record.last_error_message ? "danger" : "secondary"}>
-              {record.last_error_message || `${t("已累计执行")} ${record.run_count} ${t("次")}`}
-            </Typography.Text>
-          </Space>
-        ),
+        width: 360,
+        render: (_, record) => {
+          const cleanupSummary = describeLastResult(record.last_result_json, t);
+          return (
+            <Space direction="vertical" size={0}>
+              <Typography.Text type="secondary">
+                {t("最近成功：")}{formatDateTime(record.last_success_at)}
+              </Typography.Text>
+              <Typography.Text type={record.last_error_message ? "danger" : "secondary"}>
+                {record.last_error_message || `${t("已累计执行")} ${record.run_count} ${t("次")}`}
+              </Typography.Text>
+              {cleanupSummary ? (
+                <Typography.Text type="secondary" className="text-xs">
+                  {cleanupSummary}
+                </Typography.Text>
+              ) : null}
+            </Space>
+          );
+        },
       },
     ];
 
@@ -656,7 +704,7 @@ export default function AdminScheduledTasksPage() {
               <div className="modo-page-card admin_scheduled_tasks_list_pane">
                 <div className="mb-3">
                   <Typography.Text type="secondary" className="text-xs">
-                    {t("系统内置定时任务，不可新增，仅可调整 Cron 与启用状态，或手动触发执行。")}
+                    {t("系统内置定时任务，不可新增，仅可调整 Cron、保留天数与启用状态，或手动触发执行。")}
                   </Typography.Text>
                 </div>
                 <div className="admin-filter-bar">
@@ -778,9 +826,10 @@ export default function AdminScheduledTasksPage() {
               <Form.Item
                 name="retain_days"
                 label={t("数据保留天数")}
-                rules={[{ required: true, message: t("请输入日志保留天数") }]}
+                rules={[{ required: true, message: t("请输入保留天数") }]}
+                extra={t("设为 0 表示永久保留、跳过清理。")}
               >
-                <InputNumber min={1} max={3650} className="w-full" disabled />
+                <InputNumber min={0} max={3650} className="w-full" />
               </Form.Item>
               <Form.Item name="enabled" label={t("启用状态")} valuePropName="checked">
                 <Switch checkedChildren={t("启用")} unCheckedChildren={t("停用")} />

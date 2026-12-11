@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shutil
 import time
 from dataclasses import dataclass
@@ -30,7 +31,15 @@ from .user_service import serialize_user
 SCHEDULED_TASK_TOPIC = "admin.scheduled-tasks"
 SYSLOG_CLEANUP_TASK_KEY = "syslog.cleanup.default"
 FL_RUN_CLEANUP_TASK_KEY = "fl.run.cleanup.default"
-SUPPORTED_TASK_TYPES = {"syslog_cleanup", "fl_run_cleanup"}
+ATP_RUNS_CLEANUP_TASK_KEY = "atp.runs.cleanup.default"
+RASTER_CACHE_CLEANUP_TASK_KEY = "raster.cache.cleanup.default"
+SUPPORTED_TASK_TYPES = {
+    "syslog_cleanup",
+    "fl_run_cleanup",
+    "atp_runs_cleanup",
+    "raster_cache_cleanup",
+}
+logger = logging.getLogger(__name__)
 CRON_FIELD_LIMITS: tuple[tuple[int, int], ...] = (
     (60, 0),
     (24, 0),
@@ -290,6 +299,34 @@ def seed_default_scheduled_tasks(db: Session) -> None:
         )
         create_scheduled_task(db, payload, actor_user_id=None)
 
+    # ATP 引擎工作目录（data/wine/ATP/.runs）按 mtime 清理，默认保留 7 天
+    if not get_scheduled_task_by_key(db, ATP_RUNS_CLEANUP_TASK_KEY):
+        payload = ScheduledTaskCreateRequest(
+            task_key=ATP_RUNS_CLEANUP_TASK_KEY,
+            name="ATP 运行目录清理",
+            task_type="atp_runs_cleanup",
+            description="按保留天数清理 ATP 引擎工作目录（ATP/.runs）下的过期任务目录；正在运行/近期目录不受影响。",
+            cron_expression="20 4 * * *",
+            timezone=get_settings().celery_timezone,
+            retain_days=7,
+            enabled=True,
+        )
+        create_scheduled_task(db, payload, actor_user_id=None)
+
+    # DEM 栅格缓存按 mtime + 目录大小上限做 LRU 清理，默认保留 7 天
+    if not get_scheduled_task_by_key(db, RASTER_CACHE_CLEANUP_TASK_KEY):
+        payload = ScheduledTaskCreateRequest(
+            task_key=RASTER_CACHE_CLEANUP_TASK_KEY,
+            name="DEM 栅格缓存清理",
+            task_type="raster_cache_cleanup",
+            description="按保留天数及目录大小上限清理本地栅格缓存文件，不影响对象存储中的原始高程记录。",
+            cron_expression="30 4 * * *",
+            timezone=get_settings().celery_timezone,
+            retain_days=7,
+            enabled=True,
+        )
+        create_scheduled_task(db, payload, actor_user_id=None)
+
 
 def dispatch_due_scheduled_tasks(*, actor_user_id: str = "system") -> dict[str, int]:
     now = utcnow()
@@ -489,6 +526,108 @@ def cleanup_expired_fl_analysis_runs(*, retain_days: int, dry_run: bool = False)
     return {"deleted_count": deleted, "scanned": scanned, "retain_days": retain_days, "dry_run": int(dry_run)}
 
 
+def cleanup_expired_atp_runs(*, retain_days: int, dry_run: bool = False) -> dict[str, int | str]:
+    """清理 ATP 引擎工作目录（atp_legacy_root/.runs）下过期的任务目录。
+
+    .runs 是 wine 引擎的任务级私有工作目录（短哈希命名），任务结束后不会自动清理，
+    历史累计可达上万个目录。按一级目录 mtime 判断是否过期：正在运行或近期使用的
+    目录 mtime 很新，不会被删除（默认保留 7 天，当天目录不会命中阈值）。
+    仅删除该工作目录本身，不触碰任何模型/结果资产。
+    """
+    settings = get_settings()
+    runs_root = Path(settings.atp_legacy_root).expanduser() / ".runs"
+    if not runs_root.is_dir():
+        return {"deleted_count": 0, "scanned": 0, "retain_days": retain_days, "dry_run": int(dry_run)}
+
+    cutoff_ts = time.time() - max(retain_days, 1) * 86400.0
+    deleted = 0
+    scanned = 0
+    for run_dir in runs_root.iterdir():
+        if not run_dir.is_dir():
+            continue
+        scanned += 1
+        try:
+            mtime = run_dir.stat().st_mtime
+        except OSError:
+            continue
+        if mtime < cutoff_ts:
+            if not dry_run:
+                shutil.rmtree(run_dir, ignore_errors=True)
+            deleted += 1
+
+    result = {"deleted_count": deleted, "scanned": scanned, "retain_days": retain_days, "dry_run": int(dry_run)}
+    logger.info("ATP .runs 清理摘要: %s", result)
+    return result
+
+
+def cleanup_expired_raster_cache(*, retain_days: int, dry_run: bool = False) -> dict[str, int | str]:
+    """清理本地栅格缓存文件：按 mtime 过期删除 + 超过容量上限时按最旧优先 LRU 淘汰。
+
+    缓存文件平铺在 raster_cache_dir 下（{record_id}_{size}{suffix}），与对象存储中的
+    原始高程记录完全分离，因此删除缓存不会影响原始数据，下一次访问会按需重新生成。
+    """
+    settings = get_settings()
+    cache_root = Path(settings.raster_cache_dir).expanduser()
+    if not cache_root.is_dir():
+        return {
+            "deleted_count": 0, "scanned": 0, "freed_bytes": 0,
+            "retain_days": retain_days, "dry_run": int(dry_run),
+        }
+
+    cutoff_ts = time.time() - max(retain_days, 1) * 86400.0
+    files: list[tuple[float, int, Path]] = []
+    for entry in cache_root.iterdir():
+        if not entry.is_file():
+            continue
+        try:
+            stat = entry.stat()
+        except OSError:
+            continue
+        files.append((stat.st_mtime, stat.st_size, entry))
+
+    to_delete: set[Path] = set()
+    # 策略一：按 mtime 删除超过保留期的缓存文件
+    for mtime, _size, path in files:
+        if retain_days > 0 and mtime < cutoff_ts:
+            to_delete.add(path)
+
+    # 策略二：目录总大小超过上限时，从最旧的缓存文件开始淘汰
+    max_size_gb = float(getattr(settings, "raster_cache_max_size_gb", 5.0) or 0)
+    if max_size_gb > 0:
+        max_bytes = max_size_gb * 1024 ** 3
+        remaining = [item for item in files if item[2] not in to_delete]
+        overflow = sum(size for _mtime, size, _path in remaining) - max_bytes
+        if overflow > 0:
+            for _mtime, size, path in sorted(remaining, key=lambda item: item[0]):
+                to_delete.add(path)
+                overflow -= size
+                if overflow <= 0:
+                    break
+
+    deleted = 0
+    freed_bytes = 0
+    for _mtime, size, path in files:
+        if path not in to_delete:
+            continue
+        if not dry_run:
+            try:
+                path.unlink()
+            except OSError:
+                continue
+        deleted += 1
+        freed_bytes += size
+
+    result = {
+        "deleted_count": deleted,
+        "scanned": len(files),
+        "freed_bytes": freed_bytes,
+        "retain_days": retain_days,
+        "dry_run": int(dry_run),
+    }
+    logger.info("DEM 栅格缓存清理摘要: %s", result)
+    return result
+
+
 def _run_task_handler(db: Session, item: ScheduledTask) -> ScheduledTaskExecutionResult:
     if item.task_type == "syslog_cleanup":
         if item.retain_days <= 0:
@@ -511,6 +650,32 @@ def _run_task_handler(db: Session, item: ScheduledTask) -> ScheduledTaskExecutio
         result = cleanup_expired_fl_analysis_runs(retain_days=item.retain_days)
         return ScheduledTaskExecutionResult(
             detail=f"已清理 {result['deleted_count']} 个任务产物目录",
+            payload=result,
+        )
+    if item.task_type == "atp_runs_cleanup":
+        if item.retain_days <= 0:
+            # 0=永久保留：跳过清理，避免阈值=now 误删正在运行的任务目录
+            return ScheduledTaskExecutionResult(
+                detail="保留天数为 0（永久保留），跳过清理",
+                payload={"deleted_count": 0, "scanned": 0, "retain_days": item.retain_days},
+            )
+        result = cleanup_expired_atp_runs(retain_days=item.retain_days)
+        return ScheduledTaskExecutionResult(
+            detail=f"已清理 {result['deleted_count']} 个 ATP 运行目录（扫描 {result['scanned']} 个）",
+            payload=result,
+        )
+    if item.task_type == "raster_cache_cleanup":
+        if item.retain_days <= 0:
+            return ScheduledTaskExecutionResult(
+                detail="保留天数为 0（永久保留），跳过清理",
+                payload={"deleted_count": 0, "scanned": 0, "freed_bytes": 0, "retain_days": item.retain_days},
+            )
+        result = cleanup_expired_raster_cache(retain_days=item.retain_days)
+        return ScheduledTaskExecutionResult(
+            detail=(
+                f"已清理 {result['deleted_count']} 个栅格缓存文件，"
+                f"释放 {result['freed_bytes']} 字节（扫描 {result['scanned']} 个）"
+            ),
             payload=result,
         )
     raise ValueError(f"unsupported scheduled task type: {item.task_type}")
