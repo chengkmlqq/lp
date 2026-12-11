@@ -2558,6 +2558,7 @@ export const EN_DICT: Record<string, string> = {
   "防雷分析任务删除失败": "Failed to delete the lightning protection analysis task",
   "防雷分析计算": "Lightning protection analysis calculation",
   "防雷参数": "Lightning protection parameters",
+  "雷电参数": "Lightning parameters",
   "防雷报告.doc": "Lightning Protection Report.doc",
   "防雷改造": "Lightning Retrofit",
   "防雷改造任务": "Lightning protection retrofit task",

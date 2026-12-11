@@ -33,7 +33,7 @@ import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/i18n";
-import { translateAnalysisText, translateEnumValue } from "@/lib/analysis-text";
+import { translateEnumValue } from "@/lib/analysis-text";
 import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { AdminPageLoading } from "@/components/admin-page-loading";
@@ -663,48 +663,24 @@ export default function AdminPowerLineTowersPage() {
                     ),
                   },
                   {
-                    key: "lightning",
-                    label: t("防雷参数"),
-                    children: detail.lightning_result ? (
-                      <Descriptions bordered size="small" column={2}>
-                        <Descriptions.Item label={t("反击耐雷水平(kA)")}>{detail.lightning_result.counterstroke_withstand_ka ?? "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("反击跳闸率")}>{detail.lightning_result.counterstroke_trip_rate ?? "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("绕击耐雷水平(kA)")}>{detail.lightning_result.shielding_withstand_ka ?? "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("绕击跳闸率")}>{detail.lightning_result.shielding_trip_rate ?? "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("电角度(°)")}>{detail.lightning_result.angle_deg ?? "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("风险等级")}><RiskLevelTag value={detail.lightning_result.risk_level} /></Descriptions.Item>
-                        <Descriptions.Item label={t("雷电流幅值 a(kA)")}>{detail.lightning_result.current_a_ka ?? "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("雷电流幅值 b(kA)")}>{detail.lightning_result.current_b_ka ?? "-"}</Descriptions.Item>
-                      </Descriptions>
-                    ) : (
-                      <Empty description={t("暂无防雷参数")} />
-                    ),
-                  },
-                  {
-                    key: "analysis",
-                    label: t("分析建议"),
+                    key: "lightning-params",
+                    label: t("雷电参数"),
                     children: (
-                      <Space direction="vertical" size={16} className="w-full">
-                        <Descriptions bordered size="small" column={1}>
-                          <Descriptions.Item label={t("原因分析")}>{translateAnalysisText(detail.analysis?.cause_analysis, lang) || "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("措施推荐")}>{translateAnalysisText(detail.analysis?.mitigation_recommendation, lang) || "-"}</Descriptions.Item>
-                        </Descriptions>
-                        <Descriptions bordered size="small" column={3}>
-                          <Descriptions.Item label={t("直线/耐张")}>{translateEnumValue(tower.structure_kind, lang) || "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("绕击/反击模式")}>{translateEnumValue(tower.stroke_mode, lang) || "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("雷电流波形")}>{tower.current_type ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("雷电流幅值 a")}>{tower.current_a ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("雷电流幅值 b")}>{tower.current_b ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("绝缘子串长度(mm)")}>{tower.insulator_length_m ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("杆塔呼高(m)")}>{tower.call_height_m ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("避雷线高度(m)")}>{tower.shield_wire_height_m ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("左保护角(°)")}>{tower.protection_angle_left_deg ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("右保护角(°)")}>{tower.protection_angle_right_deg ?? "-"}</Descriptions.Item>
-                          <Descriptions.Item label={t("A相避雷器")}>{detail.arrester?.A ? t("是") : t("否")}</Descriptions.Item>
-                          <Descriptions.Item label={t("B相避雷器")}>{detail.arrester?.B ? t("是") : t("否")}</Descriptions.Item>
-                          <Descriptions.Item label={t("C相避雷器")}>{detail.arrester?.C ? t("是") : t("否")}</Descriptions.Item>
-                        </Descriptions>
-                      </Space>
+                      <Descriptions bordered size="small" column={3}>
+                        <Descriptions.Item label={t("直线/耐张")}>{translateEnumValue(tower.structure_kind, lang) || "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("绕击/反击模式")}>{translateEnumValue(tower.stroke_mode, lang) || "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("雷电流波形")}>{tower.current_type ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("雷电流幅值 a")}>{tower.current_a ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("雷电流幅值 b")}>{tower.current_b ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("绝缘子串长度(mm)")}>{tower.insulator_length_m ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("杆塔呼高(m)")}>{tower.call_height_m ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("避雷线高度(m)")}>{tower.shield_wire_height_m ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("左保护角(°)")}>{tower.protection_angle_left_deg ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("右保护角(°)")}>{tower.protection_angle_right_deg ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("A相避雷器")}>{detail.arrester?.A ? t("是") : t("否")}</Descriptions.Item>
+                        <Descriptions.Item label={t("B相避雷器")}>{detail.arrester?.B ? t("是") : t("否")}</Descriptions.Item>
+                        <Descriptions.Item label={t("C相避雷器")}>{detail.arrester?.C ? t("是") : t("否")}</Descriptions.Item>
+                      </Descriptions>
                     ),
                   },
                 ]}
