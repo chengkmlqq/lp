@@ -180,7 +180,9 @@ services:
       DB_PORT: 5432
       CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/1
-      TZ: Asia/Shanghai
+      # LP-232：ATP 引擎经 Wine 的 msvcrt localtime 取时，只认 POSIX TZ（CST-8），
+      # 用 IANA 名 Asia/Shanghai 时 ATP stdout 仍是 UTC；glibc/Python 两者均可。
+      TZ: CST-8
     volumes:
       - ./data/app:/app/data
       - ./data/matlab-wave-module:/app/data/matlab-wave-module
@@ -212,7 +214,7 @@ services:
       DB_PORT: 5432
       CELERY_BROKER_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD}@redis:6379/1
-      TZ: Asia/Shanghai
+      TZ: CST-8
     volumes:
       - ./data/app:/app/data
     restart: unless-stopped

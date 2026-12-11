@@ -29,6 +29,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
+# LP-232：wine-base 镜像未设 TZ，容器默认 UTC 会让 celery 任务日志与 ATP stdout 比北京时间晚 8 小时。
+# 必须用 POSIX 格式 CST-8：ATP(mytpbig.exe) 经 Wine 的 msvcrt localtime 取本地时间，
+# 实测它不识别 IANA 名称 Asia/Shanghai（仍输出 UTC），只认 POSIX 偏移；glibc/Python 两者都支持。
+ENV TZ=CST-8
 # 2026-10-01：PIP_INDEX_URL 可传参（本机/CI 离线构建用国内源，防 pip 下载超时整轮构建失败）
 ARG PIP_INDEX_URL=https://pypi.org/simple
 ENV PIP_INDEX_URL=${PIP_INDEX_URL}
