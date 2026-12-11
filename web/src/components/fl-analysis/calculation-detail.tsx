@@ -50,6 +50,7 @@ import {
   buildScanPointColumns,
   buildPhaseResultColumns,
   buildMultiPhaseColumns,
+  readTripRateMethod,
 } from "./detail-shared";
 
 // ---- Job 级：计算任务面板（normal / tongtiao / risk / scenario 复用） ----
@@ -186,6 +187,18 @@ export function CalculationTowerDetailView({
   const detailExternalExecution = readObject(detailResultObject.external_execution);
   const selectedJobDetailWaveformType = waveformJobType(selectedJobDetail ?? selectedJob);
 
+  // 跳闸率单位按该任务实际使用的计算方法决定；同跳固定 反击=规程 / 绕击=EGM。
+  // 方法缺失按“无单位”处理，避免历史任务显示错误单位。
+  const detailExecutionOptions = readObject(
+    selectedJobDetail?.execution_options_json ?? selectedJob?.execution_options_json,
+  );
+  let fanjiTzlMethod = readTripRateMethod(detailExecutionOptions, "fanji_tzl_method");
+  let raojiTzlMethod = readTripRateMethod(detailExecutionOptions, "raoji_tzl_method");
+  if (selectedJobDetailWaveformType === "tongtiao") {
+    fanjiTzlMethod = "guicheng";
+    raojiTzlMethod = "egm";
+  }
+
   const computationSteps =
     selectedJobDetailWaveformType === "normal" || selectedJobDetailWaveformType === "tongtiao"
       ? buildComputationSteps(detailResultObject, selectedJobDetailWaveformType, t)
@@ -248,7 +261,7 @@ export function CalculationTowerDetailView({
           ) : (
             <Table<ScanPoint>
               rowKey={(row) => `${row.head_time_us ?? "-"}-${row.tail_time_us ?? "-"}`}
-              columns={buildScanPointColumns(t)}
+              columns={buildScanPointColumns(t, fanjiTzlMethod, raojiTzlMethod)}
               dataSource={scanPoints}
               pagination={false}
               size="small"
@@ -267,7 +280,7 @@ export function CalculationTowerDetailView({
             ) : (
               <Table<PhaseResult>
                 rowKey="phase"
-                columns={buildPhaseResultColumns(t)}
+                columns={buildPhaseResultColumns(t, fanjiTzlMethod, raojiTzlMethod)}
                 dataSource={phaseResults}
                 pagination={false}
                 size="small"
@@ -283,7 +296,7 @@ export function CalculationTowerDetailView({
             ) : (
               <Table<MultiPhaseResult>
                 rowKey="label"
-                columns={buildMultiPhaseColumns(t)}
+                columns={buildMultiPhaseColumns(t, fanjiTzlMethod)}
                 dataSource={multiPhaseResults}
                 pagination={false}
                 size="small"

@@ -22,6 +22,7 @@ import {
   readString,
   riskColor,
 } from "./types";
+import { readTripRateMethod, tripRateTitle } from "./detail-shared";
 
 type ResultTableProps = {
   selectedJob: FlAnalysisJobSummary | null;
@@ -44,6 +45,13 @@ export function ResultTable({
   headerExtra,
 }: ResultTableProps) {
   const { t, lang } = useI18n();
+  // 跳闸率单位按该任务实际使用的计算方法决定；同跳固定 反击=规程 / 绕击=EGM。
+  // 方法缺失按“无单位”处理，避免历史任务显示错误单位。
+  const executionOptions = readObject(selectedJob?.execution_options_json);
+  const fanjiTzlMethod = selectedWaveformJobType === "tongtiao"
+    ? "guicheng"
+    : readTripRateMethod(executionOptions, "fanji_tzl_method");
+  const raojiTzlMethod = readTripRateMethod(executionOptions, "raoji_tzl_method");
   const columns = useMemo<ColumnsType<FlAnalysisTowerResultSummary>>(() => {
     const resultColumns: ColumnsType<FlAnalysisTowerResultSummary> = [
       {
@@ -139,7 +147,7 @@ export function ResultTable({
           render: (_value, row) => readOptionalNumber(readObject(row.result_json), "counterstrike_withstand_ka") ?? "-",
         },
         {
-          title: t("反击跳闸率"),
+          title: tripRateTitle(t, "反击跳闸率", fanjiTzlMethod),
           key: "counterstrike_trip_rate",
           width: 120,
           render: (_value, row) => readOptionalNumber(readObject(row.result_json), "counterstrike_trip_rate") ?? "-",
@@ -151,7 +159,7 @@ export function ResultTable({
           render: (_value, row) => readOptionalNumber(readObject(row.result_json), "shielding_withstand_ka") ?? "-",
         },
         {
-          title: t("绕击跳闸率"),
+          title: tripRateTitle(t, "绕击跳闸率", raojiTzlMethod),
           key: "shielding_trip_rate",
           width: 120,
           render: (_value, row) => readOptionalNumber(readObject(row.result_json), "shielding_trip_rate") ?? "-",
@@ -174,7 +182,7 @@ export function ResultTable({
           render: (_value, row) => readOptionalString(readObject(row.result_json), "flashover_phase") ?? "-",
         },
         {
-          title: t("同跳跳闸率"),
+          title: tripRateTitle(t, "同跳跳闸率", fanjiTzlMethod),
           key: "counterstrike_trip_rate",
           width: 120,
           render: (_value, row) => readOptionalNumber(readObject(row.result_json), "counterstrike_trip_rate") ?? "-",
@@ -221,7 +229,7 @@ export function ResultTable({
     );
 
     return resultColumns;
-  }, [onOpenDetail, selectedJob?.job_type, selectedWaveformJobType, t, lang]);
+  }, [onOpenDetail, selectedJob?.job_type, selectedWaveformJobType, fanjiTzlMethod, raojiTzlMethod, t, lang]);
 
   if (loading) {
     return (

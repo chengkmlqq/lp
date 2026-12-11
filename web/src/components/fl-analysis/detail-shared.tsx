@@ -149,8 +149,36 @@ export const buildMitigationActionColumns = (t: (s: string) => string): ColumnsT
   },
 ];
 
+// ---- 跳闸率列标题（按计算方法动态拼单位）----
+/** 规程法的跳闸率单位；EGM / 无 不加单位（也不改数值、不换算百分比）。 */
+export const TRIP_RATE_UNIT = "(次/(100km·a))";
+
+/** 从 execution_options_json 读取跳闸率方法；缺失/非字符串按“无单位”处理，兼容历史任务。 */
+export function readTripRateMethod(
+  executionOptions: Record<string, unknown> | null | undefined,
+  key: "fanji_tzl_method" | "raoji_tzl_method",
+): string | null {
+  const value = executionOptions?.[key];
+  return typeof value === "string" && value ? value : null;
+}
+
+/** 列标题：仅规程法拼单位；方法缺失统一按无单位，避免历史任务显示错误单位。 */
+export function tripRateTitle(
+  t: (s: string) => string,
+  baseTitle: string,
+  method: string | null | undefined,
+): string {
+  return typeof method === "string" && method.toLowerCase() === "guicheng"
+    ? t(`${baseTitle}${TRIP_RATE_UNIT}`)
+    : t(baseTitle);
+}
+
 // ---- 波形扫描表格 ----
-export const buildScanPointColumns = (t: (s: string) => string): ColumnsType<ScanPoint> => [
+export const buildScanPointColumns = (
+  t: (s: string) => string,
+  fanjiMethod?: string | null,
+  raojiMethod?: string | null,
+): ColumnsType<ScanPoint> => [
   { title: t("波头(μs)"), dataIndex: "head_time_us", width: 100, render: (value: number | null | undefined) => value ?? "-" },
   { title: t("波尾(μs)"), dataIndex: "tail_time_us", width: 100, render: (value: number | null | undefined) => value ?? "-" },
   {
@@ -161,13 +189,13 @@ export const buildScanPointColumns = (t: (s: string) => string): ColumnsType<Sca
   },
   { title: t("得分"), dataIndex: "score", width: 90, render: (value: number | null | undefined) => value ?? "-" },
   {
-    title: t("反击跳闸率"),
+    title: tripRateTitle(t, "反击跳闸率", fanjiMethod),
     dataIndex: "counterstrike_trip_rate",
     width: 120,
     render: (value: number | null | undefined) => value ?? "-",
   },
   {
-    title: t("绕击跳闸率"),
+    title: tripRateTitle(t, "绕击跳闸率", raojiMethod),
     dataIndex: "shielding_trip_rate",
     width: 120,
     render: (value: number | null | undefined) => value ?? "-",
@@ -181,7 +209,11 @@ export const buildScanPointColumns = (t: (s: string) => string): ColumnsType<Sca
 ];
 
 // ---- 相别结果表格 ----
-export const buildPhaseResultColumns = (t: (s: string) => string): ColumnsType<PhaseResult> => [
+export const buildPhaseResultColumns = (
+  t: (s: string) => string,
+  fanjiMethod?: string | null,
+  raojiMethod?: string | null,
+): ColumnsType<PhaseResult> => [
   { title: t("相别"), dataIndex: "phase", width: 120 },
   { title: t("回路"), dataIndex: "circuit", width: 90, render: (value: string | null | undefined) => value || "-" },
   {
@@ -191,7 +223,7 @@ export const buildPhaseResultColumns = (t: (s: string) => string): ColumnsType<P
     render: (value: number | null | undefined) => value ?? "-",
   },
   {
-    title: t("A/B/C绕击跳闸率"),
+    title: tripRateTitle(t, "A/B/C绕击跳闸率", raojiMethod),
     dataIndex: "shielding_trip_rate",
     width: 140,
     render: (value: number | null | undefined) => value ?? "-",
@@ -203,7 +235,7 @@ export const buildPhaseResultColumns = (t: (s: string) => string): ColumnsType<P
     render: (value: number | null | undefined) => value ?? "-",
   },
   {
-    title: t("反击跳闸率"),
+    title: tripRateTitle(t, "反击跳闸率", fanjiMethod),
     dataIndex: "counterstrike_trip_rate",
     width: 120,
     render: (value: number | null | undefined) => value ?? "-",
@@ -211,7 +243,10 @@ export const buildPhaseResultColumns = (t: (s: string) => string): ColumnsType<P
 ];
 
 // ---- 多相结果表格 ----
-export const buildMultiPhaseColumns = (t: (s: string) => string): ColumnsType<MultiPhaseResult> => [
+export const buildMultiPhaseColumns = (
+  t: (s: string) => string,
+  fanjiMethod?: string | null,
+): ColumnsType<MultiPhaseResult> => [
   { title: t("相数组合"), dataIndex: "label", width: 100 },
   { title: t("闪络相"), dataIndex: "flashover_phase", render: (value: string | null | undefined) => value || "-" },
   {
@@ -221,7 +256,7 @@ export const buildMultiPhaseColumns = (t: (s: string) => string): ColumnsType<Mu
     render: (value: number | null | undefined) => value ?? "-",
   },
   {
-    title: t("跳闸率"),
+    title: tripRateTitle(t, "跳闸率", fanjiMethod),
     dataIndex: "trip_rate",
     width: 120,
     render: (value: number | null | undefined) => value ?? "-",
