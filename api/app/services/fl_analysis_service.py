@@ -429,23 +429,72 @@ def list_jobs(
     )
 
 
-def list_tower_results(db: Session, *, job_id: str, run_id: str | None = None) -> FlAnalysisTowerResultListResponse:
+def list_tower_results(
+    db: Session,
+    *,
+    job_id: str,
+    run_id: str | None = None,
+    keyword: str | None = None,
+    current_risk_level: str | None = None,
+    expected_risk_level: str | None = None,
+    conclusion: str | None = None,
+    mitigation_keyword: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> FlAnalysisTowerResultListResponse:
     stmt = select(FlAnalysisTowerResult).where(FlAnalysisTowerResult.job_id == job_id)
-    total_stmt = select(func.count()).select_from(FlAnalysisTowerResult).where(FlAnalysisTowerResult.job_id == job_id)
-
     if run_id:
         stmt = stmt.where(FlAnalysisTowerResult.run_id == run_id)
-        total_stmt = total_stmt.where(FlAnalysisTowerResult.run_id == run_id)
 
-    total = int(db.scalar(total_stmt) or 0)
     # 按杆塔序号（seq_no）正序展示：详情页杆塔列表应对应线路塔序 1..N，
     # 而非按风险等级/创建时间排序（此前 risk_level.desc + create_date.asc 会打乱塔序）。
-    items = db.execute(
-        stmt.join(FlAnalysisTowerSnapshot, FlAnalysisTowerSnapshot.id == FlAnalysisTowerResult.snapshot_id)
-        .order_by(FlAnalysisTowerSnapshot.seq_no.asc())
-        .options(selectinload(FlAnalysisTowerResult.snapshot))
-    ).scalars().all()
-    return FlAnalysisTowerResultListResponse(items=[serialize_tower_result(item) for item in items], total=total)
+    # 过滤字段来自 result_json（JSON 列）：为兼容 PG/MySQL/SQLite 不在 SQL 层拼 JSON 表达式，
+    # 统一序列化后在 Python 层过滤，先算 total 再分页。limit 缺省返回全部（兼容旧调用）。
+    all_items: list[FlAnalysisTowerResultSummary] = [
+        serialize_tower_result(item)
+        for item in db.execute(
+            stmt.join(FlAnalysisTowerSnapshot, FlAnalysisTowerSnapshot.id == FlAnalysisTowerResult.snapshot_id)
+            .order_by(FlAnalysisTowerSnapshot.seq_no.asc())
+            .options(selectinload(FlAnalysisTowerResult.snapshot))
+        ).scalars().all()
+    ]
+
+    wanted_keyword = (keyword or "").strip().casefold()
+    wanted_mitigation = (mitigation_keyword or "").strip().casefold()
+    wanted_current = (current_risk_level or "").strip().casefold()
+    wanted_expected = (expected_risk_level or "").strip().casefold()
+    wanted_conclusion = (conclusion or "").strip().casefold()
+
+    def _matches(item: FlAnalysisTowerResultSummary) -> bool:
+        result = item.result_json or {}
+        if wanted_keyword:
+            haystack = f"{item.tower_no or ''} {item.tower_model or ''}".casefold()
+            if wanted_keyword not in haystack:
+                return False
+        if wanted_current:
+            current = str(result.get("current_risk_level") or item.risk_level or "").casefold()
+            if current != wanted_current:
+                return False
+        if wanted_expected:
+            expected = str(result.get("expected_risk_level") or "").casefold()
+            if expected != wanted_expected:
+                return False
+        if wanted_conclusion:
+            has_arrester = "避雷器" in str(result.get("recommendation_result") or "")
+            if wanted_conclusion == "arrester" and not has_arrester:
+                return False
+            if wanted_conclusion == "other" and has_arrester:
+                return False
+        if wanted_mitigation:
+            mitigation = str(result.get("mitigation_recommendation") or "").casefold()
+            if wanted_mitigation not in mitigation:
+                return False
+        return True
+
+    filtered = [item for item in all_items if _matches(item)]
+    total = len(filtered)
+    page = filtered[offset:] if limit is None else filtered[offset : offset + limit]
+    return FlAnalysisTowerResultListResponse(items=page, total=total)
 
 
 def create_job(

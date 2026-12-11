@@ -609,7 +609,7 @@ function FlTestCaseModal({
     queryKey: ["/api/v1/fl-analysis/source-towers", sourceJobId],
     enabled: open && category === "retrofit" && !!sourceJobId,
     queryFn: async () => {
-      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${sourceJobId}/results?limit=200`);
+      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${sourceJobId}/results`);
       if (!response.ok) throw new Error(await readApiError(response));
       return (await response.json()) as { items: Array<{ tower_id: string; tower_no: string }> };
     },

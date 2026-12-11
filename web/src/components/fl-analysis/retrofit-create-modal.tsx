@@ -140,7 +140,7 @@ export function RetrofitCreateModal({ open, onClose, onCreated }: RetrofitCreate
     setLoadingRows(true);
     setErrorMessage("");
     try {
-      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${jobId}/results?limit=200`);
+      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${jobId}/results`);
       if (!response.ok) {
         throw new Error(await readApiError(response));
       }

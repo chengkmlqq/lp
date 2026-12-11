@@ -672,3 +672,114 @@ def test_serialize_tower_result_normalizes_arrester_status() -> None:
 
     row = fl_analysis_service.serialize_tower_result(_tower_result_with_profile(None))
     assert (row.arrester_a, row.arrester_b, row.arrester_c) == ("", "", "")
+
+
+def test_list_tower_results_filters_and_pagination() -> None:
+    """结果接口过滤/分页：result_json 内字段在 Python 层过滤，total 为过滤后总数。"""
+    testing_session = _build_sessionmaker()
+    session = testing_session()
+    try:
+        job = FlAnalysisJob(
+            line_id="line-filter-test",
+            job_name="过滤验证",
+            job_type="mitigation",
+            status="success",
+            source_kind="line",
+            total_tower_count=4,
+            snapshotted_tower_count=4,
+            result_tower_count=4,
+            external_adapter="placeholder",
+            execution_options_json={},
+            result_summary_json={},
+            create_user="tester",
+            update_user="tester",
+        )
+        session.add(job)
+        session.flush()
+        run = FlAnalysisRun(
+            job_id=job.id,
+            status="success",
+            runner_kind="placeholder",
+            create_user="tester",
+            update_user="tester",
+        )
+        session.add(run)
+        session.flush()
+        job.latest_run_id = run.id
+
+        specs = [
+            ("T001", "MODEL-A", "high", "low", "需要加装避雷器", "建议加装避雷器"),
+            ("T002", "MODEL-B", "medium", "medium", "无需处理", "优化接地"),
+            ("T003", "MODEL-C", "low", "high", "需加装避雷器", "补装避雷器"),
+            ("T004", "MODEL-D", "high", "high", "无需处理", "保持现状"),
+        ]
+        for index, (tower_no, tower_model, current, expected, recommendation, mitigation) in enumerate(specs, 1):
+            snapshot = FlAnalysisTowerSnapshot(
+                job_id=job.id,
+                run_id=run.id,
+                tower_id=f"tower-{index}",
+                seq_no=index,
+                tower_no=tower_no,
+                tower_model=tower_model,
+                tower_type="直线",
+                longitude=120.0,
+                latitude=30.0,
+                altitude_m=100.0,
+                terrain="山地",
+                base_tower_json={},
+                profile_json={},
+            )
+            session.add(snapshot)
+            session.flush()
+            session.add(
+                FlAnalysisTowerResult(
+                    job_id=job.id,
+                    run_id=run.id,
+                    snapshot_id=snapshot.id,
+                    status="success",
+                    risk_level=current,
+                    summary_text="",
+                    result_json={
+                        "current_risk_level": current,
+                        "expected_risk_level": expected,
+                        "recommendation_result": recommendation,
+                        "mitigation_recommendation": mitigation,
+                    },
+                )
+            )
+        session.commit()
+
+        # 缺省参数：行为不变，返回全部（limit 缺省不截断），按塔序正序
+        all_rows = fl_analysis_service.list_tower_results(session, job_id=job.id)
+        assert all_rows.total == 4
+        assert [row.tower_no for row in all_rows.items] == ["T001", "T002", "T003", "T004"]
+
+        # 关键词：塔号 / 塔模型模糊匹配，大小写不敏感
+        assert fl_analysis_service.list_tower_results(session, job_id=job.id, keyword="t00").total == 4
+        by_model = fl_analysis_service.list_tower_results(session, job_id=job.id, keyword="model-b")
+        assert [row.tower_no for row in by_model.items] == ["T002"]
+
+        # 当前风险 / 预期风险（大小写不敏感）
+        by_current = fl_analysis_service.list_tower_results(session, job_id=job.id, current_risk_level="high")
+        assert [row.tower_no for row in by_current.items] == ["T001", "T004"]
+        by_expected = fl_analysis_service.list_tower_results(session, job_id=job.id, expected_risk_level="HIGH")
+        assert [row.tower_no for row in by_expected.items] == ["T003", "T004"]
+
+        # 结论：含“避雷器” vs 其它
+        arrester = fl_analysis_service.list_tower_results(session, job_id=job.id, conclusion="arrester")
+        assert [row.tower_no for row in arrester.items] == ["T001", "T003"]
+        other = fl_analysis_service.list_tower_results(session, job_id=job.id, conclusion="other")
+        assert [row.tower_no for row in other.items] == ["T002", "T004"]
+
+        # 措施建议关键词
+        mitigation = fl_analysis_service.list_tower_results(session, job_id=job.id, mitigation_keyword="接地")
+        assert [row.tower_no for row in mitigation.items] == ["T002"]
+
+        # 过滤后分页：total 为过滤命中总数，items 仅当前页
+        page2 = fl_analysis_service.list_tower_results(
+            session, job_id=job.id, current_risk_level="high", limit=1, offset=1
+        )
+        assert page2.total == 2
+        assert [row.tower_no for row in page2.items] == ["T004"]
+    finally:
+        session.close()

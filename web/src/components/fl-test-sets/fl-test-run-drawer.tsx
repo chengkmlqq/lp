@@ -259,7 +259,7 @@ function CaseJobResults({ jobId }: { jobId: string }) {
   const resultsQuery = useQuery({
     queryKey: ["/api/v1/fl-analysis/jobs/results", jobId],
     queryFn: async () => {
-      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${jobId}/results?limit=200`);
+      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${jobId}/results`);
       if (!response.ok) throw new Error(await readApiError(response));
       return (await response.json()) as { items: TowerResultRow[]; total: number };
     },

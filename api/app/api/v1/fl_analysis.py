@@ -136,6 +136,16 @@ def get_fl_analysis_job_detail(
 def get_fl_analysis_job_results(
     job_id: str,
     run_id: str | None = Query(default=None),
+    # 防雷改造详情页过滤栏：keyword 按塔号/塔型模糊匹配，tower_no 为等价别名（兼容旧调用）。
+    keyword: str | None = Query(default=None, max_length=200),
+    tower_no: str | None = Query(default=None, max_length=64),
+    current_risk_level: str | None = Query(default=None, max_length=20),
+    expected_risk_level: str | None = Query(default=None, max_length=20),
+    conclusion: str | None = Query(default=None, max_length=20),
+    mitigation_keyword: str | None = Query(default=None, max_length=200),
+    # limit 缺省表示不截断（返回全部命中结果，兼容旧调用）；前端分页时显式传 limit/offset。
+    limit: int | None = Query(default=None, ge=1, le=100000),
+    offset: int = Query(default=0, ge=0),
     current_user: CurrentUser = Depends(require_any_permission("line.read", "line.manage")),
     db: Session = Depends(get_db),
 ) -> FlAnalysisTowerResultListResponse:
@@ -143,7 +153,18 @@ def get_fl_analysis_job_results(
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="防雷分析任务不存在")
     _assert_fl_job_visible(item, current_user)
-    return list_tower_results(db, job_id=job_id, run_id=run_id or item.latest_run_id)
+    return list_tower_results(
+        db,
+        job_id=job_id,
+        run_id=run_id or item.latest_run_id,
+        keyword=keyword or tower_no,
+        current_risk_level=current_risk_level,
+        expected_risk_level=expected_risk_level,
+        conclusion=conclusion,
+        mitigation_keyword=mitigation_keyword,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/jobs/{job_id}/results/download")

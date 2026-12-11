@@ -689,15 +689,47 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
+
+  // 过滤栏：输入态与「已生效」态分离，只有点「查询」/回车才把输入值带入请求（与线路管理详情页一致）。
+  const [keywordInput, setKeywordInput] = useState("");
+  const [currentRiskInput, setCurrentRiskInput] = useState<string | undefined>(undefined);
+  const [expectedRiskInput, setExpectedRiskInput] = useState<string | undefined>(undefined);
+  const [conclusionInput, setConclusionInput] = useState<string | undefined>(undefined);
+  const [mitigationInput, setMitigationInput] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState({
+    keyword: "",
+    currentRiskLevel: "",
+    expectedRiskLevel: "",
+    conclusion: "",
+    mitigationKeyword: "",
+  });
+  // 每次点「查询」自增并进入请求参数（后端忽略该参数），保证输入/条件未变时也能强制重取。
+  const [searchNonce, setSearchNonce] = useState(0);
+  const [exporting, setExporting] = useState(false);
+
   // 优化过程弹窗：展示状态机逐轮计算过程（2026-09-30）
   const [processRow, setProcessRow] = useState<FlAnalysisTowerResultSummary | null>(null);
+
+  const buildResultParams = useCallback((includePaging: boolean) => {
+    const params = new URLSearchParams();
+    if (includePaging) {
+      params.set("limit", String(pagination.pageSize));
+      params.set("offset", String((pagination.current - 1) * pagination.pageSize));
+    }
+    if (appliedFilters.keyword) params.set("keyword", appliedFilters.keyword);
+    if (appliedFilters.currentRiskLevel) params.set("current_risk_level", appliedFilters.currentRiskLevel);
+    if (appliedFilters.expectedRiskLevel) params.set("expected_risk_level", appliedFilters.expectedRiskLevel);
+    if (appliedFilters.conclusion) params.set("conclusion", appliedFilters.conclusion);
+    if (appliedFilters.mitigationKeyword) params.set("mitigation_keyword", appliedFilters.mitigationKeyword);
+    // 缓存穿透：条件未变时点「查询」也能强制走一次接口
+    params.set("_search", String(searchNonce));
+    return params;
+  }, [appliedFilters, pagination.current, pagination.pageSize, searchNonce]);
 
   const loadResults = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      params.set("limit", String(pagination.pageSize));
-      params.set("offset", String((pagination.current - 1) * pagination.pageSize));
+      const params = buildResultParams(true);
       const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${jobId}/results?${params.toString()}`);
       if (!response.ok) {
         return;
@@ -708,7 +740,36 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [fetchWithAuth, jobId, pagination.current, pagination.pageSize]);
+  }, [fetchWithAuth, jobId, buildResultParams]);
+
+  const handleSearch = () => {
+    setAppliedFilters({
+      keyword: keywordInput.trim(),
+      currentRiskLevel: currentRiskInput ?? "",
+      expectedRiskLevel: expectedRiskInput ?? "",
+      conclusion: conclusionInput ?? "",
+      mitigationKeyword: mitigationInput.trim(),
+    });
+    setPagination((previous) => ({ ...previous, current: 1 }));
+    setSearchNonce((value) => value + 1);
+  };
+
+  const handleReset = () => {
+    setKeywordInput("");
+    setCurrentRiskInput(undefined);
+    setExpectedRiskInput(undefined);
+    setConclusionInput(undefined);
+    setMitigationInput("");
+    setAppliedFilters({
+      keyword: "",
+      currentRiskLevel: "",
+      expectedRiskLevel: "",
+      conclusion: "",
+      mitigationKeyword: "",
+    });
+    setPagination((previous) => ({ ...previous, current: 1 }));
+    setSearchNonce((value) => value + 1);
+  };
 
   useEffect(() => {
     if (!user || !canRead) {
@@ -735,28 +796,40 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
     void loadResults();
   }, [jobId, loadResults]));
 
-  const handleExport = () => {
-    const headers = `${t("塔号")},${t("当前风险")},${t("预期风险")},${t("预期得分")},${t("措施建议")},${t("结论")}\n`;
-    const lines = rows
-      .map((row) => {
-        const result = row.result_json ?? {};
-        const current = result.current_risk_level ?? row.risk_level ?? "-";
-        const expected = result.expected_risk_level ?? "-";
-        const score = result.expected_score ?? "-";
-        const recommendation = result.mitigation_recommendation ?? "-";
-        const conclusion = result.recommendation_result ?? result.summary_text ?? "-";
-        return `${row.tower_no ?? "-"},${current},${expected},${score},${String(recommendation).replace(/[",\n]/g, " ")},${String(conclusion).replace(/[",\n]/g, " ")}`;
-      })
-      .join("\n");
-    const blob = new Blob([headers + lines], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${t("防雷改造任务")}-${jobId.slice(0, 8)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+  const handleExport = async () => {
+    if (total === 0 || exporting) return;
+    setExporting(true);
+    try {
+      // 不传 limit/offset：后端返回当前过滤条件下的全部命中结果（不限当前页）。
+      const params = buildResultParams(false);
+      const response = await fetchWithAuth(`/api/v1/fl-analysis/jobs/${jobId}/results?${params.toString()}`);
+      if (!response.ok) return;
+      const data = (await response.json()) as { items: FlAnalysisTowerResultSummary[] };
+      const exportRows = data.items ?? [];
+      const headers = `${t("塔号")},${t("当前风险")},${t("预期风险")},${t("预期得分")},${t("措施建议")},${t("结论")}\n`;
+      const lines = exportRows
+        .map((row) => {
+          const result = row.result_json ?? {};
+          const current = result.current_risk_level ?? row.risk_level ?? "-";
+          const expected = result.expected_risk_level ?? "-";
+          const score = result.expected_score ?? "-";
+          const recommendation = result.mitigation_recommendation ?? "-";
+          const conclusion = result.recommendation_result ?? result.summary_text ?? "-";
+          return `${row.tower_no ?? "-"},${current},${expected},${score},${String(recommendation).replace(/[",\n]/g, " ")},${String(conclusion).replace(/[",\n]/g, " ")}`;
+        })
+        .join("\n");
+      const blob = new Blob([headers + lines], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${t("防雷改造任务")}-${jobId.slice(0, 8)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const columns: ColumnsType<FlAnalysisTowerResultSummary> = [
@@ -843,6 +916,89 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
 
   return (
     <div className="modo-page-card admin-power-lines-list-pane">
+      <div className="admin-filter-bar">
+        <Form layout="inline" className="flex flex-wrap items-center gap-2">
+          <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+            <Input
+              value={keywordInput}
+              allowClear
+              onChange={(event) => setKeywordInput(event.target.value)}
+              placeholder={t("按塔号/模型筛选")}
+              onPressEnter={handleSearch}
+            />
+          </Form.Item>
+          <Form.Item label={t("当前风险")} style={{ marginBottom: 0 }}>
+            <Select<string>
+              value={currentRiskInput}
+              allowClear
+              placeholder={t("全部")}
+              style={{ width: 108 }}
+              options={[
+                { value: "high", label: t("高风险") },
+                { value: "medium", label: t("中风险") },
+                { value: "low", label: t("低风险") },
+              ]}
+              onChange={(value) => setCurrentRiskInput(value ?? undefined)}
+            />
+          </Form.Item>
+          <Form.Item label={t("预期风险")} style={{ marginBottom: 0 }}>
+            <Select<string>
+              value={expectedRiskInput}
+              allowClear
+              placeholder={t("全部")}
+              style={{ width: 108 }}
+              options={[
+                { value: "high", label: t("高风险") },
+                { value: "medium", label: t("中风险") },
+                { value: "low", label: t("低风险") },
+              ]}
+              onChange={(value) => setExpectedRiskInput(value ?? undefined)}
+            />
+          </Form.Item>
+          <Form.Item label={t("结论")} style={{ marginBottom: 0 }}>
+            <Select<string>
+              value={conclusionInput}
+              allowClear
+              placeholder={t("全部")}
+              style={{ width: 148 }}
+              options={[
+                { value: "arrester", label: t("需加装避雷器") },
+                { value: "other", label: t("其它") },
+              ]}
+              onChange={(value) => setConclusionInput(value ?? undefined)}
+            />
+          </Form.Item>
+          <Form.Item label={t("措施建议关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+            <Input
+              value={mitigationInput}
+              allowClear
+              onChange={(event) => setMitigationInput(event.target.value)}
+              placeholder={t("按措施建议筛选")}
+              onPressEnter={handleSearch}
+            />
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0 }}>
+            <Button
+              htmlType="button"
+              icon={<SearchOutlined />}
+              onClick={handleSearch}
+              className="admin-search-btn"
+            >
+              {t("查询")}
+            </Button>
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0 }}>
+            <Button htmlType="button" onClick={handleReset}>
+              {t("重置")}
+            </Button>
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0 }}>
+            <Button onClick={() => void handleExport()} loading={exporting} disabled={total === 0}>
+              {t("导出结果")}
+            </Button>
+          </Form.Item>
+        </Form>
+      </div>
       <div
         className="admin-power-lines-table-view"
         style={{ "--admin-power-lines-table-body-min-height": "240px" } as CSSProperties}
@@ -866,11 +1022,6 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
             emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无杆塔结果")} />,
           }}
         />
-      </div>
-      <div className="flex justify-end">
-        <Button onClick={() => void handleExport()} disabled={rows.length === 0}>
-          {t("导出结果")}
-        </Button>
       </div>
 
       {/* 优化过程弹窗：状态机逐轮计算过程（2026-09-30） */}
