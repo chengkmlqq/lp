@@ -946,6 +946,10 @@ export type FlAnalysisTowerResultSummary = {
   tower_no: string;
   tower_model: string | null;
   tower_type: string | null;
+  /** LP-235：逐相避雷器安装状态（是/否/空），来自塔快照 profile_json */
+  arrester_a: string | null;
+  arrester_b: string | null;
+  arrester_c: string | null;
   status: string;
   risk_level: string | null;
   summary_text: string | null;

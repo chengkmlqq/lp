@@ -50,7 +50,7 @@ from ..schemas.fl_analysis import (
     FlAnalysisTowerResultSummary,
 )
 from .atp_asset_service import _truncate_output
-from .fl_analysis_external import ResolvedExternalWaveformJob, execute_binary_search_external, execute_external_waveform_tower_analysis, execute_multi_phase_binary_search_external, execute_shielding_binary_search_external, resolve_arrester_config, resolve_external_waveform_job
+from .fl_analysis_external import ResolvedExternalWaveformJob, _arrester_phase_installed, execute_binary_search_external, execute_external_waveform_tower_analysis, execute_multi_phase_binary_search_external, execute_shielding_binary_search_external, resolve_arrester_config, resolve_external_waveform_job
 from .legacy_atp_adapter import ResolvedLegacyAtpJob, _normalize_tower_shape_code, execute_legacy_atp_tower_analysis, resolve_legacy_atp_job
 from .fl_analysis_report import build_report_document, build_report_summary_payload
 from .fl_analysis_rules import (
@@ -256,8 +256,22 @@ def serialize_job(
     return FlAnalysisJobSummary(**payload)
 
 
+def _normalize_arrester_phase(value: Any) -> str:
+    """快照 profile_json 的单相避雷器状态 → "是"/"否"/""（空）。
+
+    兼容 "是"/"否"、0/1、布尔与大小写写法（与 ATP 模型选择口径一致）；
+    字段缺失或空串按"空"处理，历史任务无快照数据时也能正常展示。
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str) and not value.strip():
+        return ""
+    return "是" if _arrester_phase_installed(value) else "否"
+
+
 def serialize_tower_result(item: FlAnalysisTowerResult) -> FlAnalysisTowerResultSummary:
     snapshot = item.snapshot
+    profile = snapshot.profile_json or {}
     return FlAnalysisTowerResultSummary(
         id=item.id,
         job_id=item.job_id,
@@ -268,6 +282,10 @@ def serialize_tower_result(item: FlAnalysisTowerResult) -> FlAnalysisTowerResult
         tower_no=snapshot.tower_no,
         tower_model=snapshot.tower_model,
         tower_type=snapshot.tower_type,
+        # LP-235：逐相避雷器状态直接取快照，list_tower_results 已 selectinload(snapshot)，无额外查询
+        arrester_a=_normalize_arrester_phase(profile.get("arrester_a")),
+        arrester_b=_normalize_arrester_phase(profile.get("arrester_b")),
+        arrester_c=_normalize_arrester_phase(profile.get("arrester_c")),
         status=item.status,
         risk_level=item.risk_level,
         summary_text=item.summary_text,

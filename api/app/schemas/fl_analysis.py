@@ -149,6 +149,10 @@ class FlAnalysisTowerResultSummary(BaseModel):
     tower_no: str
     tower_model: str | None = None
     tower_type: str | None = None
+    # LP-235：逐塔逐相避雷器安装状态（来自快照 profile_json，归一化后为 是/否/空）
+    arrester_a: str | None = None
+    arrester_b: str | None = None
+    arrester_c: str | None = None
     status: str
     risk_level: str | None = None
     summary_text: str | None = None

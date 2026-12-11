@@ -3,7 +3,7 @@ import { useI18n } from "@/lib/i18n";
 import { translateAnalysisText } from "@/lib/analysis-text";
 
 import { useMemo, type ReactNode } from "react";
-import { Alert, Button, Empty, Spin, Table, Tag, Typography } from "antd";
+import { Alert, Button, Empty, Space, Spin, Table, Tag, Tooltip, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
 import type {
@@ -12,7 +12,10 @@ import type {
 } from "@/types/auth";
 
 import {
+  buildArresterTooltip,
   formatRiskLevel,
+  hasArresterStatus,
+  readArresterStatus,
   readCurrentRisk,
   readCurrentScore,
   readObject,
@@ -20,9 +23,50 @@ import {
   readOptionalString,
   readSelectedCase,
   readString,
+  readTowerAtpModels,
   riskColor,
+  type AtpRaojiPhase,
 } from "./types";
 import { readTripRateMethod, tripRateTitle } from "./detail-shared";
+
+/**
+ * LP-233：绕击三相模型展示。
+ * 三相实际命中同一个模型（asset_code 去掉相别场景后一致）时缩写为 `raoji1/2/3 noM`；
+ * 否则逐相列出 `A:... B:... C:...`，避免误以为三相用了同一模型。
+ */
+function formatRaojiModels(phases: AtpRaojiPhase[]): string {
+  if (phases.length === 0) return "-";
+  const identity = (phase: AtpRaojiPhase): string => {
+    if (phase.assetCode && phase.sceneType) {
+      const code = phase.assetCode.toLowerCase();
+      return code
+        .replace(phase.sceneType.toLowerCase(), "raoji")
+        .replace(/-{2,}/g, "-");
+    }
+    return [phase.arresterConfig, phase.version].filter(Boolean).join("-");
+  };
+  const identities = phases.map(identity);
+  const sameModel =
+    identities.length === 3 && identities.every((id) => Boolean(id) && id === identities[0]);
+  if (sameModel) {
+    const scenes = phases.map((phase) => phase.sceneType ?? "?");
+    const minLength = Math.min(...scenes.map((scene) => scene.length));
+    let prefix = "";
+    for (let i = 0; i < minLength; i += 1) {
+      if (scenes.every((scene) => scene[i] === scenes[0][i])) prefix += scenes[0][i];
+      else break;
+    }
+    const rests = scenes.map((scene) => scene.slice(prefix.length));
+    const sceneLabel = rests.every((rest) => rest === "")
+      ? scenes[0]
+      : `${prefix}${rests.join("/")}`;
+    const config = phases[0].arresterConfig;
+    return config ? `${sceneLabel} ${config}` : sceneLabel;
+  }
+  return phases
+    .map((phase) => `${phase.phase}:${phase.assetCode ?? phase.assetName ?? "-"}`)
+    .join("  ");
+}
 
 type ResultTableProps = {
   selectedJob: FlAnalysisJobSummary | null;
@@ -69,6 +113,88 @@ export function ResultTable({
         dataIndex: "tower_type",
         width: 100,
         render: (value: string | null) => value || "-",
+      },
+      // LP-233：ATP 模型按塔展示（任务级只是首塔代表资产），紧邻塔型之后、风险列之前
+      {
+        title: t("ATP模型"),
+        key: "atp_model",
+        width: 260,
+        render: (_value, row) => {
+          const { fanji, raojiPhases } = readTowerAtpModels(row);
+          if (!fanji && raojiPhases.length === 0) {
+            return <Typography.Text type="secondary">-</Typography.Text>;
+          }
+          const tooltip = (
+            <div style={{ fontSize: 12 }}>
+              {fanji ? (
+                <div>
+                  <strong>{t("反击")}：</strong>
+                  {[
+                    fanji.assetName && `${t("名称")}：${fanji.assetName}`,
+                    fanji.assetCode && `${t("编码")}：${fanji.assetCode}`,
+                    fanji.version && `${t("版本")}：${fanji.version}`,
+                    fanji.arresterConfig && `${t("避雷器配置")}：${fanji.arresterConfig}`,
+                  ].filter(Boolean).join(" · ")}
+                </div>
+              ) : null}
+              {raojiPhases.map((phase) => (
+                <div key={phase.phase}>
+                  <strong>{t(`${phase.phase}相`)}：</strong>
+                  {[
+                    phase.assetName && `${t("名称")}：${phase.assetName}`,
+                    phase.assetCode && `${t("编码")}：${phase.assetCode}`,
+                    phase.version && `${t("版本")}：${phase.version}`,
+                    phase.sceneType && `${t("场景")}：${phase.sceneType}`,
+                    phase.arresterConfig && `${t("避雷器配置")}：${phase.arresterConfig}`,
+                  ].filter(Boolean).join(" · ")}
+                </div>
+              ))}
+            </div>
+          );
+          const fanjiText = `${t("反击")}: ${fanji?.assetCode ?? fanji?.assetName ?? "-"}`;
+          const raojiText = `${t("绕击")}: ${formatRaojiModels(raojiPhases)}`;
+          return (
+            <Tooltip title={tooltip}>
+              <div style={{ fontSize: 12, lineHeight: 1.5 }}>
+                <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {fanjiText}
+                </div>
+                <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {raojiText}
+                </div>
+              </div>
+            </Tooltip>
+          );
+        },
+      },
+      // LP-235：逐相避雷器安装状态，紧邻塔型之后、风险等级之前，便于对照耐雷水平
+      {
+        title: t("避雷器(A/B/C)"),
+        key: "arrester",
+        width: 140,
+        render: (_value, row) => {
+          const status = readArresterStatus(row);
+          if (!hasArresterStatus(status)) {
+            return <Typography.Text type="secondary">-</Typography.Text>;
+          }
+          const phaseTag = (label: string, value: string) => (
+            <Tag
+              color={value === "是" ? "green" : value === "否" ? "default" : undefined}
+              style={{ marginInlineEnd: 0 }}
+            >
+              {label}{t(value || "-")}
+            </Tag>
+          );
+          return (
+            <Tooltip title={buildArresterTooltip(row, t)}>
+              <Space size={2}>
+                {phaseTag("A", status.a)}
+                {phaseTag("B", status.b)}
+                {phaseTag("C", status.c)}
+              </Space>
+            </Tooltip>
+          );
+        },
       },
     ];
 

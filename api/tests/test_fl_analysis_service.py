@@ -625,3 +625,50 @@ def test_accumulate_result_summary_without_raoji_and_same_asset_multi_phase() ->
     assert by_id["shared"]["hit_tower_count"] == 1
     assert by_id["shared"]["phase_labels"] == ["A相", "B相"]
     assert by_id["raoji3"]["hit_tower_count"] == 1
+
+
+# ---- LP-235：结果接口逐相避雷器状态 ----
+
+def _tower_result_with_profile(profile: dict[str, object] | None) -> SimpleNamespace:
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    snapshot = SimpleNamespace(
+        tower_id="tower-1",
+        seq_no=1,
+        tower_no="1",
+        tower_model="jiubei",
+        tower_type="jiubei",
+        profile_json=profile,
+    )
+    return SimpleNamespace(
+        id="result-1",
+        job_id="job-1",
+        run_id="run-1",
+        snapshot_id="snapshot-1",
+        snapshot=snapshot,
+        status="success",
+        risk_level="low",
+        summary_text="ok",
+        result_json={},
+        create_date=now,
+        update_date=now,
+    )
+
+
+def test_serialize_tower_result_exposes_arrester_status() -> None:
+    row = fl_analysis_service.serialize_tower_result(
+        _tower_result_with_profile({"arrester_a": "是", "arrester_b": "否", "arrester_c": "是"})
+    )
+    assert (row.arrester_a, row.arrester_b, row.arrester_c) == ("是", "否", "是")
+
+
+def test_serialize_tower_result_normalizes_arrester_status() -> None:
+    # 兼容 1/0、布尔与大小写写法；字段缺失或空串按"空"处理
+    row = fl_analysis_service.serialize_tower_result(
+        _tower_result_with_profile({"arrester_a": "1", "arrester_b": False, "arrester_c": None})
+    )
+    assert (row.arrester_a, row.arrester_b, row.arrester_c) == ("是", "否", "")
+
+    row = fl_analysis_service.serialize_tower_result(_tower_result_with_profile(None))
+    assert (row.arrester_a, row.arrester_b, row.arrester_c) == ("", "", "")

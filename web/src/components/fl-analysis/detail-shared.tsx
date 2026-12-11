@@ -581,15 +581,9 @@ export function JobInfoDescriptions({
 /** 计算方法区块（普通 / 同跳 / 复算共用） */
 export function CalculationMethodSection({
   executionOptions,
-  externalModelName,
-  externalModelCode,
-  externalModelVersion,
   t,
 }: {
   executionOptions: Record<string, unknown>;
-  externalModelName?: string | null;
-  externalModelCode?: string | null;
-  externalModelVersion?: string | null;
   t: (s: string) => string;
 }) {
   const METHOD_TEXT: Record<string, string> = {
@@ -611,7 +605,12 @@ export function CalculationMethodSection({
         <Descriptions.Item label={t("绕击耐雷水平计算方法")}>{showMethod(executionOptions.raoji_naleishuiping_method)}</Descriptions.Item>
         <Descriptions.Item label={t("反击跳闸率计算方法")}>{showMethod(executionOptions.fanji_tzl_method)}</Descriptions.Item>
         <Descriptions.Item label={t("绕击跳闸率计算方法")}>{showMethod(executionOptions.raoji_tzl_method)}</Descriptions.Item>
-        <Descriptions.Item label={t("ATP模型")}>{formatAtpModel(externalModelName || externalModelCode, t, externalModelVersion)}</Descriptions.Item>
+        {/* LP-233：ATP 模型按每基杆塔（电压 + 塔型 + 避雷器配置 + 绕击相别）自动匹配，
+            任务级 result_summary_json.external_model_* 只是首塔代表资产，不能代表全任务。
+            因此任务级不再展示单一模型，改为主张自动匹配，真实模型见下方杆塔表「ATP模型」列。 */}
+        <Descriptions.Item label={t("ATP模型")} span={2}>
+          {t("ATP模型：按杆塔自动匹配（见下方杆塔明细）")}
+        </Descriptions.Item>
       </Descriptions>
     </section>
   );

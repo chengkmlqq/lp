@@ -354,6 +354,74 @@ export function readOptionalNumber(record: Record<string, unknown>, key: string)
   return typeof value === "number" ? value : null;
 }
 
+// ---- LP-235：逐相避雷器状态（结果接口直接给出，已由后端归一化为 是/否/空） ----
+export type ArresterStatus = { a: string; b: string; c: string };
+
+export function readArresterStatus(row: FlAnalysisTowerResultSummary | null): ArresterStatus {
+  const norm = (value: unknown): string => {
+    const s = typeof value === "string" ? value.trim() : value == null ? "" : String(value).trim();
+    return s === "是" || s === "否" ? s : "";
+  };
+  return {
+    a: norm(row?.arrester_a),
+    b: norm(row?.arrester_b),
+    c: norm(row?.arrester_c),
+  };
+}
+
+export function hasArresterStatus(status: ArresterStatus): boolean {
+  return Boolean(status.a || status.b || status.c);
+}
+
+/** 反击模型实际使用的避雷器配置（如 noM / M123） */
+export function readArresterModelConfig(row: FlAnalysisTowerResultSummary | null): string | null {
+  return readOptionalString(readObject(row?.result_json), "counterstrike_arrester_config");
+}
+
+/** 绕击 A/B/C 相各自模型配置（raoji1/2/3 的 arrester_config） */
+export function formatRaojiArresterConfig(row: FlAnalysisTowerResultSummary | null): string {
+  const byPhase = readObject(readObject(row?.result_json).shielding_raoji_assets_by_phase);
+  const configs = ["A相", "B相", "C相"].map((phase) =>
+    readOptionalString(readObject(byPhase[phase]), "arrester_config")
+  );
+  return configs.some(Boolean) ? configs.map((value) => value || "-").join(" / ") : "-";
+}
+
+export function buildArresterTooltip(
+  row: FlAnalysisTowerResultSummary | null,
+  t: (s: string) => string
+): string {
+  const { a, b, c } = readArresterStatus(row);
+  if (!hasArresterStatus({ a, b, c })) {
+    return "-";
+  }
+  const parts = [
+    `${t("A相")}：${t(a || "-")}`,
+    `${t("B相")}：${t(b || "-")}`,
+    `${t("C相")}：${t(c || "-")}`,
+  ];
+  const model = readArresterModelConfig(row);
+  if (model) {
+    parts.push(`${t("反击模型")}：${model}`);
+  }
+  return parts.join("；");
+}
+
+export function formatArresterDetail(
+  row: FlAnalysisTowerResultSummary | null,
+  t: (s: string) => string
+): string {
+  const { a, b, c } = readArresterStatus(row);
+  if (!hasArresterStatus({ a, b, c })) {
+    return "-";
+  }
+  return [
+    `${t("A相")} ${t(a || "-")}`,
+    `${t("B相")} ${t(b || "-")}`,
+    `${t("C相")} ${t(c || "-")}`,
+  ].join(" / ");
+}
+
 export function preparationColor(ready: boolean): string {
   return ready ? "green" : "red";
 }
@@ -424,6 +492,63 @@ export function readCurrentRisk(row: FlAnalysisTowerResultSummary): string | nul
 export function readCurrentScore(row: FlAnalysisTowerResultSummary): number | null {
   const value = readObject(row.result_json).current_score;
   return typeof value === "number" ? value : null;
+}
+
+// LP-233：单塔实际命中的 ATP 模型（反击主模型 + 绕击 A/B/C 相模型）。
+// result_json 是自由 JSON，这里沿用 readObject/readOptionalString 做宽松读取，
+// 兼容现代 ATP（asset_code/asset_name/version）与 legacy ATP（model_code/model_name/version_no）。
+export type AtpRaojiPhase = {
+  phase: "A" | "B" | "C";
+  assetCode: string | null;
+  assetName: string | null;
+  version: string | null;
+  sceneType: string | null;
+  arresterConfig: string | null;
+};
+
+export type TowerAtpModels = {
+  fanji: {
+    assetCode: string | null;
+    assetName: string | null;
+    version: string | null;
+    arresterConfig: string | null;
+  } | null;
+  raojiPhases: AtpRaojiPhase[];
+};
+
+export function readTowerAtpModels(row: FlAnalysisTowerResultSummary | null): TowerAtpModels {
+  if (!row) return { fanji: null, raojiPhases: [] };
+  const result = readObject(row.result_json);
+  const execution = readObject(result.external_execution);
+
+  const assetCode = readOptionalString(execution, "asset_code") ?? readOptionalString(execution, "model_code");
+  const assetName = readOptionalString(execution, "asset_name") ?? readOptionalString(execution, "model_name");
+  const version = readOptionalString(execution, "version") ?? readOptionalString(execution, "version_no");
+  const arresterConfig = readOptionalString(execution, "arrester_config");
+  const fanji = assetCode || assetName
+    ? { assetCode, assetName, version, arresterConfig }
+    : null;
+
+  const byPhase = readObject(result.shielding_raoji_assets_by_phase);
+  const raojiPhases: AtpRaojiPhase[] = [];
+  (["A", "B", "C"] as const).forEach((phase) => {
+    const record = readObject(byPhase[`${phase}相`] ?? byPhase[phase]);
+    const code = readOptionalString(record, "asset_code");
+    const name = readOptionalString(record, "asset_name");
+    if (!code && !name) return;
+    raojiPhases.push({
+      phase,
+      assetCode: code,
+      assetName: name,
+      version: readOptionalString(record, "version"),
+      sceneType:
+        readOptionalString(record, "scene_type") ??
+        (code ? (/raoji[123]/i.exec(code)?.[0] ?? null) : null),
+      arresterConfig: readOptionalString(record, "arrester_config"),
+    });
+  });
+
+  return { fanji, raojiPhases };
 }
 
 export function mitigationMode(job: FlAnalysisJobDetail | FlAnalysisJobSummary | null): boolean {

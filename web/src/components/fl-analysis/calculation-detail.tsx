@@ -11,12 +11,15 @@ import type {
 
 import {
   formatAltitudeCorrection,
+  formatArresterDetail,
   formatCurrentWaveform,
   formatExternalAdapter,
   formatFlashoverMethod,
   formatInducedVoltageFormula,
+  formatRaojiArresterConfig,
   formatRangeSummary,
   formatRiskLevel,
+  readArresterModelConfig,
   readObject,
   readOptionalString,
   readScanPoints,
@@ -118,26 +121,16 @@ export function CalculationJobDetailPanel({
   }
 
   const selectedJobExecutionOptions = readObject(selectedJobDetail.execution_options_json);
-  const selectedJobSummary = readObject(selectedJobDetail.result_summary_json);
   const selectedJobWorkflow = readObject(selectedJobDetail.result_summary_json).workflow as
     | WorkflowSummary
     | undefined;
-  const selectedJobExternalModelCode = readOptionalString(selectedJobSummary, "external_model_code");
-  const selectedJobExternalModelName = readOptionalString(selectedJobSummary, "external_model_name");
-  const selectedJobExternalModelVersion = readOptionalString(selectedJobSummary, "external_model_version");
   const riskCounts = formatRiskCounts(selectedJobDetail.result_summary_json?.risk_counts, t);
 
   return (
     <Space direction="vertical" size={16} className="flex w-full">
       <JobInfoDescriptions jobDetail={selectedJobDetail} riskCountsContent={riskCounts} />
       {selectedJobDetailWaveformType === "normal" || selectedJobDetailWaveformType === "tongtiao" ? (
-        <CalculationMethodSection
-          executionOptions={selectedJobExecutionOptions}
-          externalModelName={selectedJobExternalModelName}
-          externalModelCode={selectedJobExternalModelCode}
-          externalModelVersion={selectedJobExternalModelVersion}
-          t={t}
-        />
+        <CalculationMethodSection executionOptions={selectedJobExecutionOptions} t={t} />
       ) : null}
       {selectedJobDetailWaveformType === "normal" || selectedJobDetailWaveformType === "tongtiao" ? (
         <AdvancedParamsSection workflow={selectedJobWorkflow} t={t} />
@@ -216,6 +209,13 @@ export function CalculationTowerDetailView({
           <Descriptions.Item label={t("风险等级")}>
             <Tag color={riskColor(detailRow.risk_level)}>{formatRiskLevel(detailRow.risk_level, t)}</Tag>
           </Descriptions.Item>
+          {/* LP-235：避雷器状态与结果表同源（快照 profile_json），便于在塔级详情直接核对 */}
+          <Descriptions.Item label={t("避雷器(A/B/C)")}>{formatArresterDetail(detailRow, t)}</Descriptions.Item>
+          <Descriptions.Item label={t("反击模型避雷器配置")}>
+            {readArresterModelConfig(detailRow) ?? "-"}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("绕击相模型配置")}>{formatRaojiArresterConfig(detailRow)}</Descriptions.Item>
+          <Descriptions.Item label="">{""}</Descriptions.Item>
           {selectedJobDetailWaveformType === "normal" || selectedJobDetailWaveformType === "tongtiao" ? (
             <>
               <Descriptions.Item label={t("最不利点(μs)")}>
