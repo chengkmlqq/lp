@@ -97,7 +97,7 @@ function renderStatus(value: ScheduledTaskSummary["status"], t: (s: string) => s
   return <Tag color="default">{t("空闲")}</Tag>;
 }
 
-function renderTaskType(value: string, t: (s: string) => string = (s) => s) {
+function renderTaskType(value: ScheduledTaskSummary["task_type"], t: (s: string) => string = (s) => s) {
   if (value === "syslog_cleanup") {
     return t("系统日志清理");
   }

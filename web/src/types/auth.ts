@@ -158,7 +158,11 @@ export type SystemMessageListResponse = {
 };
 
 export type ScheduledTaskStatus = "idle" | "queued" | "running" | "success" | "failed" | "disabled";
-export type ScheduledTaskType = "syslog_cleanup";
+export type ScheduledTaskType =
+  | "syslog_cleanup"
+  | "fl_run_cleanup"
+  | "atp_runs_cleanup"
+  | "raster_cache_cleanup";
 
 export type ScheduledTaskSummary = {
   id: number;
