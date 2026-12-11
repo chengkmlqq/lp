@@ -728,6 +728,205 @@ def delete_line_tower(db: Session, tower_id: str) -> bool:
     return True
 
 
+# 导入整包强校验：最多展示的错误条数（总数在 detail 首行单独给出）
+IMPORT_VALIDATION_MAX_ERRORS = 10
+_CIRCUIT_KEYS = ("I", "II", "III", "IV")
+_CIRCUIT_SPACING_FIELDS = ("upper", "middle", "lower")
+_CIRCUIT_HEIGHT_FIELDS = ("upper", "middle", "lower")
+
+
+@dataclass
+class _TowerImportValidationGroup:
+    """同一座杆塔在本次文件中的校验聚合（新塔按 seq_no+塔号，已有塔按数据库 id）。"""
+
+    row_index: int
+    tower_no: str
+    tower_type: str
+    layers: dict[str, dict[str, Any]]
+
+
+def _circuit_layer_exists(layer: dict[str, Any] | None) -> bool:
+    """回路 6 个几何值中至少有一个非空（与 _upsert_tower_circuits_from_legacy_row 的 has_value 同口径）。"""
+    if not isinstance(layer, dict):
+        return False
+    spacing = layer.get("phase_spacing_m") if isinstance(layer.get("phase_spacing_m"), dict) else {}
+    height = layer.get("phase_height_m") if isinstance(layer.get("phase_height_m"), dict) else {}
+    return any(
+        _parse_float(item) is not None
+        for item in (
+            spacing.get("upper"), spacing.get("middle"), spacing.get("lower"),
+            height.get("upper"), height.get("middle"), height.get("lower"),
+        )
+    )
+
+
+def _circuit_layer_complete(layer: dict[str, Any] | None) -> bool:
+    """回路 6 个几何值齐全（与 atp_egm_trip_rate._circuit_geometry 的「有效回路」同口径）。"""
+    if not isinstance(layer, dict):
+        return False
+    spacing = layer.get("phase_spacing_m") if isinstance(layer.get("phase_spacing_m"), dict) else {}
+    height = layer.get("phase_height_m") if isinstance(layer.get("phase_height_m"), dict) else {}
+    return all(_parse_float(spacing.get(k)) is not None for k in _CIRCUIT_SPACING_FIELDS) and all(
+        _parse_float(height.get(k)) is not None for k in _CIRCUIT_HEIGHT_FIELDS
+    )
+
+
+def _merge_import_circuit_layer(
+    existing: dict[str, Any] | None,
+    file_layer: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """按写库逻辑合并回路几何：文件有值时字段级覆盖（缺失字段写 None），否则保留库里已有值。"""
+    base = existing if isinstance(existing, dict) else {}
+    merged = {
+        "phase_spacing_m": dict(base.get("phase_spacing_m") or {}),
+        "phase_height_m": dict(base.get("phase_height_m") or {}),
+    }
+    file_layer = file_layer if isinstance(file_layer, dict) else {}
+    spacing = file_layer.get("phase_spacing_m") if isinstance(file_layer.get("phase_spacing_m"), dict) else {}
+    height = file_layer.get("phase_height_m") if isinstance(file_layer.get("phase_height_m"), dict) else {}
+    if not _circuit_layer_exists(file_layer):
+        return merged
+    # _upsert_tower_circuits_from_legacy_row 在 has_value 时把 6 个字段全部按文件值（缺失→None）覆盖，
+    # 这里用同样的口径计算「最终几何」，确保校验看见的就是入库后 EGM 会看见的几何。
+    merged["phase_spacing_m"] = {k: spacing.get(k) for k in _CIRCUIT_SPACING_FIELDS}
+    merged["phase_height_m"] = {k: height.get(k) for k in _CIRCUIT_HEIGHT_FIELDS}
+    return merged
+
+
+def _suggested_tower_type(circuit_count: int) -> str:
+    return {1: "单回塔型", 2: "guxing", 4: "sihuita"}.get(circuit_count, "与回路数匹配的塔型")
+
+
+def _validate_tower_import_batch(
+    db: Session,
+    *,
+    parsed_rows: list[tuple[int, dict[str, str]]],
+    tower_by_seq: dict[int, LineTower],
+    tower_by_no: dict[str, LineTower],
+    max_errors: int = IMPORT_VALIDATION_MAX_ERRORS,
+) -> None:
+    """写库前整包强校验：塔型可识别、回路几何齐全、回路数与塔型匹配。
+
+    只做只读查询，不修改任何对象；任一数据行不通过即抛 400，由调用方保证「零写入」。
+    更新已有塔时按最终几何判断：数据库已有回路 ∪ 本次文件回路（文件同名字段覆盖）。
+    """
+    from .atp_egm_trip_rate import (
+        circuit_geometry_mismatch,
+        expected_circuits_for_tower,
+        is_tower_type_recognizable,
+    )
+
+    errors: list[str] = []
+    groups: dict[tuple[Any, ...], _TowerImportValidationGroup] = {}
+    group_order: list[tuple[Any, ...]] = []
+    seen_seq: dict[int, tuple[Any, ...]] = {}
+    seen_no: dict[str, tuple[Any, ...]] = {}
+
+    for row_index, row in parsed_rows:
+        seq_no = _parse_int(row.get("序号"))
+        tower_no = _normalize_str(row.get("塔号"))
+        if seq_no is None or not tower_no:
+            continue  # 写库循环按既有逻辑跳过并计入 skipped/warnings
+        tower_from_seq = tower_by_seq.get(seq_no)
+        tower_from_no = tower_by_no.get(tower_no)
+        if tower_from_seq and tower_from_no and tower_from_seq.id != tower_from_no.id:
+            continue  # 序号/塔号映射冲突：写库循环同样跳过
+        tower = tower_from_seq or tower_from_no
+
+        source_model_name = _normalize_str(row.get("杆塔模型"))
+        model_defaults = _load_tower_model_defaults_from_row(db, source_row=row, source_model_name=source_model_name)
+        tower_type = _pick_optional_value(
+            _pick_optional_value(_normalize_str(row.get("塔形")), _normalize_str(row.get("直线或耐张杆塔"))),
+            model_defaults.get("tower_type") if model_defaults else None,
+        )
+        if not tower_type or not is_tower_type_recognizable(tower_type):
+            errors.append(
+                f"第 {row_index} 行 塔号 {tower_no}：无法识别塔型（塔形为空/「直线」），"
+                f"请填写完整塔型编码（如 s35guxing）或指定带塔型的杆塔模型"
+            )
+            continue
+
+        if tower is not None:
+            key: tuple[Any, ...] = ("db", tower.id)
+        else:
+            # 文件内重复的序号/塔号归到同一组，按最终几何一起判断
+            key = seen_seq.get(seq_no) or seen_no.get(tower_no) or ("new", seq_no, tower_no)
+        seen_seq[seq_no] = key
+        seen_no[tower_no] = key
+
+        group = groups.get(key)
+        if group is None:
+            layers: dict[str, dict[str, Any]] = {}
+            if tower is not None:
+                existing_circuits = db.execute(
+                    select(TowerCircuit).where(TowerCircuit.tower_id == tower.id)
+                ).scalars().all()
+                existing_geo = _build_circuit_geometry_from_children(existing_circuits)
+                for circuit_key in _CIRCUIT_KEYS:
+                    layer = existing_geo.get(circuit_key)
+                    layers[circuit_key] = {
+                        "phase_spacing_m": dict(layer.get("phase_spacing_m") or {}) if isinstance(layer, dict) else {},
+                        "phase_height_m": dict(layer.get("phase_height_m") or {}) if isinstance(layer, dict) else {},
+                    }
+            else:
+                layers = {
+                    circuit_key: {"phase_spacing_m": {}, "phase_height_m": {}}
+                    for circuit_key in _CIRCUIT_KEYS
+                }
+            group = _TowerImportValidationGroup(
+                row_index=row_index,
+                tower_no=tower_no,
+                tower_type=tower_type,
+                layers=layers,
+            )
+            groups[key] = group
+            group_order.append(key)
+
+        # 同塔多行时最后一行塔型生效（与写库循环一致）
+        group.tower_type = tower_type
+        geometry = _build_circuit_geometry(row)
+        for circuit_key in _CIRCUIT_KEYS:
+            group.layers[circuit_key] = _merge_import_circuit_layer(
+                group.layers.get(circuit_key), geometry.get(circuit_key)
+            )
+
+    for key in group_order:
+        group = groups[key]
+        layers = group.layers
+        partial = [
+            circuit_key
+            for circuit_key in _CIRCUIT_KEYS
+            if _circuit_layer_exists(layers.get(circuit_key)) and not _circuit_layer_complete(layers.get(circuit_key))
+        ]
+        if partial:
+            for circuit_key in partial:
+                errors.append(
+                    f"第 {group.row_index} 行 塔号 {group.tower_no}：{circuit_key} 回几何不完整"
+                    f"（相中距/相高需 3+3 项全部填写）"
+                )
+            continue  # 半套几何已足以拦截，不再叠加回路数错配错误
+
+        expected = expected_circuits_for_tower(group.tower_type)
+        if expected is None:
+            continue  # 直流/特型塔无回路数约束（塔型可识别，放行）
+        actual = sum(1 for circuit_key in _CIRCUIT_KEYS if _circuit_layer_complete(layers.get(circuit_key)))
+        base_tower = {"circuit_geometry_json": {circuit_key: layers[circuit_key] for circuit_key in _CIRCUIT_KEYS}}
+        if circuit_geometry_mismatch(group.tower_type, base_tower) is not None:
+            errors.append(
+                f"第 {group.row_index} 行 塔号 {group.tower_no}：塔型「{group.tower_type}」期望 {expected} 回，"
+                f"实际导入 {actual} 回几何，请核对 I/II/III/IV 回相中距/相高或改用 {_suggested_tower_type(actual)}"
+            )
+
+    if errors:
+        total = len(errors)
+        shown = errors[:max_errors]
+        detail = (
+            f"杆塔导入校验未通过（共 {total} 处错误，以下显示前 {len(shown)} 条）：\n"
+            + "\n".join(f"{idx}. {message}" for idx, message in enumerate(shown, start=1))
+        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=localize_backend_text(detail))
+
+
 def import_line_towers_from_csv(
     db: Session,
     *,
@@ -804,17 +1003,26 @@ def import_line_towers_from_csv(
     tower_by_seq = {item.seq_no: item for item in existing_towers}
     tower_by_no = {item.tower_no: item for item in existing_towers}
 
-    first_data_row: dict[str, str] | None = None
-
+    # 先把所有数据行解析成 (行号, 行字典)，写库前整包强校验通过才进入下面的写库循环，
+    # 避免塔型/回路错配时产生半截导入。
+    parsed_rows: list[tuple[int, dict[str, str]]] = []
     for row_index, source_row in enumerate(rows[header_index + 1 :], start=header_index + 2):
         row_values = source_row + [""] * (len(header) - len(source_row))
         row = {name: row_values[idx] for idx, name in enumerate(header)}
         if all(not str(value).strip() for value in row.values()):
             continue
+        parsed_rows.append((row_index, row))
 
-        if first_data_row is None:
-            first_data_row = row
+    first_data_row = parsed_rows[0][1] if parsed_rows else None
 
+    _validate_tower_import_batch(
+        db,
+        parsed_rows=parsed_rows,
+        tower_by_seq=tower_by_seq,
+        tower_by_no=tower_by_no,
+    )
+
+    for row_index, row in parsed_rows:
         seq_no = _parse_int(row.get("序号"))
         tower_no = _normalize_str(row.get("塔号"))
         if seq_no is None or not tower_no:

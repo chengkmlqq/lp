@@ -287,6 +287,16 @@ def _parse_tower_name_loose(tower_type: str) -> str | None:
     return best
 
 
+def is_tower_type_recognizable(tower_type: str) -> bool:
+    """塔型串能否解析为已知塔型（含直流/特型；它们无回路约束但塔型本身有效）。
+
+    ``expected_circuits_for_tower`` 对「无法解析」与「直流/特型（无回路约束）」
+    都返回 None，导入强校验需要区分二者：前者拦截、后者放行但跳过回路数校验。
+    判定口径与 ``parse_tower_name`` / ``_parse_tower_name_loose`` 完全一致。
+    """
+    return parse_tower_name(tower_type) is not None or _parse_tower_name_loose(tower_type) is not None
+
+
 # 非标电压 → tzl_model 闸门用邻档（C# 无 115/230 行；塔型→EGM 程序映射与电压无关，
 # 115/230 与 110/220 同属一个绝缘配合档）。真参数见 egm_native.EGM_PARAMS 的 115/230 条目。
 _EGM_GATE_VOLTAGE: dict[int, int] = {115: 110, 230: 220}

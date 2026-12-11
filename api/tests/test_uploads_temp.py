@@ -168,9 +168,11 @@ def test_import_line_towers_via_temp_file_id(monkeypatch) -> None:
         session.commit()
 
         temp_key = "lightning/tmp/tester/abc123_towers.csv"
+        # LP-230：导入强校验要求塔型可识别且回路几何齐全（旧模板「直线」会被拦截）
         csv_content = (
-            "序号,塔号,经度,纬度,接地电阻,地闪密度,直线或耐张杆塔,杆塔模型\n"
-            "1,T001,120.1,30.1,5,3.5,直线,ZM-001\n"
+            "序号,塔号,经度,纬度,接地电阻,地闪密度,塔形,"
+            "I回上相中距m,I回中相中距m,I回下相中距m,I回上相高度m,I回中相高度m,I回下相高度m\n"
+            "1,T001,120.1,30.1,5,3.5,s35ganzi,6,5,4,30,28,26\n"
         ).encode("utf-8")
 
         monkeypatch.setattr(minio_storage, "get_object", lambda key: csv_content)
@@ -210,8 +212,11 @@ def test_import_line_towers_via_temp_file_id_xlsx(monkeypatch) -> None:
 
         workbook = Workbook()
         sheet = workbook.active
-        sheet.append(["序号", "塔号", "经度", "纬度", "接地电阻", "地闪密度", "直线或耐张杆塔", "杆塔模型"])
-        sheet.append([1, "X001", 120.1, 30.1, 5, 3.5, "直线", "ZM-001"])
+        sheet.append(
+            ["序号", "塔号", "经度", "纬度", "接地电阻", "地闪密度", "塔形",
+             "I回上相中距m", "I回中相中距m", "I回下相中距m", "I回上相高度m", "I回中相高度m", "I回下相高度m"]
+        )
+        sheet.append([1, "X001", 120.1, 30.1, 5, 3.5, "s35ganzi", 6, 5, 4, 30, 28, 26])
         buffer = BytesIO()
         workbook.save(buffer)
         workbook.close()
@@ -258,8 +263,11 @@ def test_import_line_towers_via_direct_xlsx_upload(monkeypatch) -> None:
 
         workbook = Workbook()
         sheet = workbook.active
-        sheet.append(["序号", "塔号", "接地电阻", "地闪密度"])
-        sheet.append([1, "Y001", 8, 2.1])
+        sheet.append(
+            ["序号", "塔号", "接地电阻", "地闪密度", "塔形",
+             "I回上相中距m", "I回中相中距m", "I回下相中距m", "I回上相高度m", "I回中相高度m", "I回下相高度m"]
+        )
+        sheet.append([1, "Y001", 8, 2.1, "s35ganzi", 6, 5, 4, 30, 28, 26])
         buffer = BytesIO()
         workbook.save(buffer)
         workbook.close()
