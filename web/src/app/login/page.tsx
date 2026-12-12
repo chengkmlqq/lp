@@ -223,132 +223,202 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[var(--fquiz-theme-bg-layout)] px-4 py-8">
-      <Card className="login-page-card w-full max-w-[360px]">
-        <Space direction="vertical" size={20} className="w-full">
-          <div className="flex justify-center">
+    <main className="login-page">
+      <section className="login-brand">
+        <div className="login-brand-decor" aria-hidden="true">
+          <svg
+            viewBox="0 0 900 900"
+            preserveAspectRatio="xMidYMid slice"
+            fill="none"
+            stroke="currentColor"
+            focusable="false"
+          >
+            {/* 等高线 */}
+            <g strokeWidth="1">
+              <path d="M-60 640 C 120 574, 280 682, 462 640 S 772 536, 960 606" />
+              <path d="M-60 682 C 130 616, 296 724, 480 680 S 790 572, 960 646" opacity="0.78" />
+              <path d="M-60 726 C 140 660, 310 768, 496 722 S 806 612, 960 688" opacity="0.56" />
+              <path d="M-60 300 C 150 246, 320 330, 500 288 S 800 210, 960 262" opacity="0.72" />
+              <path d="M-60 344 C 160 288, 330 374, 512 330 S 810 250, 960 304" opacity="0.5" />
+              <path d="M-60 132 C 170 92, 350 160, 540 124 S 820 66, 960 108" opacity="0.4" />
+            </g>
+            {/* 杆塔线稿 + 导线弧垂 */}
+            <g strokeWidth="1.5">
+              <path d="M170 780 L200 470 L236 470 L266 780" />
+              <path d="M200 470 L218 432 L236 470" />
+              <path d="M150 528 H286 M162 578 H274 M182 640 H254" />
+              <path d="M170 780 L266 470 M266 780 L200 470" opacity="0.72" />
+
+              <path d="M610 780 L640 470 L676 470 L706 780" />
+              <path d="M640 470 L658 432 L676 470" />
+              <path d="M590 528 H726 M602 578 H714 M622 640 H694" />
+              <path d="M610 780 L706 470 M706 780 L640 470" opacity="0.72" />
+
+              <path d="M218 432 Q 438 472 658 432" opacity="0.62" />
+              <path d="M150 528 Q 370 598 590 528" />
+              <path d="M286 528 Q 506 606 726 528" opacity="0.86" />
+              <path d="M162 578 Q 368 652 602 578" opacity="0.7" />
+              <path d="M274 578 Q 494 662 714 578" opacity="0.56" />
+              <path d="M150 528 Q 24 566 -50 544" opacity="0.6" />
+              <path d="M726 528 Q 842 574 960 546" opacity="0.6" />
+            </g>
+          </svg>
+        </div>
+
+        <div className="login-brand-inner">
+          <div className="login-brand-head">
             <img
               src={withBasePath("/favicon.ico")}
               alt={t("高压电塔图标")}
-              width={72}
-              height={72}
-              className="h-[72px] w-[72px]"
+              width={48}
+              height={48}
+              className="login-brand-logo"
             />
+            <div>
+              <p className="login-brand-name">{t("输电线路防雷评估系统")}</p>
+              <p className="login-brand-sub">TRANSMISSION LINE LIGHTNING PROTECTION</p>
+            </div>
           </div>
 
-          <Typography.Title level={3} className="!mb-0 !text-center">
-            {t("防雷计算")}
-          </Typography.Title>
+          <div className="login-brand-body">
+            <p className="login-brand-tagline">{t("雷电风险评估 · 防雷改造辅助决策")}</p>
+          </div>
 
-          <form className="space-y-4" onSubmit={handleSubmit}>
-            <Input
-              size="large"
-              value={userId}
-              prefix={<IdcardOutlined />}
-              placeholder={t("用户 ID")}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setUserId(event.currentTarget.value)}
-              autoComplete="username"
-              required
-            />
+          <p className="login-brand-foot">© 2026 {t("输电线路防雷评估系统")}</p>
+        </div>
+      </section>
 
-            <Input.Password
-              size="large"
-              value={password}
-              prefix={<LockOutlined />}
-              placeholder={t("密码")}
-              onChange={(event: ChangeEvent<HTMLInputElement>) => setPassword(event.currentTarget.value)}
-              autoComplete="current-password"
-              minLength={1}
-              maxLength={128}
-              required
-            />
+      <section className="login-panel">
+        <div className="login-panel-top">
+          <LangSwitcher lang={lang} onChange={setLang} />
+        </div>
 
-            {captchaEnabled && (
-            <div className="flex items-center gap-2">
-              <Input
-                className="flex-1"
-                size="large"
-                value={captchaCode}
-                placeholder={t("验证码")}
-                onChange={(event: ChangeEvent<HTMLInputElement>) => setCaptchaCode(event.currentTarget.value)}
-                autoComplete="off"
-                maxLength={8}
-                required
-              />
-              {captchaImage ? (
-                <button
-                  type="button"
-                  className="h-[40px] shrink-0 cursor-pointer overflow-hidden rounded border border-gray-300"
-                  onClick={() => void refreshCaptcha()}
-                  title={t("点击刷新验证码")}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={captchaImage} alt={t("验证码")} className="h-full w-[120px] object-cover" />
-                </button>
-              ) : (
-                <Button
-                  size="large"
-                  className="shrink-0"
-                  icon={<ReloadOutlined />}
-                  onClick={() => void refreshCaptcha()}
-                >
-                  {t("刷新")}
-                </Button>
-              )}
-            </div>
-          )}
+        <div className="login-panel-body">
+          <Card className="login-page-card-split">
+            <Space direction="vertical" size={20} className="w-full">
+              <div className="login-card-head">
+                <img
+                  src={withBasePath("/favicon.ico")}
+                  alt={t("高压电塔图标")}
+                  width={36}
+                  height={36}
+                  className="login-card-logo"
+                />
+                <h1 className="login-card-title">{t("登录")}</h1>
+              </div>
 
-          {smsCaptchaEnabled && (
-              <div className="space-y-4 rounded border border-gray-200 bg-gray-50/50 p-3">
+              <form className="space-y-4" onSubmit={handleSubmit}>
                 <Input
                   size="large"
-                  value={phone}
-                  placeholder={t("手机号")}
-                  onChange={(event: ChangeEvent<HTMLInputElement>) => setPhone(event.currentTarget.value)}
-                  autoComplete="tel"
-                  maxLength={20}
+                  value={userId}
+                  prefix={<IdcardOutlined />}
+                  placeholder={t("用户 ID")}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setUserId(event.currentTarget.value)}
+                  autoComplete="username"
+                  required
                 />
+
+                <Input.Password
+                  size="large"
+                  value={password}
+                  prefix={<LockOutlined />}
+                  placeholder={t("密码")}
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => setPassword(event.currentTarget.value)}
+                  autoComplete="current-password"
+                  minLength={1}
+                  maxLength={128}
+                  required
+                />
+
+                {captchaEnabled && (
                 <div className="flex items-center gap-2">
                   <Input
                     className="flex-1"
                     size="large"
-                    value={smsCode}
-                    placeholder={t("短信验证码")}
-                    onChange={(event: ChangeEvent<HTMLInputElement>) => setSmsCode(event.currentTarget.value)}
+                    value={captchaCode}
+                    placeholder={t("验证码")}
+                    onChange={(event: ChangeEvent<HTMLInputElement>) => setCaptchaCode(event.currentTarget.value)}
                     autoComplete="off"
                     maxLength={8}
+                    required
                   />
-                  <Button
-                    size="large"
-                    className="shrink-0"
-                    loading={smsSending}
-                    disabled={smsCountdown > 0}
-                    onClick={() => void handleSendSms()}
-                  >
-                    {smsCountdown > 0 ? `${smsCountdown}s` : t("获取验证码")}
-                  </Button>
+                  {captchaImage ? (
+                    <button
+                      type="button"
+                      className="h-[40px] shrink-0 cursor-pointer overflow-hidden rounded border border-gray-300"
+                      onClick={() => void refreshCaptcha()}
+                      title={t("点击刷新验证码")}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={captchaImage} alt={t("验证码")} className="h-full w-[120px] object-cover" />
+                    </button>
+                  ) : (
+                    <Button
+                      size="large"
+                      className="shrink-0"
+                      icon={<ReloadOutlined />}
+                      onClick={() => void refreshCaptcha()}
+                    >
+                      {t("刷新")}
+                    </Button>
+                  )}
                 </div>
-              </div>
-            )}
+              )}
 
-            <div className="flex items-center justify-between">
-              <Checkbox
-                checked={rememberPassword}
-                onChange={(event) => setRememberPassword(event.target.checked)}
-              >
-                {t("记住密码")}
-              </Checkbox>
-              <LangSwitcher lang={lang} onChange={setLang} />
-            </div>
+              {smsCaptchaEnabled && (
+                  <div className="space-y-4 rounded border border-gray-200 bg-gray-50/50 p-3">
+                    <Input
+                      size="large"
+                      value={phone}
+                      placeholder={t("手机号")}
+                      onChange={(event: ChangeEvent<HTMLInputElement>) => setPhone(event.currentTarget.value)}
+                      autoComplete="tel"
+                      maxLength={20}
+                    />
+                    <div className="flex items-center gap-2">
+                      <Input
+                        className="flex-1"
+                        size="large"
+                        value={smsCode}
+                        placeholder={t("短信验证码")}
+                        onChange={(event: ChangeEvent<HTMLInputElement>) => setSmsCode(event.currentTarget.value)}
+                        autoComplete="off"
+                        maxLength={8}
+                      />
+                      <Button
+                        size="large"
+                        className="shrink-0"
+                        loading={smsSending}
+                        disabled={smsCountdown > 0}
+                        onClick={() => void handleSendSms()}
+                      >
+                        {smsCountdown > 0 ? `${smsCountdown}s` : t("获取验证码")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
 
-            <Button block size="large" type="primary" htmlType="submit" loading={busy}>
-              {t("登录")}
-            </Button>
-          </form>
+                <div className="flex items-center justify-between">
+                  <Checkbox
+                    checked={rememberPassword}
+                    onChange={(event) => setRememberPassword(event.target.checked)}
+                  >
+                    {t("记住密码")}
+                  </Checkbox>
+                </div>
 
-          {error && <Alert showIcon type="error" message={error} />}
-        </Space>
-      </Card>
+                <Button block size="large" type="primary" htmlType="submit" loading={busy}>
+                  {t("登录")}
+                </Button>
+              </form>
+
+              {error && <Alert showIcon type="error" message={error} />}
+            </Space>
+          </Card>
+        </div>
+
+        <footer className="login-panel-foot">© 2026 {t("输电线路防雷评估系统")}</footer>
+      </section>
     </main>
   );
 }

@@ -1909,6 +1909,8 @@ export const EN_DICT: Record<string, string> = {
   "登录": "Log In",
   "登录后才能访问后台工作台。": "Please log in to access the admin dashboard.",
   "登录失败": "Login failed",
+  "输电线路防雷评估系统": "Transmission Line Lightning Protection Assessment System",
+  "雷电风险评估 · 防雷改造辅助决策": "Lightning risk assessment · retrofit decision support",
   "监控分组": "Monitoring Group",
   "目录": "Directory",
   "目录下载失败": "Failed to download directory",
