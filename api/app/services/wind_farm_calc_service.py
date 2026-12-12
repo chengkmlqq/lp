@@ -661,17 +661,30 @@ def list_results(
         "turbine_no": WindFarmCalcResult.turbine_no,
     }.get(sort_by, WindFarmCalcResult.seq)
     order_clause = sort_column.desc() if order.lower() == "desc" else sort_column.asc()
-    rows = (
-        db.execute(
-            select(WindFarmCalcResult)
-            .where(*filters)
-            .order_by(order_clause, WindFarmCalcResult.seq.asc())
-            .limit(limit)
-            .offset(offset)
+    # LP-241：一次带出每台风机的塔高/叶片长度，3D 预览按台缩放无需再查数据准备接口。
+    # 用 batch_id + seq 聚合子查询关联，避免 wind_data_prep_turbine 重复行放大结果。
+    turbine_geometry = (
+        select(
+            WindDataPrepTurbine.seq.label("seq"),
+            func.max(WindDataPrepTurbine.height).label("height"),
+            func.max(WindDataPrepTurbine.blade).label("blade"),
         )
-        .scalars()
-        .all()
+        .where(WindDataPrepTurbine.batch_id == job.prep_batch_id)
+        .group_by(WindDataPrepTurbine.seq)
+        .subquery()
     )
+    rows = db.execute(
+        select(
+            WindFarmCalcResult,
+            turbine_geometry.c.height,
+            turbine_geometry.c.blade,
+        )
+        .outerjoin(turbine_geometry, turbine_geometry.c.seq == WindFarmCalcResult.seq)
+        .where(*filters)
+        .order_by(order_clause, WindFarmCalcResult.seq.asc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
     return WindFarmCalcResultListResponse(
         total=int(total),
         items=[
@@ -686,8 +699,10 @@ def list_results(
                 suggestion_text=row.suggestion_text,
                 circuit_no=row.circuit_no,
                 raw_line=row.raw_line,
+                height=height,
+                blade=blade,
             )
-            for row in rows
+            for row, height, blade in rows
         ],
     )
 

@@ -86,6 +86,9 @@ class WindFarmCalcResultRow(BaseModel):
     suggestion_text: str = "无"
     circuit_no: int | None = None
     raw_line: str | None = None
+    # LP-241：数据准备批次的风机几何参数（join wind_data_prep_turbine），供 3D 预览按台缩放。
+    height: float | None = None
+    blade: float | None = None
 
 
 class WindFarmCalcResultListResponse(BaseModel):

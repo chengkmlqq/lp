@@ -748,3 +748,45 @@ def test_delete_job_still_blocks_live_task(monkeypatch) -> None:
 
     assert exc.value.status_code == 409
     assert job.is_deleted is False
+
+
+def test_list_results_carries_turbine_height_and_blade() -> None:
+    """LP-241：结果行 JOIN 数据准备批次，带出逐台 height/blade 供 3D 预览缩放。"""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import Base
+    from app.models.wind_data_prep import WindDataPrepBatch, WindDataPrepTurbine
+    from app.models.wind_farm_calc import WindFarmCalcJob, WindFarmCalcResult
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    db.add(WindDataPrepBatch(id="batch-geo", name="几何批次", status="completed"))
+    db.add_all(
+        [
+            WindDataPrepTurbine(batch_id="batch-geo", seq=1, turbine_no="A1", height=110.0, blade=85.0),
+            WindDataPrepTurbine(batch_id="batch-geo", seq=2, turbine_no="A2"),
+        ]
+    )
+    db.add(
+        WindFarmCalcJob(
+            id="job-geo",
+            name="几何计算",
+            prep_batch_id="batch-geo",
+            status="completed",
+            stage="done",
+        )
+    )
+    db.add_all(
+        [
+            WindFarmCalcResult(job_id="job-geo", seq=1, turbine_no="A1", lon=119.3, lat=25.2, value_v=1.1),
+            WindFarmCalcResult(job_id="job-geo", seq=2, turbine_no="A2", lon=119.4, lat=25.3, value_v=2.2),
+        ]
+    )
+    db.commit()
+
+    result = service.list_results(db, "job-geo")
+    assert result.total == 2
+    assert (result.items[0].height, result.items[0].blade) == (110.0, 85.0)
+    assert result.items[1].height is None and result.items[1].blade is None

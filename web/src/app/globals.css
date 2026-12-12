@@ -4060,6 +4060,212 @@ body {
   flex: 0 0 auto;
 }
 
+/* LP-241：风电场 3D 预览 Tab。画布填满 Tab 内容区，面板/图例浮在画布之上，
+   隐藏外层滚动条，画布尺寸由 ResizeObserver 自适应。 */
+.wind-detail-tabs .ant-tabs-content:has(.wind-farm-3d-preview) {
+  overflow: hidden;
+}
+
+.wind-farm-3d-preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 420px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #0b1c2c;
+}
+
+.wind-farm-3d-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.wind-farm-3d-stage canvas {
+  display: block;
+}
+
+.wind-farm-3d-tip,
+.wind-farm-3d-panel {
+  position: absolute;
+  top: 12px;
+  z-index: 2;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.7;
+  background: rgba(8, 20, 32, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 8px 12px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+.wind-farm-3d-tip {
+  left: 12px;
+  pointer-events: none;
+}
+
+.wind-farm-3d-tip strong {
+  font-size: 14px;
+}
+
+.wind-farm-3d-panel {
+  right: 12px;
+  width: 224px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+}
+
+.wind-farm-3d-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.wind-farm-3d-count-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wind-farm-3d-legend {
+  margin: 8px 0;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.wind-farm-3d-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.wind-farm-3d-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5);
+}
+
+.wind-farm-3d-legend-label {
+  flex: 1;
+}
+
+.wind-farm-3d-panel .ant-checkbox-wrapper {
+  color: #fff;
+  margin-bottom: 8px;
+}
+
+.wind-farm-3d-panel-text {
+  color: #fff;
+  font-size: 12px;
+}
+
+.wind-farm-3d-panel .ant-btn {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.wind-farm-3d-panel .ant-btn:hover:not(:disabled) {
+  color: #fff;
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.wind-farm-3d-note {
+  margin-top: 6px;
+  font-size: 12px;
+  color: rgba(226, 238, 248, 0.75);
+}
+
+.wind-farm-3d-tooltip {
+  position: absolute;
+  z-index: 4;
+  width: 210px;
+  transform: translate(-50%, -100%);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(8, 20, 32, 0.92);
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1.7;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.wind-farm-3d-tooltip-title {
+  font-size: 13px;
+  font-weight: 600;
+  padding-right: 18px;
+  margin-bottom: 2px;
+  color: #fff;
+}
+
+.wind-farm-3d-tooltip-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.wind-farm-3d-tooltip-close:hover {
+  color: #fff;
+}
+
+.wind-farm-3d-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+}
+
+.wind-farm-3d-empty {
+  padding: 12px 20px;
+  border-radius: 8px;
+  background: rgba(8, 20, 32, 0.8);
+}
+
+.wind-farm-3d-empty .ant-empty-description {
+  color: #e2e8f0;
+}
+
+.wind-farm-3d-error {
+  max-width: 420px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #fff;
+  font-size: 14px;
+}
+
+@media (max-width: 720px) {
+  .wind-farm-3d-tip {
+    display: none;
+  }
+
+  .wind-farm-3d-panel {
+    width: 180px;
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+}
+
 /* LP-83：四张预生成图按 2×2 展示，窄屏退化为单列 */
 .wind-density-image-grid {
   display: grid;

@@ -81,6 +81,10 @@ export type WindFarmCalcResultRow = {
   suggestion_text: string;
   circuit_no: number | null;
   raw_line: string | null;
+  /** 该台风机轮毂高度（m），来自数据准备批次；缺失时 3D 预览用默认值兜底。 */
+  height?: number | null;
+  /** 该台风机叶片长度（m），来自数据准备批次；缺失时 3D 预览用默认值兜底。 */
+  blade?: number | null;
 };
 
 export type WindFarmCalcResultListResponse = {

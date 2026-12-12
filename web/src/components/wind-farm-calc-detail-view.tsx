@@ -31,6 +31,7 @@ import {
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
 import { WindFarmCalcMap } from "@/components/wind-farm-calc-map";
+import { WindFarm3DPreview } from "@/components/wind-farm-3d-preview";
 import { getJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type {
@@ -279,6 +280,12 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
       label: t("风电场地图"),
       // 仅在激活时挂载，避免 Cesium 在 display:none 的隐藏面板里以 0 尺寸初始化
       children: activeTab === "map" ? <WindFarmCalcMap jobId={jobId} /> : null,
+    },
+    {
+      key: "3d",
+      label: t("3D 预览"),
+      // LP-241：同样只在激活时挂载，切走即卸载并释放 WebGL 资源
+      children: activeTab === "3d" ? <WindFarm3DPreview jobId={jobId} /> : null,
     },
   ];
 
