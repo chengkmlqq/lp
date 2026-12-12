@@ -845,7 +845,13 @@ export function AtpModelDetailTab({
                         </Button>
                       ) : null}
                     </div>
-                    {filteredFiles.length === 0 && !filesQuery.isLoading ? (
+                    {filesQuery.isLoading ? (
+                      <div style={{ textAlign: "center", minHeight: 200 }}>
+                        <Spin tip={t("加载中...")}>
+                          <div style={{ height: 160 }} />
+                        </Spin>
+                      </div>
+                    ) : filteredFiles.length === 0 ? (
                       <div style={{ padding: "24px 0" }}>
                         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无文件")} />
                       </div>
@@ -874,13 +880,21 @@ export function AtpModelDetailTab({
                       </span>
                       <Button icon={<ReloadOutlined />} onClick={() => versionsQuery.refetch()} loading={versionsQuery.isFetching} />
                     </div>
-                    <Table
-                      rowKey="id"
-                      loading={versionsQuery.isFetching}
-                      dataSource={versions}
-                      pagination={{ pageSize: 10, showSizeChanger: false }}
-                      columns={versionColumns}
-                    />
+                    {versionsQuery.isLoading ? (
+                      <div style={{ textAlign: "center", minHeight: 200 }}>
+                        <Spin tip={t("加载中...")}>
+                          <div style={{ height: 160 }} />
+                        </Spin>
+                      </div>
+                    ) : (
+                      <Table
+                        rowKey="id"
+                        loading={versionsQuery.isFetching}
+                        dataSource={versions}
+                        pagination={{ pageSize: 10, showSizeChanger: false }}
+                        columns={versionColumns}
+                      />
+                    )}
                   </div>
                 ),
               },

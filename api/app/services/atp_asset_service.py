@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import zipfile
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import timezone
 from typing import Any
@@ -395,38 +396,41 @@ def _relative_from_root(root_path: str, path: str) -> str:
 
 
 def _walk_storage_tree(driver: StorageDriver, root_path: str) -> StorageTree:
+    """一次递归列举重建目录树（替代逐目录串行 DFS）。
+
+    旧实现每进一层目录发一次 ``list_dir``；对象存储据此每个目录一次 S3 往返，
+    十几个文件也要十几秒。``list_tree`` 在驱动侧用一次（分页）请求拉全量 key，
+    这里只做内存分组，往返次数与目录深度解耦。
+    """
     normalized_root = normalize_virtual_path(root_path)
-    stack: list[tuple[str, int]] = [(normalized_root, 0)]
+    try:
+        objects = driver.list_tree(normalized_root)
+    except StoragePathNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except StorageInvalidPathError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except StorageDriverError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
     files: list[StorageObject] = []
     directories: list[str] = []
     file_paths: set[str] = set()
     dir_paths: set[str] = set()
     max_depth = 0
 
-    while stack:
-        current_path, depth = stack.pop()
-        max_depth = max(max_depth, depth)
-        try:
-            entries = driver.list_dir(current_path)
-        except StoragePathNotFoundError as exc:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-        except StorageInvalidPathError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-        except StorageDriverError as exc:
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
-
-        for entry in entries:
-            relative_path = _relative_from_root(normalized_root, entry.path)
-            if not relative_path:
-                continue
-            normalized_relative = relative_path.replace("\\", "/")
-            if entry.is_dir:
-                directories.append(normalized_relative)
-                dir_paths.add(normalized_relative)
-                stack.append((entry.path, depth + 1))
-                continue
+    for entry in objects:
+        relative_path = _relative_from_root(normalized_root, entry.path)
+        if not relative_path:
+            continue
+        normalized_relative = relative_path.replace("\\", "/")
+        if entry.is_dir:
+            directories.append(normalized_relative)
+            dir_paths.add(normalized_relative)
+            max_depth = max(max_depth, normalized_relative.count("/") + 1)
+        else:
             files.append(entry)
             file_paths.add(normalized_relative)
+            max_depth = max(max_depth, normalized_relative.count("/"))
 
     files.sort(key=lambda item: _relative_from_root(normalized_root, item.path))
     directories.sort()
@@ -2183,6 +2187,109 @@ def _version_storage_stats(db: Session, asset: AtpAssetVersion) -> tuple[int | N
     return (len(tree.files), int(sum(obj.size or 0 for obj in tree.files)))
 
 
+def _shared_list_root(paths: list[str]) -> str | None:
+    """返回能同时覆盖所有版本目录的最深公共目录；过于宽泛时返回 None。
+
+    同一维度组合的版本只是末段版本号不同，公共父目录正好是「一次列全再按前缀聚合」
+    的根节点。若版本目录分叉到 /atp-assets 的不同模型树，宁可逐版本列举，也不要
+    为几个版本把整个模型资产空间翻一遍。
+    """
+    if not paths:
+        return None
+    if len(paths) == 1:
+        return paths[0]
+    segment_lists = [path.strip("/").split("/") for path in paths]
+    shared: list[str] = []
+    for parts in zip(*segment_lists):
+        if len(set(parts)) == 1:
+            shared.append(parts[0])
+        else:
+            break
+    if not shared:
+        return None
+    candidate = "/" + "/".join(shared)
+    if normalize_virtual_path(candidate) == normalize_virtual_path(ATP_ASSET_FILES_ROOT):
+        return None
+    return candidate
+
+
+def _collect_tree_files(driver: StorageDriver, root_path: str) -> list[StorageObject] | None:
+    """列举失败返回 None（版本统计显示「-」，与旧版 _version_storage_stats 一致）。"""
+    try:
+        tree = _walk_storage_tree(driver, root_path)
+    except HTTPException:
+        return None
+    return tree.files
+
+
+def _version_storage_stats_batch(
+    db: Session,
+    assets: list[AtpAssetVersion],
+) -> dict[str, tuple[int | None, int | None]]:
+    """按挂载分组，共享前缀的版本只列一次目录，再按各版本根路径聚合。
+
+    这样版本数增加时网络往返次数不再线性增长（同维度版本共享一次列举）。
+    """
+    result: dict[str, tuple[int | None, int | None]] = {}
+    by_mount: dict[str, list[AtpAssetVersion]] = defaultdict(list)
+    for asset in assets:
+        if not asset.storage_root_path:
+            result[asset.id] = (None, None)
+        else:
+            by_mount[asset.storage_mount_code or "main"].append(asset)
+
+    for mount_code, group in by_mount.items():
+        try:
+            driver = _build_driver_or_400(_resolve_mount(db, mount_code))
+        except HTTPException:
+            for asset in group:
+                result[asset.id] = (None, None)
+            continue
+
+        roots = {
+            asset.id: normalize_virtual_path(asset.storage_root_path).rstrip("/")
+            for asset in group
+        }
+        shared_root = _shared_list_root(list(roots.values()))
+        counts: dict[str, list[int]] = {asset.id: [0, 0] for asset in group}
+        failed: set[str] = set()
+
+        if shared_root is None:
+            for asset in group:
+                files = _collect_tree_files(driver, roots[asset.id])
+                if files is None:
+                    failed.add(asset.id)
+                else:
+                    counts[asset.id] = [len(files), int(sum(obj.size or 0 for obj in files))]
+        else:
+            files = _collect_tree_files(driver, shared_root)
+            if files is None:
+                failed.update(asset.id for asset in group)
+            else:
+                ids_by_root: dict[str, list[str]] = defaultdict(list)
+                for asset in group:
+                    ids_by_root[roots[asset.id]].append(asset.id)
+                # 长路径优先，避免公共前缀短的某版本抢先把嵌套版本的文件吃掉。
+                ordered_roots = sorted(ids_by_root, key=len, reverse=True)
+                for obj in files:
+                    object_path = normalize_virtual_path(obj.path)
+                    for root in ordered_roots:
+                        if not object_path.startswith(f"{root}/"):
+                            continue
+                        size = int(obj.size or 0)
+                        for asset_id in ids_by_root[root]:
+                            counts[asset_id][0] += 1
+                            counts[asset_id][1] += size
+                        break
+
+        for asset in group:
+            if asset.id in failed:
+                result[asset.id] = (None, None)
+            else:
+                result[asset.id] = (counts[asset.id][0], counts[asset.id][1])
+    return result
+
+
 def _serialize_asset_version(asset: AtpAssetVersion, *, file_count: int | None = None, total_size: int | None = None) -> AtpAssetVersionSummary:
     return AtpAssetVersionSummary(
         id=asset.id,
@@ -2218,9 +2325,10 @@ def list_asset_versions(db: Session, *, asset_id: str) -> AtpAssetVersionListRes
         .where(*_dimension_group_conditions(asset))
         .order_by(AtpAssetVersion.create_date.desc())
     ).scalars().all()
+    stats = _version_storage_stats_batch(db, siblings)
     items: list[AtpAssetVersionSummary] = []
     for sibling in siblings:
-        file_count, total_size = _version_storage_stats(db, sibling)
+        file_count, total_size = stats.get(sibling.id, (None, None))
         items.append(_serialize_asset_version(sibling, file_count=file_count, total_size=total_size))
     return AtpAssetVersionListResponse(asset_id=asset_id, items=items, total=len(items))
 

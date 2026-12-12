@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import mimetypes
+import os
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -49,6 +50,14 @@ class StorageReadResult:
 
 class StorageDriver(Protocol):
     def list_dir(self, path: str) -> list[StorageObject]:
+        ...
+
+    def list_tree(self, path: str) -> list[StorageObject]:
+        """递归列出 path 下的全部文件与目录（虚拟路径为完整路径）。
+
+        与逐目录 ``list_dir`` 不同，对象存储实现可用一次（分页）请求拉全量 key，
+        把 N 次串行往返降为 1 次，供 ATP 文件列表/版本统计等只读场景使用。
+        """
         ...
 
     def ensure_directory(self, path: str) -> None:
@@ -186,6 +195,51 @@ class VfsStorageDriver:
                     storage_key=child_path.lstrip("/"),
                 )
             )
+        return result
+
+    def list_tree(self, path: str) -> list[StorageObject]:
+        normalized = normalize_virtual_path(path)
+        target = self._resolve_target(normalized)
+        if not target.exists():
+            raise StoragePathNotFoundError(f"Path not found: {normalized}")
+        if not target.is_dir():
+            raise StorageInvalidPathError(f"Path is not a directory: {normalized}")
+
+        result: list[StorageObject] = []
+        try:
+            for current_dir, dir_names, file_names in os.walk(target):
+                current_virtual = self._to_virtual_path(Path(current_dir))
+                for name in sorted(dir_names, key=str.lower):
+                    child_virtual = join_virtual_path(current_virtual, name)
+                    result.append(
+                        StorageObject(
+                            path=child_virtual,
+                            parent_path=current_virtual,
+                            name=name,
+                            is_dir=True,
+                            size=0,
+                            storage_key=child_virtual.lstrip("/"),
+                        )
+                    )
+                for name in sorted(file_names, key=str.lower):
+                    child = Path(current_dir) / name
+                    stat_info = child.stat()
+                    child_virtual = self._to_virtual_path(child)
+                    modified_at = datetime.fromtimestamp(stat_info.st_mtime, tz=timezone.utc)
+                    result.append(
+                        StorageObject(
+                            path=child_virtual,
+                            parent_path=current_virtual,
+                            name=name,
+                            is_dir=False,
+                            size=int(stat_info.st_size),
+                            modified_at=modified_at,
+                            mime_type=mimetypes.guess_type(name)[0],
+                            storage_key=child_virtual.lstrip("/"),
+                        )
+                    )
+        except OSError as exc:
+            raise StorageDriverError(f"VFS list tree failed for {normalized}: {exc}") from exc
         return result
 
     def ensure_directory(self, path: str) -> None:
@@ -526,6 +580,79 @@ class S3StorageDriver:
             raise StorageDriverError(f"S3 list failed: {exc}") from exc
 
         items.sort(key=lambda item: (not item.is_dir, item.name.lower()))
+        return items
+
+    def list_tree(self, path: str) -> list[StorageObject]:
+        normalized = normalize_virtual_path(path)
+        prefix = self._key_prefix_for_dir(normalized)
+
+        files: dict[str, StorageObject] = {}
+        directories: dict[str, StorageObject] = {}
+
+        def virtual_path(relative: str) -> str:
+            base = normalized.rstrip("/")
+            if relative:
+                return f"{base}/{relative}" if base else f"/{relative}"
+            return base or "/"
+
+        def register_dir(relative: str) -> None:
+            virtual = virtual_path(relative)
+            if virtual in directories:
+                return
+            parent_relative, _, name = relative.rpartition("/")
+            directories[virtual] = StorageObject(
+                path=virtual,
+                parent_path=virtual_path(parent_relative),
+                name=name,
+                is_dir=True,
+                size=0,
+                storage_key=None,
+            )
+
+        try:
+            paginator = self._client.get_paginator("list_objects_v2")
+            # No Delimiter: a single (paginated) request returns every key under
+            # prefix. Directory entries are rebuilt in memory from key segments,
+            # replacing one round-trip per directory in the old DFS list_dir walk.
+            for page in paginator.paginate(Bucket=self._bucket, Prefix=prefix):
+                for content in page.get("Contents", []):
+                    key = str(content.get("Key", ""))
+                    if not key or key == prefix:
+                        continue
+                    remainder = self._relative_to_parent(key, normalized)
+                    if not remainder:
+                        continue
+                    parts = [part for part in remainder.split("/") if part]
+                    if not parts:
+                        continue
+                    if key.endswith("/"):
+                        # Explicit directory marker: register it and its parents.
+                        for index in range(1, len(parts) + 1):
+                            register_dir("/".join(parts[:index]))
+                        continue
+                    for index in range(1, len(parts)):
+                        register_dir("/".join(parts[:index]))
+                    virtual = virtual_path("/".join(parts))
+                    if virtual in files:
+                        continue
+                    files[virtual] = StorageObject(
+                        path=virtual,
+                        parent_path=virtual_path("/".join(parts[:-1])),
+                        name=parts[-1],
+                        is_dir=False,
+                        size=int(content.get("Size", 0)),
+                        modified_at=content.get("LastModified"),
+                        etag=str(content.get("ETag", "")).strip('"') or None,
+                        mime_type=mimetypes.guess_type(parts[-1])[0],
+                        storage_key=key,
+                    )
+        except Exception as exc:  # pragma: no cover - provider specific errors
+            if _is_s3_not_found(exc):
+                raise StoragePathNotFoundError(f"Path not found: {normalized}") from exc
+            raise StorageDriverError(f"S3 list tree failed: {exc}") from exc
+
+        items = [*directories.values(), *files.values()]
+        items.sort(key=lambda item: (not item.is_dir, item.path.lower()))
         return items
 
     def ensure_directory(self, path: str) -> None:
