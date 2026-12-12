@@ -8,6 +8,10 @@
 //   描述同一风轮姿态。因此风险是「风轮姿态」级别：三片叶片必须同色，玫瑰环按
 //   120° 对称重复三次，绝不能给三片叶片分别染不同角度的颜色（物理错误）。
 // - 风速滑块只控制视觉转速；角度滑块才控制定格姿态，避免「风大=风险高」的误读。
+//
+// LP-240 把场景从陆上改为海上单风机：去掉起伏地形与云杉林，改为正弦波海面
+// （顶点位移 + 逐像素细波纹高光，仍走 MeshStandardMaterial 以保留雾与投影），
+// 基础改为单桩 + 飞溅区 + 过渡段 + 靠船平台，水线处加一圈径向渐变白沫。
 
 import { Button, Checkbox, Segmented, Slider, Tooltip } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -264,7 +268,8 @@ export function WindTurbine3DPreview({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0xbcd6e3, 0.0028 / s);
+    // LP-240：海雾蓝，保证海面远端与天空底部自然融合。
+    scene.fog = new THREE.FogExp2(0x9cc6dc, 0.0017 / s);
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 2000 * s);
     camera.position.set(-45 * s, 42 * s, 62 * s);
@@ -283,8 +288,8 @@ export function WindTurbine3DPreview({
       depthWrite: false,
       uniforms: {
         top: { value: new THREE.Color(0x1b66c4) },
-        mid: { value: new THREE.Color(0x74b4e6) },
-        bottom: { value: new THREE.Color(0xdceaf0) },
+        mid: { value: new THREE.Color(0x9cc6dc) },
+        bottom: { value: new THREE.Color(0xb8d2e0) },
       },
       vertexShader: `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `
@@ -299,7 +304,8 @@ export function WindTurbine3DPreview({
     scene.add(sky);
 
     /* ================= 光照 ================= */
-    scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x4e6b2c, 1.0));
+    // 半球光地面色改为海面反射蓝（原陆上草绿 0x4e6b2c）。
+    scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x0a3550, 1.0));
     const sun = new THREE.DirectionalLight(0xfff4de, 2.4);
     sun.position.set(70 * s, 100 * s, -50 * s);
     sun.castShadow = true;
@@ -308,81 +314,165 @@ export function WindTurbine3DPreview({
       left: -90 * s,
       right: 90 * s,
       top: 110 * s,
-      bottom: -40 * s,
+      bottom: -120 * s,
       near: 1,
       far: 320 * s,
     });
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.4;
+    // 改了正交视锥必须重算投影矩阵，否则阴影仍按默认 ±5 的小盒子计算（塔筒/机舱投不到海面）。
+    sun.shadow.camera.updateProjectionMatrix();
     scene.add(sun);
 
-    /* ================= 起伏地形 ================= */
-    const terrain = (x: number, z: number) =>
-      (Math.sin(x * 0.02) * 1.8 + Math.cos(z * 0.017) * 1.4 + Math.sin((x + z) * 0.012) * 0.9) * s;
-    const groundGeo = new THREE.PlaneGeometry(500 * s, 500 * s, 100, 100);
-    groundGeo.rotateX(-Math.PI / 2);
-    const groundPos = groundGeo.attributes.position;
-    const groundColors: number[] = [];
-    for (let i = 0; i < groundPos.count; i++) {
-      const x = groundPos.getX(i);
-      const z = groundPos.getZ(i);
-      groundPos.setY(i, terrain(x, z));
-      const color = new THREE.Color().setHSL(
-        0.24 + Math.random() * 0.03,
-        0.42,
-        0.3 + (groundPos.getY(i) / s) * 0.015,
-      );
-      groundColors.push(color.r, color.g, color.b);
-    }
-    groundGeo.setAttribute("color", new THREE.Float32BufferAttribute(groundColors, 3));
-    groundGeo.computeVertexNormals();
-    const ground = new THREE.Mesh(
-      groundGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }),
-    );
-    ground.receiveShadow = true;
-    scene.add(ground);
+    /* ================= 海面（LP-240：海上单风机） =================
+       用一块极坐标圆盘海面替换原陆上起伏地形与云杉林：
+       - 顶点着色器叠加四组正弦波（解析导数求法线），不引入新依赖；
+       - 仍用 MeshStandardMaterial，因此自动保留方向光高光、FogExp2 雾与
+         receiveShadow（塔筒/机舱在海上仍有真实投影）；
+       - 片元着色器再叠一层很淡的菲涅尔天光，避免海面成为纯色板；
+       - prefers-reduced-motion 下时间不推进，波浪静止。 */
+    const reducedMotion =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    const oceanUniforms = {
+      time: { value: 0 },
+      amp: { value: 0.6 * s },
+      pileR: { value: 10 * s },
+      tint: { value: new THREE.Color(0x86b6cd) },
+    };
+    // 圆盘半径 780s 远大于验收要求的 500×500，边缘已被雾完全吞掉，看不到海面尽头。
+    const oceanGeo = new THREE.RingGeometry(1.5 * s, 780 * s, 128, 96);
+    oceanGeo.rotateX(-Math.PI / 2);
+    const oceanMat = new THREE.MeshStandardMaterial({
+      color: 0x1b5a78,
+      roughness: 0.16,
+      metalness: 0.1,
+    });
+    oceanMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = oceanUniforms.time;
+      shader.uniforms.uAmp = oceanUniforms.amp;
+      shader.uniforms.uPileR = oceanUniforms.pileR;
+      shader.uniforms.uTint = oceanUniforms.tint;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec2 vOceanXZ;
+          uniform float uTime;
+          uniform float uAmp;
+          uniform float uPileR;
+          float oceanWave(vec2 p, float t) {
+            float h = 0.0;
+            h += sin(p.x * 0.075 + t * 0.85) * 0.55;
+            h += sin(p.y * 0.115 - t * 1.05) * 0.34;
+            h += sin((p.x + p.y) * 0.062 + t * 0.62) * 0.26;
+            h += sin((p.x - p.y) * 0.165 - t * 1.45) * 0.12;
+            // 单桩附近波高收敛，水线才不会淹没白沫环。
+            float damp = mix(0.18, 1.0, smoothstep(0.25 * uPileR, uPileR, length(p)));
+            return h * uAmp * damp;
+          }
+          vec2 oceanSlope(vec2 p, float t) {
+            float dx = 0.075 * cos(p.x * 0.075 + t * 0.85) * 0.55
+                     + 0.062 * cos((p.x + p.y) * 0.062 + t * 0.62) * 0.26
+                     + 0.165 * cos((p.x - p.y) * 0.165 - t * 1.45) * 0.12;
+            float dz = 0.115 * cos(p.y * 0.115 - t * 1.05) * 0.34
+                     + 0.062 * cos((p.x + p.y) * 0.062 + t * 0.62) * 0.26
+                     - 0.165 * cos((p.x - p.y) * 0.165 - t * 1.45) * 0.12;
+            float dampS = mix(0.18, 1.0, smoothstep(0.25 * uPileR, uPileR, length(p)));
+            return vec2(dx, dz) * uAmp * dampS;
+          }`,
+        )
+        .replace(
+          "#include <beginnormal_vertex>",
+          `#include <beginnormal_vertex>
+          vec2 oceanSlopeXZ = oceanSlope(position.xz, uTime);
+          objectNormal = normalize(vec3(-oceanSlopeXZ.x, 1.0, -oceanSlopeXZ.y));`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          vOceanXZ = position.xz;
+          transformed.y += oceanWave(position.xz, uTime);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          uniform vec3 uTint;
+          uniform float uTime;
+          uniform float uAmp;
+          uniform float uPileR;
+          varying vec2 vOceanXZ;`,
+        )
+        .replace(
+          "#include <normal_fragment_begin>",
+          `#include <normal_fragment_begin>
+          {
+            // 逐像素细波纹：只扰动法线制造碎光，不改变几何，避免顶点不足导致锯齿。
+            vec2 rp = vOceanXZ;
+            float rt = uTime;
+            float rc = cos((rp.x + rp.y) * 0.62 - rt * 1.7) * 0.5;
+            vec2 rslope = vec2(
+              0.8 * cos(rp.x * 0.82 + rt * 2.1) + rc,
+              0.9 * cos(rp.y * 0.94 - rt * 2.4) + rc
+            ) * uAmp * 0.13;
+            vec3 worldNormal = normalize(vec3(-rslope.x, 1.0, -rslope.y));
+            normal = normalize(
+              normal + (viewMatrix * vec4(worldNormal - vec3(0.0, 1.0, 0.0), 0.0)).xyz
+            );
+          }`,
+        )
+        .replace(
+          "#include <dithering_fragment>",
+          `#include <dithering_fragment>
+          float oceanFresnel = pow(
+            1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0),
+            3.0
+          );
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, uTint, oceanFresnel * 0.26);`,
+        );
+    };
+    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    ocean.position.y = 0;
+    ocean.receiveShadow = true;
+    scene.add(ocean);
 
-    /* ================= 云杉林（实例化） ================= */
-    const trunkGeo = new THREE.CylinderGeometry(0.18 * s, 0.28 * s, 1.6 * s, 5);
-    trunkGeo.translate(0, 0.8 * s, 0);
-    const coneGeo = new THREE.ConeGeometry(1 * s, 3.2 * s, 8);
-    coneGeo.translate(0, 1.6 * s, 0);
-    const trunks = new THREE.InstancedMesh(
-      trunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x4a3423, roughness: 1 }),
-      600,
-    );
-    const cones = new THREE.InstancedMesh(
-      coneGeo,
-      new THREE.MeshStandardMaterial({ color: 0x1e4720, roughness: 1, flatShading: true }),
-      1200,
-    );
-    const dummy = new THREE.Object3D();
-    let k = 0;
-    while (k < 600) {
-      const x = (Math.random() - 0.5) * 300 * s;
-      const z = (Math.random() - 0.5) * 300 * s;
-      if (Math.hypot(x, z) < 32 * s) continue; // 风机周围留空
-      const y = terrain(x, z);
-      const scale = 0.8 + Math.random() * 1.0;
-      dummy.position.set(x, y, z);
-      dummy.scale.set(scale, scale, scale);
-      dummy.rotation.y = Math.random() * 6.28;
-      dummy.updateMatrix();
-      trunks.setMatrixAt(k, dummy.matrix);
-      for (let j = 0; j < 2; j++) {
-        const taper = 1 - j * 0.42;
-        dummy.position.set(x, y + 1.5 * scale * s + j * 1.5 * scale * s, z);
-        dummy.scale.set(scale * taper, scale * (1 - j * 0.25), scale * taper);
-        dummy.updateMatrix();
-        cones.setMatrixAt(k * 2 + j, dummy.matrix);
-      }
-      k++;
+    /* ================= 桩基水线白沫 =================
+       径向渐变的 CanvasTexture（不引入依赖），中心透明、桩边最亮、向外淡出，
+       形成一圈贴在水线上的白沫；动画里做极轻微呼吸缩放。 */
+    let foamTexture: THREE.CanvasTexture | null = null;
+    let foam: THREE.Mesh | null = null;
+    const foamCanvas = document.createElement("canvas");
+    foamCanvas.width = foamCanvas.height = 128;
+    const foamCtx = foamCanvas.getContext("2d");
+    if (foamCtx) {
+      // 平面半宽 5.5s、桩半径 2s → 高亮环落在 0.36 处，正好贴住单桩外壁。
+      const grad = foamCtx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, "rgba(255,255,255,0)");
+      grad.addColorStop(0.3, "rgba(255,255,255,0)");
+      grad.addColorStop(0.36, "rgba(255,255,255,0.9)");
+      grad.addColorStop(0.44, "rgba(232,246,255,0.45)");
+      grad.addColorStop(0.62, "rgba(232,246,255,0.12)");
+      grad.addColorStop(1, "rgba(232,246,255,0)");
+      foamCtx.fillStyle = grad;
+      foamCtx.fillRect(0, 0, 128, 128);
+      foamTexture = new THREE.CanvasTexture(foamCanvas);
+      foamTexture.colorSpace = THREE.SRGBColorSpace;
+      const foamGeo = new THREE.PlaneGeometry(11 * s, 11 * s);
+      foamGeo.rotateX(-Math.PI / 2);
+      foam = new THREE.Mesh(
+        foamGeo,
+        new THREE.MeshBasicMaterial({
+          map: foamTexture,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+          fog: true,
+        }),
+      );
+      foam.position.y = 0.32 * s;
+      foam.renderOrder = 1;
+      scene.add(foam);
     }
-    trunks.castShadow = true;
-    cones.castShadow = true;
-    scene.add(trunks, cones);
 
     /* ================= 漂移云朵 ================= */
     const cloudMat = new THREE.MeshStandardMaterial({
@@ -424,28 +514,48 @@ export function WindTurbine3DPreview({
     const paint = new THREE.MeshStandardMaterial({ color: 0xf4f6f7, roughness: 0.5, metalness: 0.04 });
     const metal = new THREE.MeshStandardMaterial({ color: 0x3c4147, roughness: 0.65, metalness: 0.5 });
 
-    // 1. 混凝土基础 + 防雨裙
-    const foundation = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.6 * s, 5 * s, 1.6 * s, 28),
-      new THREE.MeshStandardMaterial({ color: 0x9d9c96, roughness: 1 }),
+    // 1. 海上基础：单桩 + 飞溅区防腐段 + 过渡段（原陆上混凝土圆台/防雨裙已移除）
+    const steel = new THREE.MeshStandardMaterial({ color: 0x76858e, roughness: 0.52, metalness: 0.6 });
+    const splashPaint = new THREE.MeshStandardMaterial({ color: 0x2f4f5c, roughness: 0.85, metalness: 0.15 });
+    // 单桩：从水下 -13.7s 一直伸到水面以上 1.35s，半径约 2s（原混凝土台宽 5s）。
+    const monopile = new THREE.Mesh(
+      new THREE.CylinderGeometry(2 * s, 2.05 * s, 15 * s, 32),
+      steel,
     );
-    foundation.position.y = 0.8 * s;
-    foundation.castShadow = foundation.receiveShadow = true;
-    turbine.add(foundation);
-    const plinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.9 * s, 3.2 * s, 1 * s, 24),
-      new THREE.MeshStandardMaterial({ color: 0xb9b7b0, roughness: 1 }),
+    monopile.position.y = -6.15 * s;
+    monopile.castShadow = monopile.receiveShadow = true;
+    turbine.add(monopile);
+    // 飞溅区（潮差段）深色防腐涂层，让水线位置有层次。
+    const splashZone = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.04 * s, 2.07 * s, 2.6 * s, 32),
+      splashPaint,
     );
-    plinth.position.y = 2 * s;
-    plinth.castShadow = plinth.receiveShadow = true;
-    turbine.add(plinth);
-    const skirt = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.75 * s, 3 * s, 0.7 * s, 24),
-      paint,
+    splashZone.position.y = -0.1 * s;
+    splashZone.castShadow = true;
+    turbine.add(splashZone);
+    // 过渡段：单桩顶部收分到塔筒底径（2.6s），顶面与塔筒起点 2.9s 对齐。
+    const transition = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.6 * s, 2.15 * s, 1.7 * s, 32),
+      steel,
     );
-    skirt.position.y = 2.6 * s;
-    skirt.castShadow = true;
-    turbine.add(skirt);
+    transition.position.y = 2.05 * s;
+    transition.castShadow = transition.receiveShadow = true;
+    turbine.add(transition);
+    // 靠船平台：过渡段外侧一圈格栅（用环而不是圆盘，避免从上方挡住水线白沫）。
+    const boatLandingGeo = new THREE.RingGeometry(2.62 * s, 3.45 * s, 32);
+    boatLandingGeo.rotateX(-Math.PI / 2);
+    const boatLanding = new THREE.Mesh(
+      boatLandingGeo,
+      new THREE.MeshStandardMaterial({
+        color: 0xc3c9cc,
+        roughness: 0.75,
+        metalness: 0.3,
+        side: THREE.DoubleSide,
+      }),
+    );
+    boatLanding.position.y = 1.55 * s;
+    boatLanding.castShadow = true;
+    turbine.add(boatLanding);
 
     // 2. 塔筒：三段锥管 + 法兰环缝 + 爬梯/防坠笼 + 检修平台 + 航空警示灯
     const radiusAt = (y: number) => 2.6 * s + (1.5 * s - 2.6 * s) * (y / towerH);
@@ -914,6 +1024,14 @@ export function WindTurbine3DPreview({
       yaw.rotation.y = Math.sin(yawAngle) * 0.25;
       blink += dt;
       beaconMat.emissiveIntensity = Math.sin(blink * 4) > 0.6 ? 3.0 : 0.4;
+      // 海浪只推进时间（顶点位移在 GPU 完成），reduced-motion 下保持静止。
+      if (!reducedMotion) {
+        oceanUniforms.time.value += dt * 0.9;
+        if (foam) {
+          const breathe = 1 + Math.sin(oceanUniforms.time.value * 0.9) * 0.03;
+          foam.scale.set(breathe, 1, breathe);
+        }
+      }
       for (const cloud of clouds) {
         cloud.position.x += cloud.userData.speed * dt * 2.5;
         if (cloud.position.x > 280 * s) cloud.position.x = -280 * s;
@@ -946,6 +1064,7 @@ export function WindTurbine3DPreview({
       });
       geometries.forEach((geometry) => geometry.dispose());
       materials.forEach((material) => material.dispose());
+      foamTexture?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
