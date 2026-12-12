@@ -3940,6 +3940,77 @@ body {
   font-size: 12px;
 }
 
+/* LP-244：接闪器显示开关与 6 处点位图例（点选高亮对应叶片）。 */
+.wind-turbine-3d-receptor-panel {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.wind-turbine-3d-receptor-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.wind-turbine-3d-receptor-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  font-size: 10px;
+  cursor: help;
+  opacity: 0.85;
+}
+
+.wind-turbine-3d-receptor-legend {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+
+.wind-turbine-3d-receptor-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.18);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wind-turbine-3d-receptor-chip:hover {
+  border-color: rgba(255, 170, 80, 0.9);
+  background: rgba(255, 122, 42, 0.22);
+}
+
+.wind-turbine-3d-receptor-chip.active {
+  border-color: #ff9a3c;
+  background: rgba(255, 122, 42, 0.4);
+  box-shadow: 0 0 6px rgba(255, 122, 42, 0.45);
+}
+
+.wind-turbine-3d-receptor-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff6a1a;
+  box-shadow: 0 0 6px 2px rgba(255, 80, 20, 0.85);
+}
+
 .wind-turbine-3d-info {
   position: absolute;
   left: 12px;

@@ -54,6 +54,18 @@ const HUB_OFFSET = 2.8;
 const PERIOD = 120;
 const BIN_DEG = 10;
 const BIN_COUNT = PERIOD / BIN_DEG;
+/** 接闪器展向位置比例（0=叶根，1=叶尖），按机型参数化，便于以后调整。 */
+const RECEPTOR_TIP_RATIO = 1.0;
+const RECEPTOR_BLADE_RATIO = 0.72;
+/** 叶片接闪器在翼型弦向的落点（0=前缘，1=后缘），取最大厚度附近。 */
+const RECEPTOR_CHORD_FRACTION = 0.3;
+/** 叶片接闪器沿上表面外法线抬升量（相对场景缩放 s），避免被叶片吞掉。 */
+const RECEPTOR_SURFACE_OFFSET = 0.22;
+/** 接闪器引线终点相对标识点沿法线的延伸长度（相对 s）。 */
+const RECEPTOR_LEADER_LEN = 1.7;
+/** 三片叶片的相位标签。 */
+const BLADE_PHASES = ["A", "B", "C"] as const;
+type ReceptorSelection = { kind: "tip" | "blade"; blade: number } | null;
 const EMPTY_POINTS: WindTurbineRatePoint[] = [];
 const EMPTY_RISK_DATA: RiskData = {
   points: EMPTY_POINTS,
@@ -150,6 +162,85 @@ function airfoil(n = 24): { upper: Array<[number, number]>; lower: Array<[number
   return { upper, lower };
 }
 
+/** 叶片展向 ratio 处的截面参数，与叶片网格生成共用同一套公式，保证接闪器锚点贴合真实表面。 */
+function bladeSectionAt(ratio: number, s: number, bladeLen: number) {
+  const rootR = 1.45 * s;
+  const r = rootR + ratio * (bladeLen - rootR);
+  let chord: number;
+  if (ratio < 0.06) {
+    chord = (2.9 * Math.sqrt(ratio / 0.06) * 0.8 + (1.6 * ratio) / 0.06) * s;
+  } else {
+    const u = (ratio - 0.06) / 0.94;
+    chord = (3.6 * (1 - Math.pow(u, 1.5)) + 0.25) * (1 - 0.35 * Math.pow(u, 4)) * s;
+  }
+  const thick = ratio < 0.06 ? 1 : 0.18 + 0.1 * Math.pow((ratio - 0.06) / 0.94, 0.7);
+  const twist = THREE.MathUtils.degToRad(32 * Math.pow(1 - ratio, 1.3) + 2);
+  const prebend = 2.6 * s * (bladeLen / DEFAULT_BLADE_LEN) * ratio ** 2.3;
+  return { r, chord, thick, twist, prebend };
+}
+
+/**
+ * 翼型上表面锚点（叶片局部坐标：X=弦向+预弯，Y=展向，Z=厚度）。
+ * 沿上表面外法线抬升 offset，避免标识被叶片表面吞掉。
+ */
+function bladeUpperSurface(
+  ratio: number,
+  chordFraction: number,
+  af: ReturnType<typeof airfoil>,
+  s: number,
+  bladeLen: number,
+  offset: number,
+): THREE.Vector3 {
+  const { r, chord, thick, twist, prebend } = bladeSectionAt(ratio, s, bladeLen);
+  const upper = af.upper;
+  let idx = 0;
+  for (let i = 1; i < upper.length; i++) {
+    if (Math.abs(upper[i][0] - chordFraction) < Math.abs(upper[idx][0] - chordFraction)) idx = i;
+  }
+  // 与叶片网格一致的 2D 翼型 → 3D 截面映射。
+  const toLocal = ([ax, ay]: [number, number]): [number, number] => [
+    (ax - 0.32) * chord,
+    ay * chord * (thick / 0.18),
+  ];
+  const [x, y] = toLocal(upper[idx]);
+  const [x0, y0] = toLocal(upper[Math.max(0, idx - 1)]);
+  const [x1, y1] = toLocal(upper[Math.min(upper.length - 1, idx + 1)]);
+  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+  // 上表面外法线 = 切线逆时针旋转 90°，并始终指向厚度正侧。
+  let nx = -(y1 - y0) / len;
+  let ny = (x1 - x0) / len;
+  if (ny < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const c = Math.cos(twist);
+  const sn = Math.sin(twist);
+  return new THREE.Vector3(
+    x * c - y * sn + prebend + (nx * c - ny * sn) * offset,
+    r,
+    x * sn + y * c + (nx * sn + ny * c) * offset,
+  );
+}
+
+/** 在 canvas 上绘制接闪器标签纹理（3D 精灵随叶片运动，始终朝向相机）。 */
+function drawReceptorLabel(canvas: HTMLCanvasElement, text: string): void {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = "rgba(8, 18, 32, 0.82)";
+  ctx.fillRect(6, 8, w - 12, h - 16);
+  ctx.strokeStyle = "rgba(255, 170, 80, 0.95)";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(6, 8, w - 12, h - 16);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 30px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, w / 2, h / 2);
+}
+
 /**
  * 单风机 3D 预览画布。
  * 模型比例由任务参数驱动：塔高 = 轮毂高度 - 2.8m，叶片长度直接取任务值，
@@ -181,13 +272,28 @@ export function WindTurbine3DPreview({
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(false);
   const [initFailed, setInitFailed] = useState(false);
+  const [showReceptors, setShowReceptors] = useState(true);
+  const [activeReceptor, setActiveReceptor] = useState<ReceptorSelection>(null);
+  // 接闪器状态放 ref，开关/高亮/语言切换只更新已建场景，不重建 WebGL 上下文。
+  const showReceptorsRef = useRef(true);
+  const activeReceptorRef = useRef<ReceptorSelection>(null);
 
   const riskData = useMemo<RiskData>(
     () => ({ points, minRate, maxRate, minTheta, maxTheta }),
     [points, minRate, maxRate, minTheta, maxTheta],
   );
   const riskDataRef = useRef<RiskData>(EMPTY_RISK_DATA);
-  const sceneApiRef = useRef<{ applyRiskData: (data: RiskData) => void } | null>(null);
+  const receptorLabels = useMemo(
+    () => ({ tip: t("叶尖接闪器"), blade: t("叶片接闪器") }),
+    [t],
+  );
+  const receptorLabelsRef = useRef(receptorLabels);
+  const sceneApiRef = useRef<{
+    applyRiskData: (data: RiskData) => void;
+    setReceptorsVisible: (visible: boolean) => void;
+    setHighlightedBlade: (blade: number | null) => void;
+    setReceptorLabels: (labels: { tip: string; blade: string }) => void;
+  } | null>(null);
 
   const towerH = clamp(
     hubHeight != null && Number.isFinite(hubHeight) && hubHeight > 10
@@ -752,25 +858,13 @@ export function WindTurbine3DPreview({
     // 6. 三片真翼型叶片：弦长渐变 + 扭角 + 预弯 + 叶尖警示色（顶点着色）
     //    三片叶片共享 bladeMat：风险着色只改 material.color，三片同步、绝不各自异色。
     const af = airfoil();
-    const rootR = 1.45 * s;
     const sections = 14;
     const positions: number[] = [];
     const indices: number[] = [];
     let vertexCount = 0;
-    const prebendAt = (ratio: number) => 2.6 * s * (bladeLen / DEFAULT_BLADE_LEN) * ratio ** 2.3;
     for (let i = 0; i <= sections; i++) {
       const ratio = i / sections; // 0=叶根 1=叶尖
-      const r = rootR + ratio * (bladeLen - rootR);
-      let chord: number;
-      if (ratio < 0.06) {
-        chord = (2.9 * Math.sqrt(ratio / 0.06) * 0.8 + (1.6 * ratio) / 0.06) * s;
-      } else {
-        const u = (ratio - 0.06) / 0.94;
-        chord = (3.6 * (1 - Math.pow(u, 1.5)) + 0.25) * (1 - 0.35 * Math.pow(u, 4)) * s;
-      }
-      const thick = ratio < 0.06 ? 1 : 0.18 + 0.1 * Math.pow((ratio - 0.06) / 0.94, 0.7);
-      const twist = THREE.MathUtils.degToRad(32 * Math.pow(1 - ratio, 1.3) + 2);
-      const prebend = prebendAt(ratio);
+      const { r, chord, thick, twist, prebend } = bladeSectionAt(ratio, s, bladeLen);
       const ring = af.upper.concat(af.lower.slice(1, -1).reverse());
       for (const [ax, ay] of ring) {
         const x = (ax - 0.32) * chord;
@@ -792,7 +886,7 @@ export function WindTurbine3DPreview({
       }
       vertexCount += n;
     }
-    positions.push(prebendAt(1), bladeLen, 0);
+    positions.push(bladeSectionAt(1, s, bladeLen).prebend, bladeLen, 0);
     const tipIndex = vertexCount;
     vertexCount++;
     const lastRingSize = af.upper.length + af.lower.length - 2;
@@ -847,6 +941,147 @@ export function WindTurbine3DPreview({
       cuffGroup.add(bolts);
       rotor.add(cuffGroup);
     }
+
+    /* ================= 接闪器（LP-244）：叶尖 + 叶片上表面，共 6 处 =================
+       标识挂在 rotor 下、与对应叶片同 rotation.z 的坐标系里，随叶片与转子自转
+       同步运动；只做视觉标识，不参与风险着色。 */
+    const receptorRoot = new THREE.Group();
+    rotor.add(receptorRoot);
+    const receptorCoreGeo = new THREE.SphereGeometry(0.42 * s, 14, 10);
+    const receptorGlowGeo = new THREE.SphereGeometry(0.78 * s, 12, 8);
+    // 自发光暖色（橙红），与叶尖原有的黄色警示色区分。
+    const receptorCoreMat = new THREE.MeshStandardMaterial({
+      color: 0xff6a1a,
+      emissive: 0xff3b0c,
+      emissiveIntensity: 2.2,
+      roughness: 0.25,
+      metalness: 0.35,
+    });
+    const receptorGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff7a2a,
+      transparent: true,
+      opacity: 0.28,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const leaderMat = new THREE.LineBasicMaterial({
+      color: 0xffc79a,
+      transparent: true,
+      opacity: 0.85,
+      depthTest: false,
+    });
+    const labelEntries: Array<{
+      canvas: HTMLCanvasElement;
+      texture: THREE.CanvasTexture;
+      kind: "tip" | "blade";
+      phase: number;
+    }> = [];
+    const receptorCores: THREE.Mesh[][] = [[], [], []];
+    const makeReceptorLabel = (kind: "tip" | "blade", phase: number, position: THREE.Vector3) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 88;
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const label = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false }),
+      );
+      label.position.copy(position);
+      label.scale.set(9.6 * s, 1.76 * s, 1);
+      label.renderOrder = 12;
+      return { canvas, texture, label };
+    };
+    const tipSection = bladeSectionAt(RECEPTOR_TIP_RATIO, s, bladeLen);
+    for (let blade = 0; blade < 3; blade++) {
+      const bladeFrame = new THREE.Group();
+      bladeFrame.rotation.z = blade * 2.0944;
+      receptorRoot.add(bladeFrame);
+
+      // 叶尖接闪器：(prebendAt(1), bladeLen, 0)；引线向叶尖上方引出。
+      const tipPos = new THREE.Vector3(tipSection.prebend, bladeLen, 0);
+      // 叶片接闪器：翼型上表面法线外移；引线沿同一法线延伸。
+      const bladePos = bladeUpperSurface(
+        RECEPTOR_BLADE_RATIO,
+        RECEPTOR_CHORD_FRACTION,
+        af,
+        s,
+        bladeLen,
+        RECEPTOR_SURFACE_OFFSET * s,
+      );
+      const leaderEnd = bladeUpperSurface(
+        RECEPTOR_BLADE_RATIO,
+        RECEPTOR_CHORD_FRACTION,
+        af,
+        s,
+        bladeLen,
+        (RECEPTOR_SURFACE_OFFSET + RECEPTOR_LEADER_LEN) * s,
+      );
+      const spots = [
+        {
+          kind: "tip" as const,
+          pos: tipPos,
+          end: tipPos.clone().add(new THREE.Vector3(0, RECEPTOR_LEADER_LEN * s, 0)),
+        },
+        { kind: "blade" as const, pos: bladePos, end: leaderEnd },
+      ];
+      for (const spot of spots) {
+        const core = new THREE.Mesh(receptorCoreGeo, receptorCoreMat);
+        core.position.copy(spot.pos);
+        core.renderOrder = 8;
+        const glow = new THREE.Mesh(receptorGlowGeo, receptorGlowMat);
+        glow.position.copy(spot.pos);
+        glow.renderOrder = 7;
+        bladeFrame.add(glow, core);
+        receptorCores[blade].push(core);
+        const leader = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([spot.pos.clone(), spot.end.clone()]),
+          leaderMat,
+        );
+        leader.renderOrder = 9;
+        bladeFrame.add(leader);
+        const { canvas, texture, label } = makeReceptorLabel(spot.kind, blade, spot.end);
+        bladeFrame.add(label);
+        labelEntries.push({ canvas, texture, kind: spot.kind, phase: blade });
+      }
+    }
+    // 初始化标签文本；语言切换时由 setReceptorLabels 重绘，不重建场景。
+    const paintReceptorLabels = (labels: { tip: string; blade: string }) => {
+      for (const entry of labelEntries) {
+        const text = `${entry.kind === "tip" ? labels.tip : labels.blade} ${BLADE_PHASES[entry.phase]}`;
+        drawReceptorLabel(entry.canvas, text);
+        entry.texture.needsUpdate = true;
+      }
+    };
+    paintReceptorLabels(receptorLabelsRef.current);
+    receptorRoot.visible = showReceptorsRef.current;
+
+    // 点选图例时高亮对应叶片：复用叶片几何叠加暖色半透明层，并放大该叶片标识。
+    const bladeHighlightMat = new THREE.MeshStandardMaterial({
+      color: 0xffb74d,
+      emissive: 0xff7a00,
+      emissiveIntensity: 1.1,
+      transparent: true,
+      opacity: 0.4,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const bladeHighlight = new THREE.Mesh(bladeGeo, bladeHighlightMat);
+    bladeHighlight.visible = false;
+    bladeHighlight.renderOrder = 6;
+    rotor.add(bladeHighlight);
+    const applyHighlight = (blade: number | null) => {
+      const on = blade != null && blade >= 0 && blade < 3;
+      bladeHighlight.visible = on;
+      if (on) bladeHighlight.rotation.z = blade * 2.0944;
+      for (let i = 0; i < receptorCores.length; i++) {
+        const scale = on && i === blade ? 1.7 : 1;
+        for (const core of receptorCores[i]) core.scale.setScalar(scale);
+      }
+    };
+    applyHighlight(activeReceptorRef.current?.blade ?? null);
 
     /* ================= 风险玫瑰环（LP-173 核心） =================
        轮毂处、半径 = 叶片长度 R 的半透明极坐标环。把 0–110° 的 12 档色带
@@ -952,6 +1187,11 @@ export function WindTurbine3DPreview({
         placeDots(minDots, data.minTheta);
         for (const mark of highlights) mark.visible = false;
       },
+      setReceptorsVisible: (visible) => {
+        receptorRoot.visible = visible;
+      },
+      setHighlightedBlade: applyHighlight,
+      setReceptorLabels: paintReceptorLabels,
     };
     sceneApiRef.current.applyRiskData(riskDataRef.current);
 
@@ -1064,6 +1304,7 @@ export function WindTurbine3DPreview({
       });
       geometries.forEach((geometry) => geometry.dispose());
       materials.forEach((material) => material.dispose());
+      labelEntries.forEach((entry) => entry.texture.dispose());
       foamTexture?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -1078,6 +1319,22 @@ export function WindTurbine3DPreview({
     riskDataRef.current = riskData;
     sceneApiRef.current?.applyRiskData(riskData);
   }, [riskData]);
+
+  // 接闪器开关 / 叶片高亮 / 语言标签：直接更新已建场景。
+  useEffect(() => {
+    showReceptorsRef.current = showReceptors;
+    sceneApiRef.current?.setReceptorsVisible(showReceptors);
+  }, [showReceptors]);
+
+  useEffect(() => {
+    activeReceptorRef.current = activeReceptor;
+    sceneApiRef.current?.setHighlightedBlade(activeReceptor?.blade ?? null);
+  }, [activeReceptor]);
+
+  useEffect(() => {
+    receptorLabelsRef.current = receptorLabels;
+    sceneApiRef.current?.setReceptorLabels(receptorLabels);
+  }, [receptorLabels]);
 
   // 定格模式下由 React 渲染游标与读数；扫描模式由动画循环直接写 DOM。
   useEffect(() => {
@@ -1193,6 +1450,49 @@ export function WindTurbine3DPreview({
           <Button size="small" disabled={!display.hasData} onClick={() => jumpTo("min")}>
             {t("跳到最小风险角")}
           </Button>
+        </div>
+        <div className="wind-turbine-3d-receptor-panel">
+          <Checkbox
+            checked={showReceptors}
+            onChange={(event) => {
+              setShowReceptors(event.target.checked);
+              if (!event.target.checked) setActiveReceptor(null);
+            }}
+          >
+            {t("显示接闪器")}
+          </Checkbox>
+          {showReceptors ? (
+            <>
+              <div className="wind-turbine-3d-receptor-title">
+                <span>{t("接闪器（6 处）")}</span>
+                <Tooltip title={t("点选高亮对应叶片")}>
+                  <span className="wind-turbine-3d-receptor-hint">?</span>
+                </Tooltip>
+              </div>
+              <div className="wind-turbine-3d-receptor-legend">
+                {(["tip", "blade"] as const).flatMap((kind) =>
+                  BLADE_PHASES.map((phase, blade) => {
+                    const active = activeReceptor?.kind === kind && activeReceptor.blade === blade;
+                    return (
+                      <button
+                        type="button"
+                        key={`${kind}-${blade}`}
+                        className={`wind-turbine-3d-receptor-chip${active ? " active" : ""}`}
+                        onClick={() =>
+                          setActiveReceptor((prev) =>
+                            prev?.kind === kind && prev.blade === blade ? null : { kind, blade },
+                          )
+                        }
+                      >
+                        <span className="wind-turbine-3d-receptor-dot" />
+                        {t(kind === "tip" ? "叶尖接闪器" : "叶片接闪器")} {phase}
+                      </button>
+                    );
+                  }),
+                )}
+              </div>
+            </>
+          ) : null}
         </div>
       </div>
       <div className="wind-turbine-3d-info">

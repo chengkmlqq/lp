@@ -3401,6 +3401,13 @@ export const EN_DICT: Record<string, string> = {
     "Snapped to nearest computed angle; color and value are both shown",
   "暂无风险数据，计算完成后展示": "No risk data yet; available after the calculation completes",
 
+  // ── LP-244 单风机 3D 预览接闪器标识 ──
+  "显示接闪器": "Show lightning receptors",
+  "接闪器（6 处）": "Receptors (6)",
+  "叶尖接闪器": "Blade-tip receptor",
+  "叶片接闪器": "Blade-surface receptor",
+  "点选高亮对应叶片": "Click a receptor to highlight its blade",
+
   // ── LP-178 地闪密度统计（风电场）页：t() 消费但原误放在 MENU_LABELS_EN 的词条 ──
   "下载该图": "Download this image",
   "中心纬度": "Center latitude",
