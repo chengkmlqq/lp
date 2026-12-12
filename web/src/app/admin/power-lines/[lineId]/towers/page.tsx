@@ -414,7 +414,7 @@ export default function AdminPowerLineTowersPage() {
       </div>
 
       <div className="admin-filter-bar">
-        <Form layout="inline" className="flex flex-wrap items-center gap-2">
+        <Form layout="inline" className="flex flex-wrap items-center">
           <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
             <Input
               value={towerKeyword}
@@ -431,7 +431,7 @@ export default function AdminPowerLineTowersPage() {
               onChange={(value) => setTowerTypeFilter(value)}
             />
           </Form.Item>
-          <Form.Item style={{ marginBottom: 0, marginRight: 0 }}>
+          <Form.Item style={{ marginBottom: 0 }}>
             <Button
               htmlType="button"
               icon={<SearchOutlined />}
@@ -442,18 +442,22 @@ export default function AdminPowerLineTowersPage() {
               {t("查询")}
             </Button>
           </Form.Item>
-          <Form.Item style={{ marginBottom: 0, marginRight: 0 }}>
-            <Space size={8}>
-              <Button onClick={openImportModal}>
-                {t("导入")}
-              </Button>
-              {canTowerRead && (
-                <Button onClick={() => exportMutation.mutate()} loading={exportMutation.isPending}>
-                  {t("导出")}
-                </Button>
-              )}
-            </Space>
+          <Form.Item style={{ marginBottom: 0 }}>
+            <Button onClick={openImportModal} className="admin-filter-btn">
+              {t("导入")}
+            </Button>
           </Form.Item>
+          {canTowerRead && (
+            <Form.Item style={{ marginBottom: 0 }}>
+              <Button
+                onClick={() => exportMutation.mutate()}
+                loading={exportMutation.isPending}
+                className="admin-filter-btn"
+              >
+                {t("导出")}
+              </Button>
+            </Form.Item>
+          )}
         </Form>
       </div>
 

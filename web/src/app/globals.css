@@ -4551,7 +4551,10 @@ body {
 .admin-filter-bar .ant-form-item-control-input-content > .ant-input {
   min-height: 28px;
 }
-.admin-filter-bar .admin-search-btn {
+/* LP-238: 过滤栏内「查询 / 导入 / 导出」等操作按钮统一 28px 高，
+   与输入框、下拉框的 28px 基线一致，同一行按钮不再高低不齐。 */
+.admin-filter-bar .admin-search-btn,
+.admin-filter-bar .admin-filter-btn {
   align-self: center;
   height: 28px;
 }

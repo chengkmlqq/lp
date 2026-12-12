@@ -647,7 +647,7 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
       </Card>
 
       <div className="admin-filter-bar">
-        <Form layout="inline" className="flex flex-wrap items-center gap-2">
+        <Form layout="inline" className="flex flex-wrap items-center">
           <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
             <Input
               value={towerKeyword}
@@ -678,13 +678,17 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
             </Button>
           </Form.Item>
           <Form.Item style={{ marginBottom: 0 }}>
-            <Button onClick={openImportModal}>
+            <Button onClick={openImportModal} className="admin-filter-btn">
               {t("导入")}
             </Button>
           </Form.Item>
           {canTowerRead && (
             <Form.Item style={{ marginBottom: 0 }}>
-              <Button onClick={() => exportMutation.mutate()} loading={exportMutation.isPending}>
+              <Button
+                onClick={() => exportMutation.mutate()}
+                loading={exportMutation.isPending}
+                className="admin-filter-btn"
+              >
                 {t("导出")}
               </Button>
             </Form.Item>
