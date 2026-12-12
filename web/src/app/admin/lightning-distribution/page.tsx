@@ -340,11 +340,6 @@ export default function AdminLightningDistributionPage() {
   });
 
   const records = useMemo(() => distributionsQuery.data?.items ?? [], [distributionsQuery.data?.items]);
-  // 列表卡上的 Ng 微型数值条按当前页最大值归一化，只做相对比较，不参与任何计算。
-  const maxOverallNg = useMemo(
-    () => Math.max(1e-9, ...records.map((record) => Number(record.overall_ng) || 0)),
-    [records],
-  );
   const total = distributionsQuery.data?.total ?? 0;
   const listError = distributionsQuery.error instanceof Error ? distributionsQuery.error.message : "";
 
@@ -984,25 +979,6 @@ export default function AdminLightningDistributionPage() {
                 {t("整体 Ng：")}{formatNumber(record.overall_ng, 4)}
               </Typography.Text>
             </div>
-            <Tooltip title={t("相对当前页最高 Ng 的分布强度，点击卡片查看密度图")}>
-              <div className="flex items-center gap-2">
-                <div
-                  className="h-1.5 flex-1 overflow-hidden rounded-full"
-                  style={{ background: "var(--ant-color-fill-secondary)" }}
-                >
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.min(100, ((Number(record.overall_ng) || 0) / maxOverallNg) * 100)}%`,
-                      background: "var(--ant-color-primary)",
-                    }}
-                  />
-                </div>
-                <Typography.Text type="secondary" className="text-xs shrink-0">
-                  {t("Ng 强度")}
-                </Typography.Text>
-              </div>
-            </Tooltip>
           </div>
 
           <div className="admin-lightning-distribution-event-card-actions flex items-center justify-between px-4 py-2 border-t border-gray-200">
