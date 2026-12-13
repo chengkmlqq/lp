@@ -14,9 +14,10 @@ from .base import utcnow
 class AtpModel(Base):
     """模型主表（LP-11：模型/版本拆表）。
 
-    一行 = 一个模型组（由五维 + 避雷线唯一确定）。模型级字段从原来的
-    ``atp_asset``（一行一版本，字段每行重复）上提到这里，版本归属从
-    「五维组合相等」改为 ``atp_asset_version.model_id`` 外键。
+    一行 = 一个模型组（由四维：电压/塔型/场景/避雷器配置唯一确定；避雷线
+    配置差异改为同一模型下的不同版本）。模型级字段从原来的 ``atp_asset``
+    （一行一版本，字段每行重复）上提到这里，版本归属从「维度组合相等」
+    改为 ``atp_asset_version.model_id`` 外键。
 
     ``code`` 为**去掉 ``-vN`` 段**的模型编码（如 ``ATP66-shangzi-raoji2-M123``），
     生成时必须做去重校验；版本级旧 ``code``（含 ``-vN``）由 ``version_code``
@@ -27,10 +28,10 @@ class AtpModel(Base):
     __table_args__ = (
         UniqueConstraint("code", name="uq_atp_model_code"),
         Index("idx_atp_model_status", "status"),
-        # 五维组合索引：按维度反查模型 / 回填 model_id 用（维度可为 NULL）
+        # 四维组合索引：按维度反查模型 / 回填 model_id 用（维度可为 NULL）
         Index(
             "idx_atp_model_dim",
-            "voltage_level", "tower_type", "scene_type", "arrester_config", "shield_wire",
+            "voltage_level", "tower_type", "scene_type", "arrester_config",
         ),
     )
 
@@ -43,7 +44,6 @@ class AtpModel(Base):
     tower_type: Mapped[str | None] = mapped_column(String(64))
     scene_type: Mapped[str | None] = mapped_column(String(32))
     arrester_config: Mapped[str | None] = mapped_column(String(64))
-    shield_wire: Mapped[str] = mapped_column(String(16), default="with", nullable=False)
     create_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     create_user: Mapped[str | None] = mapped_column(String(64), index=True)
     update_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -57,7 +57,7 @@ class AtpAssetVersion(Base):
     日志 / 报告引用全部不用改数据（硬约束）。存储路径字符串也保持不变。
 
     过渡期（P1–P3）采用双写：模型级字段（``name`` / ``description`` /
-    ``status`` / 五维 / ``shield_wire``）仍保留在本表并随 ``atp_model``
+    ``status`` / 四维模型身份）仍保留在本表并随 ``atp_model``
     同步更新，使只读兼容视图 ``atp_asset`` 能原样映射给尚未切换的旧代码；
     这些冗余列在 P4 清理阶段才删除。新增 ``model_id``（版本归属）与
     ``version_code``（原样保留旧 ``code``）。
@@ -75,11 +75,11 @@ class AtpAssetVersion(Base):
         Index("idx_atp_asset_version_scene_type", "scene_type"),
         Index("idx_atp_asset_version_arrester_config", "arrester_config"),
         Index("idx_atp_asset_version_model", "model_id"),
-        # 多版本 + 生效：保留旧维度定位索引，仿真定位与版本历史过渡期仍可用
+        # 四维组合索引：按维度反查版本 / 仿真定位用（避雷线配置已改为版本区分）
         Index("idx_atp_asset_version_dim_version", "voltage_level", "tower_type",
-              "scene_type", "arrester_config", "shield_wire", "version"),
+              "scene_type", "arrester_config", "version"),
         Index("idx_atp_asset_version_active", "voltage_level", "tower_type",
-              "scene_type", "arrester_config", "shield_wire", "is_active"),
+              "scene_type", "arrester_config", "is_active"),
         Index("idx_atp_asset_version_model_published", "model_id", "is_published"),
         Index("idx_atp_asset_version_model_state", "model_id", "publish_state"),
         # LP-226：每模型至多一个生效版本（部分唯一索引；model_id 为 NULL 的存量行互不冲突）
@@ -115,7 +115,6 @@ class AtpAssetVersion(Base):
     # ===== 发布生命周期状态 =====
     publish_state: Mapped[str | None] = mapped_column(String(20), index=True)
     release_notes: Mapped[str | None] = mapped_column(String(1000))
-    shield_wire: Mapped[str] = mapped_column(String(16), default="with", nullable=False)
     storage_mount_code: Mapped[str | None] = mapped_column(String(64), index=True)
     storage_root_path: Mapped[str | None] = mapped_column(
         String(2048),

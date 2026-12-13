@@ -1628,9 +1628,8 @@ def _auto_resolve_asset(
         # 缺省按反击 fanji（普通计算主场景）
         scene = "fanji"
     arrester, arrester_source = resolve_arrester_config(config, tower_profile)
-    # 避雷线维度（多版本归一后）：adapter_config 显式传 shield_wire（with/without）；
-    # 缺省不过滤——存量 4 段路径资产视为有避雷线，行为不变。
-    shield_wire = str(config.get("shield_wire") or "").strip() or None
+    # 避雷线配置差异已改为同一模型下的不同版本（同一时间只一个版本生效），
+    # 选模不再依赖 shield_wire 字段；提交任务无需传该字段。
     # 塔型归一：s500guxing / 500-guxing / guxing → guxing
     tower = _normalize_tower_shape_code(tower_type or "") or str(config.get("tower_type") or "").strip()
 
@@ -1649,8 +1648,6 @@ def _auto_resolve_asset(
         stmt = stmt.where(AtpAssetVersion.scene_type == scene)
         if arrester_filter:
             stmt = stmt.where(AtpAssetVersion.arrester_config == arrester_filter)
-        if shield_wire:
-            stmt = stmt.where(AtpAssetVersion.shield_wire == shield_wire)
         return db.execute(stmt.limit(1)).scalar_one_or_none()
 
     if tower:

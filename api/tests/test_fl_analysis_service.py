@@ -520,7 +520,6 @@ def test_raoji_asset_record_serializes_identity_and_dimensions() -> None:
         tower_type="jiubei",
         scene_type="raoji3",
         arrester_config="noM",
-        shield_wire="with",
     )
     rec = fl_analysis_service._raoji_asset_record(asset, "raoji3")
     assert rec["asset_id"] == "asset-raoji3-v2"
@@ -533,7 +532,6 @@ def test_raoji_asset_record_serializes_identity_and_dimensions() -> None:
     assert rec["voltage_level"] == "750"
     assert rec["tower_type"] == "jiubei"
     assert rec["arrester_config"] == "noM"
-    assert rec["shield_wire"] == "with"
 
 
 def test_raoji_asset_record_tolerates_missing_attributes() -> None:
@@ -562,7 +560,6 @@ def _raoji_graded(phase_specs: dict[str, tuple[str, str, str]]) -> dict[str, obj
                 "voltage_level": "750",
                 "tower_type": "jiubei",
                 "arrester_config": "noM",
-                "shield_wire": "with",
             }
             for phase, (aid, ver, scene) in phase_specs.items()
         },

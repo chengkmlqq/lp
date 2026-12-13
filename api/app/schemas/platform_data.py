@@ -21,7 +21,7 @@ class PlatformDataExportRequest(BaseModel):
     )
     # ATP 模型筛选条件（沿用 export_assets_zip 的维度过滤口径）
     # 维度值为单值字符串或字符串数组（下拉多选）：同维度 OR、跨维度 AND；兼容历史单值格式。
-    # 支持的 key：voltage_level / tower_type / scene / arrester_config / shield_wire。
+    # 支持的 key：voltage_level / tower_type / scene / arrester_config。
     filters: dict[str, Any] = Field(
         default_factory=dict,
         description="ATP 模型筛选条件，如 {'voltage_level': ['500kV', '220kV'], 'scene': ['plain']}；"

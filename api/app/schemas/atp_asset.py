@@ -58,7 +58,6 @@ class AtpAssetSummary(BaseModel):
     # 标签（2026-11-10）：发布时给版本打的自由标签（如「现场实测」「基准」），
     # 支持多个，展示在模型卡片左下角；PATCH 也可单独维护。
     tags: list[str] = Field(default_factory=list)
-    shield_wire: str = "with"
     # ATPDraw 产物形态（上传时判定，2026-11-02）
     model_format: AtpAssetModelFormat = "legacy"
     model_format_label: str | None = None
@@ -159,7 +158,6 @@ class AtpAssetCreateRequest(BaseModel):
     is_active: bool = False
     # 新建默认未发布，需在模型管理页显式「发布」后才参与仿真定位
     is_published: bool = False
-    shield_wire: str = Field(default="with", max_length=16)
     storage_mount_code: str | None = Field(default=None, max_length=64)
     storage_root_path: str | None = Field(default=None, max_length=2048)
     # 标签（2026-11-10）：新建时即可配置，最多 8 个；发布接口不再接收标签
@@ -233,7 +231,6 @@ class AtpAssetUpdateRequest(BaseModel):
     arrester_config: str | None = Field(default=None, max_length=64)
     version: str | None = Field(default=None, max_length=32)
     is_active: bool | None = None
-    shield_wire: str | None = Field(default=None, max_length=16)
     # 版本描述（2026-11-10）：不发布也可编辑
     release_notes: str | None = Field(default=None, max_length=1000)
     # 标签（2026-11-10）：整组覆盖；不传 = 不动，传 [] = 清空

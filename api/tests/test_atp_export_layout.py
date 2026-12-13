@@ -17,13 +17,12 @@ from app.services.atp_export_layout import (
 )
 
 
-def _asset(voltage="500", tower="ganzi", scene="fanji", measure="noM", shield="with"):
+def _asset(voltage="500", tower="ganzi", scene="fanji", measure="noM"):
     return SimpleNamespace(
         voltage_level=voltage,
         tower_type=tower,
         scene_type=scene,
         arrester_config=measure,
-        shield_wire=shield,
     )
 
 
@@ -33,11 +32,11 @@ def test_115_and_230_keep_their_own_directories():
     assert atp_tree_relative_dir(_asset(voltage="110")) == "110/ganzi/fanji/noM"
 
 
-def test_shield_wire_suffixes_match_atp_tree():
-    assert tower_type_directory("guxing", "single") == "guxingd"
-    assert tower_type_directory("ganzi", "none") == "ganzino"
-    assert tower_type_directory("ganzi", "with") == "ganzi"
-    assert tower_type_directory("ganzino", "none") == "ganzino"
+def test_tower_type_is_the_only_directory_segment():
+    """塔型即唯一标识：不再按避雷线配置追加 d/no 后缀。"""
+    assert tower_type_directory("guxing") == "guxing"
+    assert tower_type_directory("ganzi") == "ganzi"
+    assert tower_type_directory("ganzino") == "ganzino"
 
 
 def test_shuzhi_no_m_keeps_separate_measure_directory():

@@ -29,6 +29,7 @@ from app.models.dimension_type import DimensionType  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.schemas.atp_asset import AtpAssetCreateRequest  # noqa: E402
 from app.services import atp_asset_service as svc  # noqa: E402
+from app.services import fl_analysis_external as fl_ext  # noqa: E402
 
 
 def _utcnow() -> datetime:
@@ -56,7 +57,6 @@ def _version(
     tower: str = "ganzi",
     scene: str = "fanji",
     arrester: str = "M1",
-    shield: str = "with",
     is_active: bool = False,
     is_published: bool = False,
     publish_state: str = "new",
@@ -67,7 +67,7 @@ def _version(
     return AtpAssetVersion(
         code=code, name=name, description="说明", status="enabled",
         voltage_level=voltage, tower_type=tower, scene_type=scene,
-        arrester_config=arrester, shield_wire=shield, version=v,
+        arrester_config=arrester, version=v,
         is_active=is_active, is_published=is_published,
         publish_state=publish_state, published_date=published_date,
         create_date=created, update_date=created,
@@ -85,10 +85,13 @@ def test_orm_split_and_rename() -> None:
     assert {"model_id", "version_code"} <= version_cols
     # 模型级字段过渡期双写保留在版本表
     assert {"name", "description", "status", "voltage_level", "tower_type",
-            "scene_type", "arrester_config", "shield_wire"} <= version_cols
+            "scene_type", "arrester_config"} <= version_cols
+    # 避雷线维度已移除（单/双避雷线改为同一模型下的不同版本）
+    assert "shield_wire" not in version_cols
     model_cols = {c.name for c in AtpModel.__table__.columns}
     assert {"id", "code", "name", "description", "status", "voltage_level",
-            "tower_type", "scene_type", "arrester_config", "shield_wire"} <= model_cols
+            "tower_type", "scene_type", "arrester_config"} <= model_cols
+    assert "shield_wire" not in model_cols
 
 
 # ───────────────────────── 决策 2：code 规则 ─────────────────────────
@@ -109,7 +112,7 @@ def test_dual_write_populates_model_id_version_code_and_master_row() -> None:
     req = AtpAssetCreateRequest(
         code="ATP66-X-M123-v1", name="模型甲", description="说明",
         voltage_level="500", tower_type="ganzi", scene_type="fanji",
-        arrester_config="M1", shield_wire="with",
+        arrester_config="M1",
     )
     created = svc.create_asset(db, req, actor_user_id="tester")
     assert created is not None
@@ -124,7 +127,7 @@ def test_dual_write_populates_model_id_version_code_and_master_row() -> None:
     req2 = AtpAssetCreateRequest(
         code="ATP66-X-M123-v2", name="模型甲", description="说明",
         voltage_level="500", tower_type="ganzi", scene_type="fanji",
-        arrester_config="M1", shield_wire="with", version="v2",
+        arrester_config="M1", version="v2",
     )
     svc.create_asset(db, req2, actor_user_id="tester")
     assert db.scalar(select(func.count()).select_from(AtpModel)) == 1
@@ -155,7 +158,7 @@ def test_model_code_dedup_across_distinct_dimension_groups() -> None:
     db = _make_db(with_model_table=True)
     base = {
         "name": "模型", "description": "说明", "scene_type": "fanji",
-        "arrester_config": "M1", "shield_wire": "with",
+        "arrester_config": "M1",
     }
     svc.create_asset(db, AtpAssetCreateRequest(
         code="DUP-M-v1", voltage_level="500", tower_type="ganzi", **base
@@ -179,7 +182,7 @@ def _seed_groups(db: Session) -> None:
         _version(code="A-v2", name="模型甲", v="v2", publish_state="changed",
                  created=t0 + timedelta(days=1)),
         _version(code="B-v1", name="模型乙", v="v1", voltage="220", tower="maotou",
-                 arrester="noM", shield="without", publish_state="new",
+                 arrester="noM", publish_state="new",
                  created=t0 + timedelta(days=2)),
     ])
     db.commit()
@@ -264,7 +267,7 @@ def test_list_models_works_without_master_table() -> None:
 # ───────────────────────── 版本归属：model_id 等值 ─────────────────────────
 
 def test_version_group_prefers_model_id() -> None:
-    """改归属：model_id 存在时按外键等值定位版本组（五维不再特判）。"""
+    """改归属：model_id 存在时按外键等值定位版本组（维度不再特判）。"""
     db = _make_db(with_model_table=True)
     a = _version(code="G-v1", name="甲", v="v1")
     a.model_id = "model-xyz"
@@ -284,7 +287,7 @@ def test_version_group_prefers_model_id() -> None:
 def test_simulation_picks_same_version_id() -> None:
     """迁移前后 fl_analysis 资产定位对同维度批次选出同一版本 id。
 
-    fl_analysis_external 的选版 SQL 依赖版本表上的五维 + is_published + is_active；
+    fl_analysis_external 的选版 SQL 依赖版本表上的四维 + is_published + is_active；
     LP-11 过渡期这些列全部保留在 atp_asset_version 上且 id 沿用旧值，
     因此定位逻辑无需改动、结果必然一致。本用例锁定该行为。
     """
@@ -305,9 +308,65 @@ def test_simulation_picks_same_version_id() -> None:
         AtpAssetVersion.tower_type == "ganzi",
         AtpAssetVersion.scene_type == "fanji",
         AtpAssetVersion.arrester_config == "M1",
-        AtpAssetVersion.shield_wire == "with",
         AtpAssetVersion.is_active.is_(True),
     )
     picked = db.execute(stmt.limit(1)).scalar_one_or_none()
     assert picked is not None
     assert picked.id == active.id  # 生效版 id 稳定
+
+
+# ───────────────────────── LP-245 去 shield_wire 维度 ─────────────────────────
+
+def test_model_dimension_key_is_four_dimensional() -> None:
+    """身份键只有四维；同四维的两个版本落进同一模型组。"""
+    db = _make_db(with_model_table=True)
+    v1 = _version(code="66-GUX-v2", name="双地线", v="v2", voltage="66",
+                  tower="guxing", arrester="M123", is_published=True, publish_state="published")
+    v2 = _version(code="66-GUX-v3", name="单地线", v="v3", voltage="66",
+                  tower="guxing", arrester="M123", is_published=True, publish_state="published")
+    assert len(svc._model_dimension_key(v1)) == 4
+    assert svc._model_dimension_key(v1) == svc._model_dimension_key(v2)
+    db.add_all([v1, v2])
+    db.commit()
+    r = svc.list_models(db, keyword=None, status_filter=None, voltage_level=None,
+                        tower_type=None, scene_type=None)
+    assert r.total == 1
+    assert r.items[0].version_count == 2
+
+
+def test_auto_resolve_picks_active_version_without_shield_wire() -> None:
+    """同模型多版本共存时，提交 {} 由系统自动选生效版，不依赖 shield_wire。"""
+    db = _make_db(with_model_table=True)
+    t0 = _utcnow() - timedelta(days=2)
+    active = _version(code="66-GUX-M123-v2", name="双地线", v="v2", voltage="66",
+                      tower="guxing", arrester="M123", is_active=True,
+                      is_published=True, publish_state="published", created=t0)
+    inactive = _version(code="66-GUX-M123-v3", name="单地线", v="v3", voltage="66",
+                        tower="guxing", arrester="M123", is_active=False,
+                        is_published=True, publish_state="published",
+                        created=t0 + timedelta(days=1))
+    db.add_all([active, inactive])
+    db.commit()
+
+    picked = fl_ext._auto_resolve_asset(
+        db,
+        tower_type="guxing",
+        line_voltage_kv=66,
+        scene_type="fanji",
+        adapter_config_json={},
+        tower_profile={"arrester_a": "是", "arrester_b": "是", "arrester_c": "是"},
+    )
+    assert picked.id == active.id  # 稳定命中生效版，不随机撞 v3
+
+    # 切换生效版后再次选模命中新生效版（互斥由 activate_asset 保证）。
+    svc.activate_asset(db, asset_id=inactive.id, actor_user_id="tester")
+    db.commit()
+    picked2 = fl_ext._auto_resolve_asset(
+        db,
+        tower_type="guxing",
+        line_voltage_kv=66,
+        scene_type="fanji",
+        adapter_config_json={},
+        tower_profile={"arrester_a": "是", "arrester_b": "是", "arrester_c": "是"},
+    )
+    assert picked2.id == inactive.id

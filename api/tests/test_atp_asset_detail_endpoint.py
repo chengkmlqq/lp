@@ -75,7 +75,6 @@ def _add_version(
             tower_type="guxing",
             scene_type="normal",
             arrester_config="none",
-            shield_wire="with",
             version="v1",
             version_code=f"ATP-{asset_id}",
             is_active=False,

@@ -232,7 +232,6 @@ export function AtpModelOverviewTab({ onOpenDetail }: AtpModelOverviewTabProps =
             dimLabel(asset, "tower"),
             dimLabel(asset, "scene"),
             dimLabel(asset, "arrester"),
-            asset.shield_wire === "without" ? t("无避雷线") : t("有避雷线"),
           ].join(" · ")}
         </span>
       ),

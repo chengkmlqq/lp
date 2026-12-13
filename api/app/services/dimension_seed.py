@@ -60,8 +60,8 @@ DIMENSION_ITEMS: dict[str, list[tuple[str, str, int, bool]]] = {
         ("sihuita", "四回路塔", 6, True),
         ("vzhiliu", "直流V型塔", 7, True),
         ("zhiliu", "直流塔", 8, True),
-        # 无避雷线变体(ganzino/guxingno/... )已于 2026-10-30 归一为 shield_wire=without 维度,
-        # 不再作为独立塔型。删除后同塔型的"无避雷线"由 shield_wire 字段表达。
+        # 无避雷线变体(ganzino/guxingno/... )已于 2026-10-30 归一为独立塔型；
+        # 避雷线配置差异现由同一模型下的不同版本表达，不再作为模型维度。
     ],
     "scenario": [
         ("fanji", "反击", 0, True),

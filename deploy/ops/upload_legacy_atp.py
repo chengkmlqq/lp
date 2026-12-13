@@ -57,6 +57,9 @@ def collect():
         items.append({
             "volt": volt, "tower": tower, "tower_raw": tower_raw.lower(), "scene": scene.lower(),
             "arrester": arrester, "shield": shield,
+            # 避雷线差异已并入同一模型的版本（with=v1 / single=v2 / none=v3），
+            # 不再作为模型身份维度。
+            "version": {"with": "v1", "single": "v2", "none": "v3"}[shield],
             "code": f"ATP{volt}-{tower_raw.lower()}-{scene.lower()}-{arrester}",
             "name": f"{volt}kV {tower_raw.lower()} {scene.lower()} {arrester}",
             "src": dirpath,
@@ -131,9 +134,9 @@ def main():
         if row:
             db.execute(text(
                 "update atp_asset set is_active=0 where voltage_level=:v and tower_type=:t and scene_type=:s "
-                "and arrester_config=:a and shield_wire=:w and id<>:i"),
+                "and arrester_config=:a and id<>:i"),
                 {"v": it["volt"], "t": it["tower"], "s": it["scene"], "a": it["arrester"],
-                 "w": it["shield"], "i": row["id"]})
+                 "i": row["id"]})
             db.execute(text(
                 "update atp_asset set name=:n, status='enabled', is_published=1, published_date=now(), "
                 "is_active=1, model_format='legacy', storage_mount_code='main', storage_root_path=:p, "
@@ -143,12 +146,12 @@ def main():
         else:
             db.execute(text(
                 "insert into atp_asset (id, code, name, description, status, voltage_level, tower_type, scene_type, "
-                "arrester_config, version, is_active, is_published, published_date, shield_wire, storage_mount_code, "
+                "arrester_config, version, is_active, is_published, published_date, storage_mount_code, "
                 "storage_root_path, tags_json, slots_json, model_format, format_check_json, create_date, update_date) "
-                "values (replace(uuid(),'-',''), :c, :n, :d, 'enabled', :v, :t, :s, :a, 'v1', 1, 1, now(), :w, 'main', "
+                "values (replace(uuid(),'-',''), :c, :n, :d, 'enabled', :v, :t, :s, :a, :ver, 1, 1, now(), 'main', "
                 ":p, '[]', '{}', 'legacy', '{}', now(), now())"),
                 {"c": it["code"], "n": it["name"], "d": f"老模型上传（{it['src']}）", "v": it["volt"],
-                 "t": it["tower"], "s": it["scene"], "a": it["arrester"], "w": it["shield"], "p": it["dst"]})
+                 "t": it["tower"], "s": it["scene"], "a": it["arrester"], "ver": it["version"], "p": it["dst"]})
             ins += 1
         if (ins + upd) % 100 == 0:
             db.commit()

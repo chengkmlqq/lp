@@ -170,7 +170,6 @@ def _add_asset(db: Session, *, slots: list[str], tower_type: str | None) -> str:
         version="v1",
         is_active=True,
         is_published=False,
-        shield_wire="with",
         slots_json={"work_atp": {"slots": {name: {"line": "x"} for name in slots}}},
     )
     db.add(asset)

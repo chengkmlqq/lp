@@ -797,10 +797,6 @@ export function AtpModelDetailTab({
                         <dd>{asset.arrester_config_label || asset.arrester_config || "-"}</dd>
                       </div>
                       <div>
-                        <dt>{t("避雷线")}</dt>
-                        <dd>{asset.shield_wire === "without" ? t("无避雷线") : t("有避雷线")}</dd>
-                      </div>
-                      <div>
                         <dt>{t("创建时间")}</dt>
                         <dd>{formatDateTime(asset.create_date)}</dd>
                       </div>

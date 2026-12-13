@@ -746,18 +746,6 @@ def _ensure_atp_asset_column_compatibility() -> None:
                 )
             logger.warning("Detected missing atp_asset_version.is_active; added is_active column (multi-version refactor).")
 
-        # shield_wire: 避雷线配置维度（with/without，默认 with——存量 4 段路径资产视为有避雷线）
-        if "shield_wire" not in column_names:
-            if DIALECT_IS_MYSQL:
-                connection.execute(
-                    text("ALTER TABLE atp_asset_version ADD COLUMN shield_wire VARCHAR(16) NOT NULL DEFAULT 'with'"),
-                )
-            else:
-                connection.execute(
-                    text("ALTER TABLE atp_asset_version ADD COLUMN IF NOT EXISTS shield_wire VARCHAR(16) NOT NULL DEFAULT 'with'"),
-                )
-            logger.warning("Detected missing atp_asset_version.shield_wire; added shield wire dimension column.")
-
         # ===== 模型形态识别（2026-11-02 改造）=====
         # model_format: legacy / insert / embed / plain —— 决定仿真走 dat→lib 还是 pch 随包。
         # 存量数据默认 legacy（改造前上传的都是 $INCLUDE 形态，eng=embed 已在入口拒收）。

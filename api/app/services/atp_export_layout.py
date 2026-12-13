@@ -11,11 +11,11 @@ from typing import Any
 
     电压等级 / 塔型 / 场景 / 避雷器措施 / 模型文件
 
-约定（2026-11-23）：
+约定（2026-12-13 更新，避雷线维度已移除）：
 
 * ``115``、``230`` 保持独立电压目录，不归并到 ``110`` / ``220``；
-* ``shield_wire=single`` 在塔型后加 ``d``，如 ``66/guxingd``；
-* ``shield_wire=none/no/without`` 在塔型后加 ``no``，如 ``110/ganzino``；
+* 塔型即唯一标识，不再按避雷线配置加 ``d`` / ``no`` 后缀
+  （单/双/无避雷线差异已改为同一模型下的不同版本）；
 * ``arrester_config=shuzhi-noM`` 原样建目录，是独立于 ``noM`` 的新措施目录；
 * 不生成 ``version`` 层目录，版本择一由导出侧决定（默认激活版本）。
 
@@ -40,15 +40,6 @@ ATP_ROOT_DEFAULT = "D:\\ATP"
 # （2026-09-15 真机实测，见 _private_engine_dir 注释）。
 ATP_CARD_MAX_COLUMNS = 80
 
-_SHIELD_SUFFIXES: dict[str, str] = {
-    "single": "d",
-    "none": "no",
-    "no": "no",
-    "without": "no",
-    "无": "no",
-    "无避雷线": "no",
-}
-
 _UNSAFE_SEGMENT_RE = re.compile(r"[\\/\x00-\x1f]+")
 # 平台历史数据/导入包里的电压可能带单位（如 ``500kV``），而 D 盘目录是纯数字。
 _VOLTAGE_UNIT_RE = re.compile(r"(?i)\s*kv$")
@@ -70,18 +61,13 @@ def _clean_segment(value: Any, field_name: str) -> str:
     return cleaned
 
 
-def tower_type_directory(tower_type: Any, shield_wire: Any = None) -> str:
-    """把塔型 + 避雷线配置翻译成 D 盘二级目录名。
+def tower_type_directory(tower_type: Any) -> str:
+    """把塔型翻译成 D 盘二级目录名。
 
-    ``with``（以及空值）保持塔型原名；``single`` 加 ``d``；无避雷线加 ``no``。
-    已经带后缀的塔型（如 ``ganzino``）不会重复追加。
+    塔型即唯一标识：避雷线配置差异已改为同一模型下的不同版本，
+    不再按避雷线配置给塔型加 ``d`` / ``no`` 后缀。
     """
-    tower = _clean_segment(tower_type, "tower_type")
-    shield = "" if shield_wire is None else str(shield_wire).strip().lower()
-    suffix = _SHIELD_SUFFIXES.get(shield)
-    if not suffix or tower.endswith(suffix):
-        return tower
-    return f"{tower}{suffix}"
+    return _clean_segment(tower_type, "tower_type")
 
 
 def voltage_directory(value: Any) -> str:
@@ -99,10 +85,7 @@ def atp_tree_relative_dir(source: Any) -> str:
     ``source`` 可以是 ORM 对象、dict 或任意带同名字段的对象。
     """
     voltage = voltage_directory(_field(source, "voltage_level"))
-    tower = tower_type_directory(
-        _field(source, "tower_type"),
-        _field(source, "shield_wire"),
-    )
+    tower = tower_type_directory(_field(source, "tower_type"))
     scene = _clean_segment(_field(source, "scene_type"), "scene_type")
     measure = _clean_segment(_field(source, "arrester_config"), "arrester_config")
     return PurePosixPath(voltage, tower, scene, measure).as_posix()

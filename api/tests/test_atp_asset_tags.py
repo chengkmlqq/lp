@@ -57,7 +57,6 @@ def _make_asset(db: Session, **overrides) -> AtpAssetVersion:
         "arrester_config": "none",
         "version": "v1",
         "is_published": False,
-        "shield_wire": "with",
         "tags_json": [],
     }
     payload.update(overrides)

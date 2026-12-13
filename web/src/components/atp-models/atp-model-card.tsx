@@ -141,10 +141,7 @@ export function AtpModelCard({
   const voltageText = formatDimension(asset.voltage_level, asset.voltage_level_label) || "-";
   const towerText = formatDimension(asset.tower_type, asset.tower_type_label) || "-";
   const sceneText = formatDimension(asset.scene_type, asset.scene_type_label) || "-";
-  const arresterText =
-    [formatDimension(asset.arrester_config, asset.arrester_config_label), asset.shield_wire === "without" ? t("无避雷线") : null]
-      .filter(Boolean)
-      .join(" · ") || "-";
+  const arresterText = formatDimension(asset.arrester_config, asset.arrester_config_label) || "-";
 
   const abnormal = statusMeta(asset.status, t);
   // 发布生命周期四态（2026-11-10）：新建 / 变更 / 已发布 / 下线

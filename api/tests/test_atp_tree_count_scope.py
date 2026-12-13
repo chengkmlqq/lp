@@ -51,7 +51,6 @@ def _version(
     tower: str = "ganzi",
     scene: str = "fanji",
     arrester: str = "M1",
-    shield: str = "with",
     name: str = "塔模型",
     is_active: bool = False,
     is_published: bool = False,
@@ -61,7 +60,7 @@ def _version(
     return AtpAssetVersion(
         code=code, name=name, description="说明", status="enabled",
         voltage_level=voltage, tower_type=tower, scene_type=scene,
-        arrester_config=arrester, shield_wire=shield, version="v1",
+        arrester_config=arrester, version="v1",
         is_active=is_active, is_published=is_published, publish_state="new",
         published_date=created if is_published else None,
         create_date=created, update_date=created,

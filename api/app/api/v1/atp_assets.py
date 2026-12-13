@@ -311,7 +311,7 @@ def get_atp_asset_overview_tree_endpoint(
     _: CurrentUser = Depends(require_permission("atp.view")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """总览思维导图：电压→塔型→场景→避雷器→避雷线→版本（叶子标生效状态）。"""
+    """总览思维导图：电压→塔型→场景→避雷器→版本（叶子标生效状态）。"""
     return get_asset_overview_tree(db)
 
 
@@ -321,7 +321,6 @@ def export_atp_assets_endpoint(
     tower_type: str | None = Query(default=None, description="按塔形过滤，可选"),
     scene_type: str | None = Query(default=None, description="按场景过滤（fanji/raoji1/...），可选"),
     arrester_config: str | None = Query(default=None, description="按避雷器措施过滤（noM/M123/...），可选"),
-    shield_wire: str | None = Query(default=None, description="按避雷线配置过滤（with/single），可选"),
     layout: str = Query(
         default="legacy",
         pattern="^(legacy|atp_tree)$",
@@ -351,7 +350,6 @@ def export_atp_assets_endpoint(
         tower_type=tower_type,
         scene_type=scene_type,
         arrester_config=arrester_config,
-        shield_wire=shield_wire,
         layout=layout,
         include_egm=include_egm,
         include_incompatible_egm=include_incompatible_egm,

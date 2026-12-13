@@ -885,7 +885,6 @@ def _raoji_asset_record(asset: Any, scene_type: str) -> dict[str, Any]:
         "voltage_level": getattr(asset, "voltage_level", None),
         "tower_type": getattr(asset, "tower_type", None),
         "arrester_config": getattr(asset, "arrester_config", None),
-        "shield_wire": getattr(asset, "shield_wire", None),
     }
 
 
@@ -3434,7 +3433,6 @@ def _accumulate_result_summary(summary: dict[str, Any], graded: dict[str, Any]) 
                     "voltage_level": _rec.get("voltage_level"),
                     "tower_type": _rec.get("tower_type"),
                     "arrester_config": _rec.get("arrester_config"),
-                    "shield_wire": _rec.get("shield_wire"),
                     "phase_labels": [],
                     "hit_tower_count": 0,
                 }

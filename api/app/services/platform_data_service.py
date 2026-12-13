@@ -259,7 +259,6 @@ def _atp_filters(filters: dict[str, Any]) -> dict[str, Any]:
         "tower_type": filters.get("tower_type"),
         "scene_type": filters.get("scene"),
         "arrester_config": filters.get("arrester_config"),
-        "shield_wire": filters.get("shield_wire"),
     }
 
 
@@ -631,7 +630,6 @@ def _import_atp_models(
                     version=version,
                     is_active=bool(entry.get("is_active", False)),
                     is_published=bool(entry.get("is_published", False)),
-                    shield_wire=entry.get("shield_wire") or "with",
                     tags=entry.get("tags"),
                 )
                 created = create_asset(db, req, actor_user_id=actor_user_id or "platform-data-import")

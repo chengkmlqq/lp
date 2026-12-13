@@ -93,7 +93,6 @@ def _add_version(
             tower_type=tower_type,
             scene_type="normal",
             arrester_config="none",
-            shield_wire="with",
             version=version,
             version_code=code,
             is_active=is_active,

@@ -1253,7 +1253,6 @@ export type AtpAssetSummary = {
   test_status?: AtpAssetTestStatus | null;
   test_message?: string | null;
   test_date?: string | null;
-  shield_wire: string;
   /**
    * ATPDraw 产物形态（上传时按 work.atp 几何引用形态判定，2026-11-02）：
    * - `legacy`：`$INCLUDE + .lib`（6.x/7.0/7.1），每轮 dat→LCC→pch→lib 重算几何

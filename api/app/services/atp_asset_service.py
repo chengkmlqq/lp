@@ -715,43 +715,39 @@ def _build_asset_storage_root_by_dimensions(
     tower_type: str | None,
     scene_type: str | None,
     arrester_config: str | None,
-    shield_wire: str = "with",
     version: str = "v1",
     fallback_code: str,
 ) -> str:
     """按 ATP 模型目录分层构建存储路径：
-    /atp-assets/<电压>/<塔型>/<场景>/<避雷器组合>/<避雷线>/<version>。
+    /atp-assets/<电压>/<塔型>/<场景>/<避雷器组合>/<version>。
 
-    与桌面版 ATP 模型目录结构一致（如 500/ganzi/fanji/M1）。多版本改造（2026-10-29）
-    追加避雷线维度与版本段，使同一维度组合可共存多版本而不冲突。
-    任一层缺失时回退到按 code 平铺，避免路径歧义。
+    与桌面版 ATP 模型目录结构一致（如 500/ganzi/fanji/M1）。避雷线配置差异
+    改为同一模型下的不同版本，路径里不再有避雷线段；版本段使同一维度组合
+    可共存多版本而不冲突。任一层缺失时回退到按 code 平铺，避免路径歧义。
     """
     segments = [
         _sanitize_storage_segment(voltage_level or "", fallback=""),
         _sanitize_storage_segment(tower_type or "", fallback=""),
         _sanitize_storage_segment(scene_type or "", fallback=""),
         _sanitize_storage_segment(arrester_config or "", fallback=""),
-        _sanitize_storage_segment(shield_wire or "", fallback=""),
         _sanitize_storage_segment(version or "", fallback=""),
     ]
-    # 兼容存量 4 段路径：避雷线/版本缺省时仅保留维度前 4 段（旧资产不迁移路径）
-    if all(segments[:4]) and segments[4] in ("", "with") and segments[5] in ("", "v1"):
-        # 显式传入默认 with/v1 且维度齐全 → 仍用 4 段（保持旧资产路径稳定）
+    # 兼容存量 4 段路径：版本为缺省 v1 时仅保留维度前 4 段（旧资产不迁移路径）
+    if all(segments[:4]) and segments[4] in ("", "v1"):
         return normalize_virtual_path(f"{ATP_ASSET_FILES_ROOT}/{'/'.join(segments[:4])}")
     if all(segments):
         return normalize_virtual_path(f"{ATP_ASSET_FILES_ROOT}/{'/'.join(segments)}")
     return _build_asset_storage_root(fallback_code)
 
 
-def _asset_dim_group_where(*, voltage_level, tower_type, scene_type, arrester_config, shield_wire):
-    """构建同维度组（电压/塔型/场景/避雷器/避雷线）的查询条件——定位资产版本组用。"""
+def _asset_dim_group_where(*, voltage_level, tower_type, scene_type, arrester_config):
+    """构建同维度组（电压/塔型/场景/避雷器）的查询条件——定位资产版本组用。"""
     conds = []
     for col, val in (
         (AtpAssetVersion.voltage_level, voltage_level),
         (AtpAssetVersion.tower_type, tower_type),
         (AtpAssetVersion.scene_type, scene_type),
         (AtpAssetVersion.arrester_config, arrester_config),
-        (AtpAssetVersion.shield_wire, shield_wire),
     ):
         if val is not None:
             conds.append(col == val)
@@ -1054,7 +1050,6 @@ def serialize_asset(
         # 标签（2026-11-10）：发布时可打多个，卡片左下角展示。走 _row_field 兜底，
         # 列表接口列白名单若漏加也不会 500（回落空列表）。
         tags=list(_row_field(item, "tags_json") or []),
-        shield_wire=item.shield_wire or "with",
         # 形态标记（2026-11-02）：存量行没有该字段值时回落 legacy —— 改造前入口只放行
         # $INCLUDE 形态，历史数据必然是 legacy，不能显示成空。
         # 用 _row_field：本函数既接收 ORM 对象（详情/写接口）也接收列白名单 Row（列表接口），
@@ -1190,7 +1185,7 @@ def list_assets(
         AtpAssetVersion.tower_type,
         AtpAssetVersion.scene_type,
         AtpAssetVersion.arrester_config,
-        # 多版本 + 生效 + 避雷线（2026-10-30：serialize_asset 访问这三列，缺则 AttributeError）
+        # 多版本 + 生效（serialize_asset 访问这几列，缺则 AttributeError）
         AtpAssetVersion.version,
         AtpAssetVersion.is_active,
         # 2026-11-05：发布状态（serialize_asset 会读，漏列抛 KeyError，同上事故）
@@ -1202,7 +1197,6 @@ def list_assets(
         AtpAssetVersion.release_notes,
         # 2026-11-10：标签（serialize_asset 会读，漏列同样 KeyError）
         AtpAssetVersion.tags_json,
-        AtpAssetVersion.shield_wire,
         # 2026-11-02：serialize_asset 访问 model_format / format_check_json（形态标记 +
         #   上传预检报告），漏加同样 500 → ATP 模型管理页「加载失败」。新增列务必同步此处。
         AtpAssetVersion.model_format,
@@ -1341,7 +1335,7 @@ def _finalize_version_model_fields(db: Session, version: AtpAssetVersion, *, act
     """双写过渡（决策 2/3）：写入版本行前补齐 version_code，并 upsert 模型主表行。
 
     * version_code = 旧 code 原样保留（含 -vN），保证导出文件名 / 日志 / 报告引用不失效；
-    * model_id 指向 atp_model 主表行（同五维组合），并把模型级字段双写回主表；
+    * model_id 指向 atp_model 主表行（同四维组合），并把模型级字段双写回主表；
     * atp_model 表不存在（兼容视图回退态 / 单元测试的精简建表）时**只写 version_code**，
       保证旧结构可随时反向 RENAME 回滚（硬性约束「可回滚」）。
 
@@ -1380,7 +1374,6 @@ def _finalize_version_model_fields(db: Session, version: AtpAssetVersion, *, act
             tower_type=version.tower_type,
             scene_type=version.scene_type,
             arrester_config=version.arrester_config,
-            shield_wire=version.shield_wire or "with",
             create_user=actor_user_id,
             update_user=actor_user_id,
         )
@@ -1395,20 +1388,21 @@ def _finalize_version_model_fields(db: Session, version: AtpAssetVersion, *, act
         model.tower_type = version.tower_type
         model.scene_type = version.scene_type
         model.arrester_config = version.arrester_config
-        model.shield_wire = version.shield_wire or "with"
         model.update_user = actor_user_id
         model.update_date = utcnow()
     version.model_id = model.id
 
 
-def _model_dimension_key(item: Any) -> tuple[str, str, str, str, str]:
-    """模型身份键 = 五维 + 避雷线（NULL 归一为 ''，与迁移回填 GROUP BY 口径一致）。"""
+def _model_dimension_key(item: Any) -> tuple[str, str, str, str]:
+    """模型身份键 = 电压/塔型/场景/避雷器配置四维（NULL 归一为 ''）。
+
+    避雷线配置差异已改为同一模型下的不同版本，不再进入身份键。
+    """
     return (
         str(_row_field(item, "voltage_level") or ""),
         str(_row_field(item, "tower_type") or ""),
         str(_row_field(item, "scene_type") or ""),
         str(_row_field(item, "arrester_config") or ""),
-        str(_row_field(item, "shield_wire") or "with"),
     )
 
 
@@ -1506,7 +1500,7 @@ def list_models(
 ) -> AtpModelListResponse:
     """按「模型」聚合的列表（决策 1）：一模型一行，卡片数由版本数 1429 → 模型数 781。
 
-    过渡期按版本行的五维组合分组；展示版本按 §6.2 优先级选取，卡片上的状态 /
+    过渡期按版本行的四维组合分组；展示版本按 §6.2 优先级选取，卡片上的状态 /
     测试结论 / 发布状态 / 版本号 / 标签 / 操作对象均取该展示版本。筛选口径默认
     按展示版本（§6.3 / §10-2 默认），status 按模型级（双写期与展示版本一致）。
     """
@@ -1518,7 +1512,7 @@ def list_models(
         AtpAssetVersion.scene_type, AtpAssetVersion.arrester_config,
         AtpAssetVersion.version, AtpAssetVersion.is_active, AtpAssetVersion.is_published,
         AtpAssetVersion.publish_state, AtpAssetVersion.published_date,
-        AtpAssetVersion.release_notes, AtpAssetVersion.tags_json, AtpAssetVersion.shield_wire,
+        AtpAssetVersion.release_notes, AtpAssetVersion.tags_json,
         AtpAssetVersion.model_format,
         AtpAssetVersion.format_check_json, AtpAssetVersion.analysis_status,
         AtpAssetVersion.analysis_error, AtpAssetVersion.analysis_started_at,
@@ -1530,7 +1524,7 @@ def list_models(
     )
     rows = db.execute(select(*columns).select_from(AtpAssetVersion)).all()
 
-    # 分组（模型身份 = 五维 + 避雷线）
+    # 分组（模型身份 = 电压/塔型/场景/避雷器配置四维）
     groups: dict[tuple, list[Any]] = {}
     for row in rows:
         groups.setdefault(_model_dimension_key(row), []).append(row)
@@ -1672,7 +1666,7 @@ def _sort_tree(nodes: list[dict[str, Any]]) -> None:
             _sort_tree(children)
 
 
-# 树统计只需要的列：模型身份五维 + 避雷线、展示版本挑选字段、搜索匹配字段。
+# 树统计只需要的列：模型身份四维、展示版本挑选字段、搜索匹配字段。
 # 刻意不复用 list_models 的全列白名单——树是懒加载接口，每次展开都会调用，少读大列。
 _TREE_VERSION_COLUMNS = (
     AtpAssetVersion.id,
@@ -1684,7 +1678,6 @@ _TREE_VERSION_COLUMNS = (
     AtpAssetVersion.tower_type,
     AtpAssetVersion.scene_type,
     AtpAssetVersion.arrester_config,
-    AtpAssetVersion.shield_wire,
     AtpAssetVersion.is_active,
     AtpAssetVersion.is_published,
     AtpAssetVersion.published_date,
@@ -1695,7 +1688,7 @@ _TREE_VERSION_COLUMNS = (
 def _load_tree_display_versions(db: Session) -> list[Any]:
     """树统计口径（LP-123）：按模型身份分组，每组只取展示版本（§6.2）。
 
-    与 list_models 完全同一口径——一模型一条（维度组合 + 避雷线），展示版本按
+    与 list_models 完全同一口径——一模型一条（四维维度组合），展示版本按
     is_active → 最新已发布 → 最新创建 选取。普通计数 / 搜索计数 / has_children
     判定共用本函数返回的集合，保证未生效版本不被计入、树节点数与卡片列表（含
     「全部」节点，取自 /api/v1/atp/models 的 total）一致。
@@ -1903,19 +1896,19 @@ def get_asset_by_code(db: Session, code: str) -> AtpAssetVersion | None:
     return db.execute(select(AtpAssetVersion).where(func.lower(AtpAssetVersion.code) == normalized)).scalar_one_or_none()
 
 
-def _next_asset_version(db: Session, payload: AtpAssetCreateRequest, shield_wire: str) -> str:
+def _next_asset_version(db: Session, payload: AtpAssetCreateRequest) -> str:
     """未显式指定版本号时，按同维度组合内已有版本自动取下一个 vN。
 
     版本号从表单里去掉后（2026-11-03），同一维度组合重复上传不能都落 v1
     —— 否则存储路径冲突直接 400。这里按 v1/v2... 递增，非 vN 格式的版本
-    （如 v2-rev3）不参与计数，只保证不与现有版本重名。
+    （如 v2-rev3）不参与计数，只保证不与现有版本重名。避雷线差异已并入
+    同一模型的版本序列，不再作为分组维度。
     """
     stmt = select(AtpAssetVersion.version).where(
         AtpAssetVersion.voltage_level == _normalize_optional_str(payload.voltage_level),
         AtpAssetVersion.tower_type == _normalize_optional_str(payload.tower_type),
         AtpAssetVersion.scene_type == _normalize_optional_str(payload.scene_type),
         AtpAssetVersion.arrester_config == _normalize_optional_str(payload.arrester_config),
-        AtpAssetVersion.shield_wire == shield_wire,
     )
     existing = {v for v in db.scalars(stmt).all() if v}
     numbers = [int(m.group(1)) for v in existing if (m := re.fullmatch(r"v(\d+)", v.strip(), re.IGNORECASE))]
@@ -1931,8 +1924,7 @@ def create_asset(db: Session, payload: AtpAssetCreateRequest, *, actor_user_id: 
         return None
 
     now = utcnow()
-    shield_wire = (payload.shield_wire or "with").strip() or "with"
-    version = (payload.version or "").strip() or _next_asset_version(db, payload, shield_wire)
+    version = (payload.version or "").strip() or _next_asset_version(db, payload)
     storage_mount_code = _normalize_optional_str(payload.storage_mount_code) or "main"
     storage_root_path = _normalize_optional_str(payload.storage_root_path)
     if storage_root_path is None:
@@ -1941,7 +1933,6 @@ def create_asset(db: Session, payload: AtpAssetCreateRequest, *, actor_user_id: 
             tower_type=payload.tower_type,
             scene_type=payload.scene_type,
             arrester_config=payload.arrester_config,
-            shield_wire=shield_wire,
             version=version,
             fallback_code=payload.code.strip(),
         )
@@ -1962,7 +1953,6 @@ def create_asset(db: Session, payload: AtpAssetCreateRequest, *, actor_user_id: 
         published_date=now if payload.is_published else None,
         # 发布生命周期（2026-11-10）：未发布即「新建」，显式发布的直接落「已发布」
         publish_state=PUBLISH_STATE_PUBLISHED if payload.is_published else PUBLISH_STATE_NEW,
-        shield_wire=shield_wire,
         storage_mount_code=storage_mount_code,
         storage_root_path=storage_root_path,
         # 标签（2026-11-10）：新建时随资产入库；发布接口不再接收标签，避免两处冲突
@@ -1995,7 +1985,6 @@ def _exclusive_activate(db: Session, asset: AtpAssetVersion) -> None:
         tower_type=asset.tower_type,
         scene_type=asset.scene_type,
         arrester_config=asset.arrester_config,
-        shield_wire=asset.shield_wire or "with",
     )
     db.execute(
         update(AtpAssetVersion)
@@ -2140,7 +2129,7 @@ def unpublish_asset(db: Session, *, asset_id: str, actor_user_id: str | None = N
 
 def _dimension_group_conditions(asset: AtpAssetVersion) -> list[Any]:
     """版本组定位条件（LP-11）：优先用 model_id 外键等值；过渡期 model_id 为 NULL
-    的存量/回滚行回落到五维组合等值（NULL 用 IS NULL），保证迁移前后分组一致。
+    的存量/回滚行回落到四维组合等值（NULL 用 IS NULL），保证迁移前后分组一致。
     """
     model_id = _row_field(asset, "model_id")
     if model_id:
@@ -2154,21 +2143,19 @@ def _dimension_group_conditions(asset: AtpAssetVersion) -> list[Any]:
     ):
         value = getattr(asset, column.key)
         conditions.append(column.is_(None) if value is None else column == value)
-    conditions.append(AtpAssetVersion.shield_wire == (asset.shield_wire or "with"))
     return conditions
 
 
-def _dimension_group_key(asset: AtpAssetVersion) -> tuple[str | None, str | None, str | None, str | None, str]:
+def _dimension_group_key(asset: AtpAssetVersion) -> tuple[str | None, str | None, str | None, str | None]:
     """维度组合的可比较键（版本归属判定用；model_id 存在时以 model_id 为唯一键）。"""
     model_id = _row_field(asset, "model_id")
     if model_id:
-        return (model_id, None, None, None, "")
+        return (model_id, None, None, None)
     return (
         asset.voltage_level,
         asset.tower_type,
         asset.scene_type,
         asset.arrester_config,
-        asset.shield_wire or "with",
     )
 
 
@@ -2396,7 +2383,7 @@ def compare_asset_versions(db: Session, *, asset_id: str, other_id: str) -> AtpA
 
 
 def get_asset_overview_tree(db: Session) -> dict[str, Any]:
-    """总览思维导图：电压→塔型→场景→避雷器→避雷线→版本，叶子标注发布状态。
+    """总览思维导图：电压→塔型→场景→避雷器→版本，叶子标注发布状态。
 
     一次查出全部资产（仅需要列），按维度逐层聚合，返回嵌套树结构。
     """
@@ -2406,7 +2393,6 @@ def get_asset_overview_tree(db: Session) -> dict[str, Any]:
             AtpAssetVersion.tower_type,
             AtpAssetVersion.scene_type,
             AtpAssetVersion.arrester_config,
-            AtpAssetVersion.shield_wire,
             AtpAssetVersion.version,
             AtpAssetVersion.is_published,
             AtpAssetVersion.status,
@@ -2420,7 +2406,7 @@ def get_asset_overview_tree(db: Session) -> dict[str, Any]:
             return ""
         return str(code)
 
-    # 逐层聚合：voltage → tower → scene → arrester → shield_wire → version
+    # 逐层聚合：voltage → tower → scene → arrester → version
     root: dict[str, Any] = {"label": "ATP 资产总览", "key": "root", "value": len(rows), "children": []}
     by_voltage: dict[str, list] = {}
     for r in rows:
@@ -2453,26 +2439,17 @@ def get_asset_overview_tree(db: Session) -> dict[str, Any]:
                     a_node = {"label": _label("arrester_combination", ar),
                               "key": f"vl:{vol}|tw:{tw}|sc:{sc}|ar:{ar}",
                               "value": len(ar_rows), "children": []}
-                    by_sw: dict[str, list] = {}
-                    for r in ar_rows:
-                        by_sw.setdefault(r.shield_wire or "with", []).append(r)
-                    for sw in sorted(by_sw):
-                        sw_rows = by_sw[sw]
-                        sw_node = {"label": "有避雷线" if sw == "with" else "无避雷线",
-                                   "key": f"vl:{vol}|tw:{tw}|sc:{sc}|ar:{ar}|sw:{sw}",
-                                   "value": len(sw_rows), "children": []}
-                        for r in sorted(sw_rows, key=lambda x: x.version or ""):
-                            published = bool(r.is_published)
-                            sw_node["children"].append({
-                                "label": f"{r.version or 'v1'} ({'已发布' if published else '未发布'})",
-                                "key": r.id,
-                                "value": 1,
-                                "is_published": published,
-                                "asset_id": r.id,
-                                "asset_name": r.name,
-                                "status": r.status,
-                            })
-                        a_node["children"].append(sw_node)
+                    for r in sorted(ar_rows, key=lambda x: x.version or ""):
+                        published = bool(r.is_published)
+                        a_node["children"].append({
+                            "label": f"{r.version or 'v1'} ({'已发布' if published else '未发布'})",
+                            "key": r.id,
+                            "value": 1,
+                            "is_published": published,
+                            "asset_id": r.id,
+                            "asset_name": r.name,
+                            "status": r.status,
+                        })
                     s_node["children"].append(a_node)
                 t_node["children"].append(s_node)
             v_node["children"].append(t_node)
@@ -2635,8 +2612,6 @@ def update_asset(
         item.arrester_config = _normalize_optional_str(update_data["arrester_config"])
     if "version" in update_data and update_data["version"] is not None:
         item.version = str(update_data["version"]).strip() or "v1"
-    if "shield_wire" in update_data and update_data["shield_wire"] is not None:
-        item.shield_wire = str(update_data["shield_wire"]).strip() or "with"
     if "release_notes" in update_data:
         # 版本描述（2026-11-10）：传 null/空串视为清除
         item.release_notes = _normalize_optional_str(update_data.get("release_notes"))
@@ -2843,7 +2818,6 @@ def export_assets_zip(
     tower_type: str | list[str] | None = None,
     scene_type: str | list[str] | None = None,
     arrester_config: str | list[str] | None = None,
-    shield_wire: str | list[str] | None = None,
     layout: str = LEGACY_LAYOUT,
     include_egm: bool | None = None,
     include_incompatible_egm: bool = False,
@@ -2893,7 +2867,6 @@ def export_assets_zip(
     normalized_tower = _normalize(tower_type)
     normalized_scene = _normalize(scene_type)
     normalized_arrester = _normalize(arrester_config)
-    normalized_shield = _normalize(shield_wire)
 
     stmt = select(AtpAssetVersion).where(AtpAssetVersion.status == "enabled")
     if layout == ATP_TREE_LAYOUT:
@@ -2907,8 +2880,6 @@ def export_assets_zip(
         stmt = stmt.where(AtpAssetVersion.scene_type.in_(normalized_scene))
     if normalized_arrester:
         stmt = stmt.where(AtpAssetVersion.arrester_config.in_(normalized_arrester))
-    if normalized_shield:
-        stmt = stmt.where(AtpAssetVersion.shield_wire.in_(normalized_shield))
     stmt = stmt.order_by(
         AtpAssetVersion.voltage_level.asc(), AtpAssetVersion.code.asc(), AtpAssetVersion.version.asc()
     )
@@ -3070,7 +3041,6 @@ def export_assets_zip(
                         "tower_type": asset.tower_type,
                         "scene_type": asset.scene_type,
                         "arrester_config": asset.arrester_config,
-                        "shield_wire": asset.shield_wire,
                         "model_format": asset.model_format,
                         "storage_dir": dir_name,
                         # legacy 多版本共用存储目录时标记 shared；atp_tree 只有激活版本。
@@ -3111,7 +3081,6 @@ def export_assets_zip(
                         "tower_type": normalized_tower or None,
                         "scene_type": normalized_scene or None,
                         "arrester_config": normalized_arrester or None,
-                        "shield_wire": normalized_shield or None,
                     },
                     "total_assets": len(assets),
                     "exported_dirs": len(export_groups),
@@ -3295,7 +3264,6 @@ def _fork_published_asset(db: Session, asset: AtpAssetVersion, *, actor_user_id:
         tower_type=asset.tower_type,
         scene_type=asset.scene_type,
         arrester_config=asset.arrester_config,
-        shield_wire=asset.shield_wire or "with",
         version=version,
         fallback_code=code,
     )
@@ -3318,7 +3286,6 @@ def _fork_published_asset(db: Session, asset: AtpAssetVersion, *, actor_user_id:
         is_published=False,
         published_date=None,
         publish_state=PUBLISH_STATE_CHANGED,
-        shield_wire=asset.shield_wire or "with",
         storage_mount_code=asset.storage_mount_code or "main",
         storage_root_path=storage_root_path,
         tags_json=list(asset.tags_json or []),
