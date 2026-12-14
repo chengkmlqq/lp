@@ -943,6 +943,75 @@ def test_activate_requires_published_version(tmp_path) -> None:
         session.close()
 
 
+def test_create_rejects_active_unpublished_version(tmp_path) -> None:
+    """LP-246：新建入口不允许直接产生「生效但未发布」的分裂态。"""
+    from fastapi import HTTPException
+
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        _seed_vfs_mount(session, root_dir=tmp_path / "vfs")
+        with pytest.raises(HTTPException) as excinfo:
+            atp_asset_service.create_asset(
+                session,
+                AtpAssetCreateRequest(
+                    code="ACT-CREATE-SPLIT", name="新建分裂态", description="测试",
+                    is_active=True, is_published=False,
+                ),
+                actor_user_id="tester",
+            )
+        assert excinfo.value.status_code == 400
+    finally:
+        session.close()
+
+
+def test_activate_rejects_split_publish_state(tmp_path) -> None:
+    """LP-246：publish_state 与 is_published 分裂时禁止生效，生效后三者一致。"""
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        _seed_vfs_mount(session, root_dir=tmp_path / "vfs")
+        asset = atp_asset_service.create_asset(
+            session,
+            AtpAssetCreateRequest(code="ACT-SPLIT", name="分裂态校验", description="测试"),
+            actor_user_id="tester",
+        )
+        assert asset is not None
+        row = session.scalar(select(AtpAssetVersion).where(AtpAssetVersion.id == asset.id))
+        assert row is not None
+
+        # 矛盾态一：is_published=false 但 publish_state='published'（_derive_publish_state 会误判放过）
+        row.is_published = False
+        row.publish_state = "published"
+        session.commit()
+        with pytest.raises(HTTPException) as excinfo:
+            atp_asset_service.activate_asset(session, asset_id=asset.id, actor_user_id="tester")
+        assert excinfo.value.status_code == 400
+        assert "未发布" in str(excinfo.value.detail)
+
+        # 矛盾态二：is_published=true 但 publish_state='new'
+        row.is_published = True
+        row.publish_state = "new"
+        session.commit()
+        with pytest.raises(HTTPException):
+            atp_asset_service.activate_asset(session, asset_id=asset.id, actor_user_id="tester")
+
+        # 正常发布 + 生效后三者一致
+        atp_asset_service.publish_asset(session, asset_id=asset.id, actor_user_id="tester")
+        activated = atp_asset_service.activate_asset(session, asset_id=asset.id, actor_user_id="tester")
+        assert activated.is_active is True
+        saved = session.scalar(select(AtpAssetVersion).where(AtpAssetVersion.id == asset.id))
+        assert saved is not None
+        assert saved.is_active is True
+        assert saved.is_published is True
+        assert saved.publish_state == "published"
+    finally:
+        session.close()
+
+
 def test_list_assets_filter_by_publish_state(tmp_path) -> None:
     """四态过滤：含 publish_state=NULL 的存量行按 is_published/published_date 兜底归类。"""
     from datetime import datetime, timezone

@@ -1923,6 +1923,14 @@ def create_asset(db: Session, payload: AtpAssetCreateRequest, *, actor_user_id: 
     if get_asset_by_code(db, payload.code):
         return None
 
+    # LP-246：新建入口同样不能产生「生效但未发布」的分裂态（该态 _query 查不到，
+    # 防雷选模会换配置兜底）。要生效必须先发布，与 activate_asset 同一口径。
+    if payload.is_active and not payload.is_published:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="新建版本不能处于「生效但未发布」状态，请先发布后再生效",
+        )
+
     now = utcnow()
     version = (payload.version or "").strip() or _next_asset_version(db, payload)
     storage_mount_code = _normalize_optional_str(payload.storage_mount_code) or "main"
@@ -2014,11 +2022,19 @@ def activate_asset(db: Session, *, asset_id: str, actor_user_id: str | None = No
     )
     if not asset:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
-    if _derive_publish_state(asset) != PUBLISH_STATE_PUBLISHED:
+    # LP-246：publish_state 与 is_published 可能分裂（如 is_published=false 但
+    # publish_state='published'），_derive_publish_state 优先读 publish_state 会
+    # 误判为「已发布」→ 把未发布版本设为生效，防雷选版又按 is_published 过滤 →
+    # 选不到资产并被静默换配置。两个字段必须同时为「已发布」才允许生效。
+    if asset.is_published is not True or _derive_publish_state(asset) != PUBLISH_STATE_PUBLISHED:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="只有已发布的版本才能切换为生效版本，请先发布该版本",
+            detail="版本未发布（is_published=false 或 publish_state!=published），不能设为生效，请先发布该版本",
         )
+    # 写入口径统一：生效资产三者一致（is_active=true → is_published=true 且 publish_state='published'），
+    # 顺带回填 publish_state=NULL 的存量行，从根上消除分裂态。
+    asset.is_published = True
+    asset.publish_state = PUBLISH_STATE_PUBLISHED
     _exclusive_activate(db, asset)
     if actor_user_id:
         asset.update_user = actor_user_id

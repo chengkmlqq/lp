@@ -1650,22 +1650,42 @@ def _auto_resolve_asset(
             stmt = stmt.where(AtpAssetVersion.arrester_config == arrester_filter)
         return db.execute(stmt.limit(1)).scalar_one_or_none()
 
+    def _dim_has_arrester_config(tower_filter: str | None) -> bool:
+        """该 (电压,塔型,场景) 维度组是否已按 arrester_config 区分资产（忽略生效/发布态）。
+
+        LP-246：只有当维度组里存在「非空避雷器配置」的资产时，才说明该维度组已经启用
+        了 arrester_config 维度；此时按配置精确查询必须命中，不允许换配置兜底。
+        老资产 arrester_config 为 NULL/空串（没有该维度）才需要保留兜底兼容。
+        """
+        stmt = (
+            select(AtpAssetVersion.id)
+            .where(AtpAssetVersion.arrester_config.is_not(None))
+            .where(AtpAssetVersion.arrester_config != "")
+        )
+        if voltage_kv is not None:
+            stmt = stmt.where(AtpAssetVersion.voltage_level == str(voltage_kv))
+        if tower_filter:
+            stmt = stmt.where(AtpAssetVersion.tower_type == tower_filter)
+        stmt = stmt.where(AtpAssetVersion.scene_type == scene)
+        return db.execute(stmt.limit(1)).scalar_one_or_none() is not None
+
     if tower:
         # ⚠️ 2026-09-13 修复：指定塔型时必须命中「该塔型」的资产；查不到就抛错，
         # 绝不回退到「任意塔型」（原实现会退到 _query(None,...) 任取一条，比如把
         # s500guxing 静默换成 ganzi 模板 → 用错模型算出错误结果）。
+        # ⚠️ LP-246 修复：避雷器配置是电气实质差异（noM 三相无避雷器 ≠ M1 装 A 相），
+        # 维度组已按 arrester_config 区分时，精确查询查不到说明该配置「无生效版本」，
+        # 必须报错，绝不静默换成其它避雷器配置的模型（原实现 _query(tower, None) 会把
+        # noM 静默换成 M1 → 用错模型算出错误结果，且用户无感知）。
         asset = _query(tower, arrester)
         if asset is None:
-            asset = _query(tower, None)
-            if asset is not None:
-                logger.warning(
-                    "[ATP] 塔型=%s 未找到避雷器配置=%s 的资产（来源=%s），回退 asset=%s（避雷器=%s）",
-                    tower,
-                    arrester,
-                    arrester_source,
-                    asset.code,
-                    asset.arrester_config,
+            if _dim_has_arrester_config(tower):
+                raise RuntimeError(
+                    f"未找到匹配的 ATP 资产：避雷器配置={arrester} 无「生效+已发布」版本，"
+                    f"请先发布并生效后再计算（电压={voltage_kv} 塔型={tower} 场景={scene}，来源={arrester_source}）"
                 )
+            # 真·老资产（维度组无 arrester_config 维度）才允许兜底任取一个。
+            asset = _query(tower, None)
         if asset is None:
             raise RuntimeError(
                 f"未找到匹配的 ATP 资产（电压={voltage_kv} 塔型={tower} 场景={scene} 避雷器={arrester}），"

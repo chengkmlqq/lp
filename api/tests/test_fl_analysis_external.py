@@ -887,6 +887,100 @@ def test_auto_resolve_asset_explicit_config_overrides_tower_profile(tmp_path) ->
         session.close()
 
 
+def test_auto_resolve_noM_without_active_version_does_not_fallback_to_M1(tmp_path) -> None:
+    """LP-246 复现：110/sihuita/fanji/noM 无生效版本时不得静默换成 M1。"""
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        # noM 维度组「有资产但无生效+已发布版本」：矛盾态 is_active=true / is_published=false
+        nom = _seed_asset(
+            session,
+            tmp_path=tmp_path,
+            code="nom-v3",
+            arrester_config="noM",
+            tower_type="sihuita",
+            published=False,
+        )
+        nom.is_active = True
+        # 同维度组存在已发布生效的 M1 —— 旧实现会静默回退命中它
+        _seed_published_asset(
+            session,
+            tmp_path=tmp_path,
+            code="m1-v2",
+            arrester_config="M1",
+            tower_type="sihuita",
+        )
+        session.commit()
+
+        with pytest.raises(RuntimeError, match="避雷器配置=noM 无「生效\\+已发布」版本") as excinfo:
+            fl_analysis_external._auto_resolve_asset(
+                session,
+                tower_type="sihuita",
+                line_voltage_kv=110,
+                scene_type="fanji",
+                adapter_config_json={},
+                tower_profile={"arrester_a": "否", "arrester_b": "否", "arrester_c": "否"},
+            )
+        # 兜底资产绝不能被返回
+        assert "m1-v2" not in str(excinfo.value)
+    finally:
+        session.close()
+
+
+def test_auto_resolve_noM_not_replaced_by_arrester_model(tmp_path) -> None:
+    """LP-246：noM 是三相无避雷器，维度组只有 M1 时也不能被顶替。"""
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        _seed_published_asset(
+            session,
+            tmp_path=tmp_path,
+            code="m1-only",
+            arrester_config="M1",
+            tower_type="sihuita",
+        )
+        session.commit()
+
+        with pytest.raises(RuntimeError, match="避雷器配置=noM"):
+            fl_analysis_external._auto_resolve_asset(
+                session,
+                tower_type="sihuita",
+                line_voltage_kv=110,
+                scene_type="fanji",
+                adapter_config_json={},
+                tower_profile={"arrester_a": "否", "arrester_b": "否", "arrester_c": "否"},
+            )
+    finally:
+        session.close()
+
+
+def test_auto_resolve_legacy_asset_without_arrester_config_still_falls_back(tmp_path) -> None:
+    """LP-246：真·老资产（无 arrester_config 维度）才允许兜底，保持历史兼容。"""
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        legacy = _seed_published_asset(
+            session,
+            tmp_path=tmp_path,
+            code="legacy-no-dim",
+            arrester_config=None,
+            tower_type="sihuita",
+        )
+        session.commit()
+
+        resolved = fl_analysis_external._auto_resolve_asset(
+            session,
+            tower_type="sihuita",
+            line_voltage_kv=110,
+            scene_type="fanji",
+            adapter_config_json={},
+            tower_profile={"arrester_a": "否", "arrester_b": "否", "arrester_c": "否"},
+        )
+        assert resolved.id == legacy.id
+    finally:
+        session.close()
+
+
 def test_resolve_external_job_records_per_tower_arrester_config(tmp_path) -> None:
     """解析结果记录实际命中配置与来源，且逐塔独立（绕击场景同样按塔推导）。"""
     testing_session = _build_sessionmaker()
