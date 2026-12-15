@@ -197,6 +197,12 @@ class Settings(BaseSettings):
     atp_run_root: str = "./data/wine/atp-runs"
     atp_egm_subdir: str = "EGM"
 
+    # 防雷分析僵尸任务回收阈值（秒）：任务处于 pending/queued/running/blocked
+    # 且超过该时长未更新（update_date），由 beat 对账任务自动写成 failed。
+    # 默认 24h，大于实测最长防雷任务（159 塔约 10.2h）与 Redis visibility_timeout，
+    # 不会误伤仍在正常执行的任务；0/负数表示禁用按龄回收（仅按 Celery 终态回收）。
+    fl_analysis_stall_timeout_seconds: int = 24 * 3600
+
     initial_admin_email: str | None = None
     initial_admin_user_id: str = "admin"
     initial_admin_username: str = "管理员"

@@ -36,6 +36,7 @@ TASK_NAME_LABELS = {
     "app.tasks.elevation_tasks.analyze_elevation_file_record_job": "高程文件记录分析",
     "app.tasks.elevation_tasks.apply_elevation_for_line_job": "线路高程回填",
     "app.tasks.fl_analysis_tasks.execute_fl_analysis_job": "防雷分析计算",
+    "app.tasks.fl_analysis_tasks.reconcile_stale_fl_analysis_jobs": "防雷僵死任务对账",
     "app.tasks.fault_diagnosis_tasks.run_fault_diagnosis_task": "故障综合判别",
     "app.tasks.lightning_tasks.cleanup_lightning_temp_files": "雷电流临时文件清理",
     "app.tasks.lightning_tasks.import_lightning_distribution_job": "地闪分布数据导入",

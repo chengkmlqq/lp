@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from types import SimpleNamespace
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import Base
@@ -627,7 +628,7 @@ def test_accumulate_result_summary_without_raoji_and_same_asset_multi_phase() ->
 # ---- LP-235：结果接口逐相避雷器状态 ----
 
 def _tower_result_with_profile(profile: dict[str, object] | None) -> SimpleNamespace:
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
     snapshot = SimpleNamespace(
@@ -778,5 +779,143 @@ def test_list_tower_results_filters_and_pagination() -> None:
         )
         assert page2.total == 2
         assert [row.tower_no for row in page2.items] == ["T004"]
+    finally:
+        session.close()
+
+
+def _seed_reconcile_job(session: Session, line: Line, *, status: str, task_id: str | None, updated_at) -> tuple[FlAnalysisJob, FlAnalysisRun]:
+    from app.models.base import utcnow
+
+    job = FlAnalysisJob(
+        line_id=line.id,
+        job_name="僵尸任务测试",
+        job_type="normal",
+        status=status,
+        task_id=task_id,
+        source_kind="line",
+        total_tower_count=1,
+        external_adapter="placeholder",
+        execution_options_json={},
+        result_summary_json={},
+        create_date=updated_at,
+        update_date=updated_at,
+    )
+    session.add(job)
+    session.flush()
+    run = FlAnalysisRun(job_id=job.id, status="running", runner_kind="placeholder")
+    session.add(run)
+    session.flush()
+    job.latest_run_id = run.id
+    session.commit()
+    return job, run
+
+
+def _reconcile(monkeypatch, celery_state: str | None, *, timeout: int = 24 * 3600):
+    monkeypatch.setattr(fl_analysis_service, "_fl_celery_task_state", lambda _task_id: celery_state)
+    monkeypatch.setattr(fl_analysis_service, "_publish_change", lambda *_args, **_kwargs: None)
+    return lambda session: fl_analysis_service.reconcile_stale_jobs(session, stall_timeout_seconds=timeout)
+
+
+def test_reconcile_revoked_job_to_cancelled(monkeypatch) -> None:
+    from app.models.base import utcnow
+
+    sessionmaker = _build_sessionmaker()
+    session = sessionmaker()
+    try:
+        line = Line(code="LR-001", name="回收线路", voltage_kv=110)
+        session.add(line)
+        session.flush()
+        job, run = _seed_reconcile_job(session, line, status="running", task_id="celery-revoked", updated_at=utcnow())
+
+        changed = _reconcile(monkeypatch, "REVOKED")(session)
+
+        assert changed == 1
+        session.refresh(job)
+        session.refresh(run)
+        assert job.status == "cancelled"
+        assert "REVOKED" in (job.error_message or "")
+        assert job.finished_at is not None
+        assert run.status == "cancelled"
+    finally:
+        session.close()
+
+
+def test_reconcile_success_without_db_write_to_failed(monkeypatch) -> None:
+    from app.models.base import utcnow
+
+    sessionmaker = _build_sessionmaker()
+    session = sessionmaker()
+    try:
+        line = Line(code="LR-002", name="回收线路", voltage_kv=110)
+        session.add(line)
+        session.flush()
+        job, run = _seed_reconcile_job(session, line, status="running", task_id="celery-success", updated_at=utcnow())
+
+        changed = _reconcile(monkeypatch, "SUCCESS")(session)
+
+        assert changed == 1
+        session.refresh(job)
+        session.refresh(run)
+        assert job.status == "failed"
+        assert "结果未回写" in (job.error_message or "")
+        assert run.status == "failed"
+    finally:
+        session.close()
+
+
+def test_reconcile_stale_running_job_by_age(monkeypatch) -> None:
+    from app.models.base import utcnow
+
+    sessionmaker = _build_sessionmaker()
+    session = sessionmaker()
+    try:
+        line = Line(code="LR-003", name="回收线路", voltage_kv=110)
+        session.add(line)
+        session.flush()
+        old = utcnow() - timedelta(hours=25)
+        job, run = _seed_reconcile_job(session, line, status="running", task_id="celery-lost", updated_at=utcnow())
+        # update_date 带 onupdate=utcnow，必须用原生 UPDATE 回拨才能模拟"长时间未更新"
+        session.execute(
+            update(FlAnalysisJob)
+            .where(FlAnalysisJob.id == job.id)
+            .values(update_date=old, create_date=old)
+        )
+        session.commit()
+
+        changed = _reconcile(monkeypatch, "PENDING")(session)
+
+        assert changed == 1
+        session.refresh(job)
+        assert job.status == "failed"
+        assert "失联" in (job.error_message or "")
+        session.refresh(run)
+        assert run.status == "failed"
+    finally:
+        session.close()
+
+
+def test_reconcile_keeps_recent_and_pending_not_started(monkeypatch) -> None:
+    from app.models.base import utcnow
+
+    sessionmaker = _build_sessionmaker()
+    session = sessionmaker()
+    try:
+        line = Line(code="LR-004", name="回收线路", voltage_kv=110)
+        session.add(line)
+        session.flush()
+        recent, _ = _seed_reconcile_job(
+            session, line, status="running", task_id="celery-alive", updated_at=utcnow()
+        )
+        old_pending, _ = _seed_reconcile_job(
+            session, line, status="pending", task_id=None, updated_at=utcnow() - timedelta(days=18)
+        )
+
+        changed = _reconcile(monkeypatch, "PENDING")(session)
+
+        assert changed == 0
+        session.refresh(recent)
+        session.refresh(old_pending)
+        assert recent.status == "running"
+        assert old_pending.status == "pending"
     finally:
         session.close()

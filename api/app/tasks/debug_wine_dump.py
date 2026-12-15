@@ -117,6 +117,9 @@ def debug_wine_probe() -> dict:
         result["uploaded_engines"] = uploaded
     except Exception as exc:  # noqa: BLE001
         result["engine_dump_error"] = repr(exc)
+    finally:
+        if "db" in locals():  # 诊断任务只读查询也要归还连接，避免 idle in transaction
+            db.close()
 
     # 1. 找最近一次任务的 workdir（含 work.atp）
     candidates = sorted(
@@ -218,5 +221,8 @@ def debug_wine_probe() -> dict:
         result["uploaded"] = [p.name for p in uploads if p.is_file()]
     except Exception as exc:  # noqa: BLE001
         result["upload_error"] = str(exc)
+    finally:
+        if "db" in locals():
+            db.close()
 
     return result

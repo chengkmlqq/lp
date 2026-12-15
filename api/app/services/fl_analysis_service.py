@@ -429,6 +429,121 @@ def list_jobs(
     )
 
 
+# 僵尸任务对账（LP-250）：活动态但已无真实执行者的任务必须能被自动回收。
+# 原实现只有 execute_job 自身的 try/except/finally 写终态；worker 被杀 / 容器重启 /
+# 消息丢失时没有收尾代码运行，任务会永久停在 running/pending。beat 周期调用
+# reconcile_stale_jobs 兜底，避免依赖人工改库。
+_FL_ACTIVE_JOB_STATUSES = frozenset({"pending", "queued", "running", "blocked"})
+_FL_ACTIVE_RUN_STATUSES = frozenset({"pending", "queued", "running"})
+_FL_CELERY_TERMINAL_STATES = frozenset({"SUCCESS", "FAILURE", "REVOKED", "EXPIRED", "IGNORED"})
+
+
+def _fl_celery_task_state(task_id: str | None) -> str | None:
+    """读取 Celery 任务状态；无 task_id / 结果后端不可用返回 None。
+
+    独立成函数便于单测注入 REVOKED/SUCCESS/PENDING 等场景。
+    """
+    if not task_id:
+        return None
+    try:
+        from ..core.celery_app import celery_app as _celery_app
+
+        raw = _celery_app.AsyncResult(task_id).state
+    except Exception as exc:  # noqa: BLE001 —— 结果后端抖动不应阻断对账
+        logger.debug("[fl-analysis] 读取 Celery 状态失败 task_id=%s：%s", task_id, exc)
+        return None
+    return str(raw).upper() if raw else None
+
+
+def _fl_job_idle_seconds(value: datetime | None, now: datetime) -> float | None:
+    """兼容 SQLite 测试库把 DateTime(timezone=True) 读成 naive 的情况。"""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=now.tzinfo)
+    return (now - value).total_seconds()
+
+
+def reconcile_stale_jobs(db: Session, *, stall_timeout_seconds: int | None = None) -> int:
+    """回收失去执行者的防雷任务并写终态，返回本轮回收数量。
+
+    两类僵死都覆盖：
+    1. Celery 已终态但 DB 仍是活动态（worker 崩溃 / 结果未回写）→ 按 Celery 结果写终态；
+    2. 活动态且 update_date 超过阈值（worker 失联 / 进程被杀 / 消息丢失）→ 写 failed。
+
+    ``status=pending 且 task_id 为空``表示"已创建、尚未点开始"，是正常态，不回收。
+    单条失败不影响其余任务。
+    """
+    settings = get_settings()
+    timeout = (
+        settings.fl_analysis_stall_timeout_seconds
+        if stall_timeout_seconds is None
+        else stall_timeout_seconds
+    )
+    now = utcnow()
+
+    jobs = db.execute(
+        select(FlAnalysisJob)
+        .where(FlAnalysisJob.status.in_(_FL_ACTIVE_JOB_STATUSES))
+        .options(selectinload(FlAnalysisJob.runs))
+    ).scalars().all()
+
+    changed = 0
+    for job in jobs:
+        if job.status == "pending" and not job.task_id:
+            continue  # 已创建但未开始，正常态
+
+        state = _fl_celery_task_state(job.task_id)
+        status: str | None = None
+        reason: str | None = None
+        if state in _FL_CELERY_TERMINAL_STATES:
+            if state == "REVOKED":
+                status, reason = "cancelled", "任务已撤销（Celery REVOKED），状态自动对账"
+            elif state == "SUCCESS":
+                status, reason = "failed", "任务已执行完成但结果未回写（Celery SUCCESS），请重新提交"
+            else:
+                status, reason = "failed", f"任务已结束（Celery {state}）但状态未回写，自动对账为失败"
+        elif timeout and timeout > 0:
+            idle = _fl_job_idle_seconds(job.update_date or job.create_date, now)
+            if idle is not None and idle >= timeout:
+                status, reason = "failed", f"任务状态超过 {timeout}s 未更新，判定失联并自动回收"
+
+        if status is None or reason is None:
+            continue
+        try:
+            job.status = status
+            job.error_message = reason[:3000]
+            job.finished_at = now
+            job.update_date = now
+            for run in job.runs or []:
+                if run.status in _FL_ACTIVE_RUN_STATUSES:
+                    run.status = "cancelled" if status == "cancelled" else "failed"
+                    run.error_message = reason[:3000]
+                    run.finished_at = now
+                    run.update_date = now
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 —— 单条失败不阻断其余任务
+            db.rollback()
+            logger.warning("[fl-analysis] 僵尸任务对账失败 job=%s：%s", job.id, exc)
+            continue
+
+        changed += 1
+        try:
+            _publish_change(
+                f"fl_analysis.job.{status}",
+                {
+                    "action": f"job_{status}",
+                    "job_id": job.id,
+                    "line_id": job.line_id,
+                    "reconciled": True,
+                },
+            )
+        except Exception:  # noqa: BLE001 —— 事件推送失败不影响状态对账
+            pass
+        logger.info("[fl-analysis] 僵尸任务对账完成 job=%s status=%s reason=%s", job.id, status, reason)
+    return changed
+
+
 def list_tower_results(
     db: Session,
     *,

@@ -344,3 +344,29 @@ def execute_fl_analysis_job(self, job_id: str) -> dict[str, str]:
         except Exception:
             pass
         raise
+
+
+@celery_app.task(
+    name="app.tasks.fl_analysis_tasks.reconcile_stale_fl_analysis_jobs",
+    ignore_result=True,
+    track_started=False,
+)
+def reconcile_stale_fl_analysis_jobs() -> dict[str, int]:
+    """beat 周期对账（LP-250）：回收 worker 失联/进程被杀后僵死的任务。
+
+    execute_job 的 try/except/finally 只能在自身正常收尾时写终态；worker 被 SIGKILL、
+    容器重启、消息丢失时没有代码运行，任务会永久停在 running/pending。这里由 beat
+    每 5 分钟扫一次，对照 Celery 终态 + 任务年龄把僵死任务写成 failed/cancelled。
+    """
+    from ..core.database import SessionLocal
+    from ..services.fl_analysis_service import reconcile_stale_jobs
+
+    db = SessionLocal()
+    try:
+        changed = reconcile_stale_jobs(db)
+    except Exception:  # noqa: BLE001 —— 对账失败不能影响 beat 调度
+        logger.exception("防雷任务僵尸对账执行失败")
+        changed = 0
+    finally:
+        db.close()
+    return {"reconciled": int(changed)}
