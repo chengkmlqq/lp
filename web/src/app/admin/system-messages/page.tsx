@@ -13,6 +13,7 @@ import {
   Input,
   Modal,
   Row,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -24,7 +25,7 @@ import {
   type MenuProps,
   type TableColumnsType,
 } from "antd";
-import { EyeOutlined, MoreOutlined, SearchOutlined } from "@ant-design/icons";
+import { AppstoreOutlined, EyeOutlined, MoreOutlined, SearchOutlined, TableOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import type { ComponentType, CSSProperties, ReactNode, RefAttributes } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,7 +36,6 @@ import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
-import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { readApiError } from "@/lib/api";
 import { measureTableScrollY } from "@/lib/table-scroll-y";
 import type { SystemMessageListResponse, SystemMessageSummary, SystemMessageType } from "@/types/auth";
@@ -293,6 +293,36 @@ function MarkdownPreview({
   );
 }
 
+/** 卡片内容：默认两行摘要，点击「展开」后再渲染完整 Markdown，避免长文本撑高卡片。 */
+function MessageCardContent({ content }: { content: string }) {
+  const { t: cardT } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const trimmed = content.trim();
+  if (!trimmed) {
+    return <Typography.Text type="secondary">{cardT("暂无内容")}</Typography.Text>;
+  }
+  return (
+    <div className="admin-system-messages-card-content">
+      {expanded ? (
+        <MarkdownPreview content={trimmed} />
+      ) : (
+        <div className="admin-system-messages-card-content-summary">{trimmed}</div>
+      )}
+      <Button
+        type="link"
+        size="small"
+        className="admin-system-messages-card-content-toggle"
+        onClick={(event) => {
+          event.stopPropagation();
+          setExpanded((prev) => !prev);
+        }}
+      >
+        {expanded ? cardT("收起") : cardT("展开")}
+      </Button>
+    </div>
+  );
+}
+
 function formatDateTime(value: string | null): string {
   if (!value) {
     return "-";
@@ -313,7 +343,6 @@ export default function AdminSystemMessagesPage() {
   const { t } = useI18n();
   const { user, initializing, fetchWithAuth, hasPermission } = useAuth();
   const queryClient = useQueryClient();
-  const isMobile = useMobileDetection();
   const [formApi] = Form.useForm<CreateMessageValues>();
   const contentPreview = Form.useWatch("content", formApi) ?? "";
   const [messageTypeFilter, setMessageTypeFilter] = useState<SystemMessageType | undefined>(undefined);
@@ -328,7 +357,8 @@ export default function AdminSystemMessagesPage() {
   const [success, setSuccess] = useState("");
   const [tableScrollY, setTableScrollY] = useState(MESSAGES_TABLE_MIN_SCROLL_Y);
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
-  const viewMode: "table" | "card" = isMobile ? "card" : "table";
+  // 默认卡片视图（桌面/移动一致），可通过筛选栏的视图切换按钮切回表格。
+  const [viewMode, setViewMode] = useState<"table" | "card">("card");
   // 服务端分页：列表/卡片两视图共用同一份分页 state，翻页与 pageSize 切换通过
   // listPath 的 limit/offset 重新请求后端；切换视图不重置，分页状态保持一致。
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
@@ -637,7 +667,7 @@ export default function AdminSystemMessagesPage() {
           </div>
           <div className="admin-system-messages-message-card-field">
             <Typography.Text type="secondary">{t("内容")}</Typography.Text>
-            <MarkdownPreview compact content={item.content} />
+            <MessageCardContent content={item.content} />
           </div>
           <div className="admin-system-messages-message-card-field">
             <Typography.Text type="secondary">{t("创建时间")}</Typography.Text>
@@ -880,6 +910,18 @@ export default function AdminSystemMessagesPage() {
                           {t("查询")}
                         </Button>
                       </Form.Item>
+
+                      <Form.Item style={{ marginBottom: 0, marginLeft: "auto" }}>
+                        <Segmented<"table" | "card">
+                          className="admin-system-messages-view-toggle"
+                          value={viewMode}
+                          onChange={(value) => setViewMode(value)}
+                          options={[
+                            { label: <span><AppstoreOutlined /> {t("卡片")}</span>, value: "card" },
+                            { label: <span><TableOutlined /> {t("表格")}</span>, value: "table" },
+                          ]}
+                        />
+                      </Form.Item>
                     </Form>
                   </div>
                 ) : (
@@ -920,6 +962,18 @@ export default function AdminSystemMessagesPage() {
                           icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={listQuery.isFetching}>
                           {t("查询")}
                         </Button>
+                      </Form.Item>
+
+                      <Form.Item style={{ marginBottom: 0, marginLeft: "auto" }}>
+                        <Segmented<"table" | "card">
+                          className="admin-system-messages-view-toggle"
+                          value={viewMode}
+                          onChange={(value) => setViewMode(value)}
+                          options={[
+                            { label: <span><AppstoreOutlined /> {t("卡片")}</span>, value: "card" },
+                            { label: <span><TableOutlined /> {t("表格")}</span>, value: "table" },
+                          ]}
+                        />
                       </Form.Item>
                     </Form>
                   </div>

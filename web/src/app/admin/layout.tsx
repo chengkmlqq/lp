@@ -41,7 +41,6 @@ import {
   Result,
   Space,
   Spin,
-  Tag,
   Tooltip,
   Typography,
   type MenuProps,
@@ -618,7 +617,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 }
               }}
               content={
-                <div style={{ width: 360, maxHeight: 480, overflowY: "auto" }}>
+                <div className="admin-msg-popover">
                   {loadingMessages ? (
                     <div style={{ textAlign: "center", padding: "40px 0" }}>
                       <Spin />
@@ -629,62 +628,49 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                     <List<SystemMessageSummary>
                       dataSource={messages}
                       renderItem={(item) => (
-                        <List.Item
-                          key={item.id}
-                          style={{
-                            backgroundColor: "var(--ant-color-bg-container-active)",
-                            cursor: item.link_url ? "pointer" : "default",
-                          }}
-                          actions={[
-                            <Button
-                              key="mark-read"
-                              type="link"
-                              size="small"
-                              onClick={() => markAsRead([item.id])}
-                            >
-                              {t("标记已读")}
-                            </Button>,
-                          ]}
-                          onClick={() => {
-                            if (!item.link_url) return;
-                            void markAsRead([item.id]);
-                            setMessagePopoverOpen(false);
-                            if (/^https?:\/\//i.test(item.link_url)) {
-                              window.location.href = item.link_url; // 外链兜底
-                            } else {
-                              router.push(item.link_url);
-                            }
-                          }}
-                        >
-                          <List.Item.Meta
-                            title={
-                              <Space>
-                                <span>{item.title}</span>
-                                <Tag color={
-                                  item.message_type === "error" ? "red" :
-                                  item.message_type === "warning" ? "orange" :
-                                  item.message_type === "success" ? "green" :
-                                  item.message_type === "task_done" ? "purple" : "blue"
-                                }>
-                                  {{
-                                    task_done: t("任务完成"),
-                                    error: t("错误"),
-                                    warning: t("警告"),
-                                    success: t("成功"),
-                                    info: t("信息"),
-                                  }[item.message_type] ?? item.message_type}
-                                </Tag>
-                              </Space>
-                            }
-                            description={
-                              <Space direction="vertical" size={4} style={{ width: "100%" }}>
-                                <Typography.Text>{item.content}</Typography.Text>
-                                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <List.Item className="admin-msg-popover-item">
+                          <div
+                            className={`admin-msg-popover-card ${item.is_read ? "is-read" : "is-unread"} ${item.link_url ? "is-clickable" : ""}`}
+                            onClick={() => {
+                              if (!item.link_url) return;
+                              void markAsRead([item.id]);
+                              setMessagePopoverOpen(false);
+                              if (/^https?:\/\//i.test(item.link_url)) {
+                                window.location.href = item.link_url; // 外链兜底
+                              } else {
+                                router.push(item.link_url);
+                              }
+                            }}
+                          >
+                            <span
+                              className={`admin-msg-popover-strip admin-msg-popover-strip-${item.message_type}`}
+                            />
+                            <div className="admin-msg-popover-body">
+                              <div className="admin-msg-popover-title-row">
+                                {!item.is_read && <span className="admin-msg-popover-unread-dot" />}
+                                <span className="admin-msg-popover-title">{item.title}</span>
+                              </div>
+                              <div className="admin-msg-popover-content">{item.content}</div>
+                              <div className="admin-msg-popover-footer">
+                                <span className="admin-msg-popover-time">
                                   {formatMessageTime(item.created_at)}
-                                </Typography.Text>
-                              </Space>
-                            }
-                          />
+                                </span>
+                                {!item.is_read && (
+                                  <Button
+                                    type="link"
+                                    size="small"
+                                    className="admin-msg-popover-mark-read"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      markAsRead([item.id]);
+                                    }}
+                                  >
+                                    {t("标记已读")}
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         </List.Item>
                       )}
                     />

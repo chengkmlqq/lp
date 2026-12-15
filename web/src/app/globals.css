@@ -229,6 +229,141 @@ body {
   font-size: 12px !important;
 }
 
+/* 右上角铃铛下拉：卡片式消息条目 */
+.admin-msg-popover {
+  width: 360px;
+  max-height: 480px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.admin-msg-popover .ant-list-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-msg-popover-item.ant-list-item {
+  padding: 0;
+  border-bottom: none;
+}
+
+.admin-msg-popover-card {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-bg-container);
+  transition: box-shadow 0.2s ease;
+}
+
+.admin-msg-popover-card.is-clickable {
+  cursor: pointer;
+}
+
+.admin-msg-popover-card:hover {
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--ant-color-text) 14%, transparent);
+}
+
+.admin-msg-popover-card.is-unread {
+  border-color: color-mix(in srgb, var(--ant-color-info) 25%, var(--ant-color-border-secondary));
+  background: color-mix(in srgb, var(--ant-color-info) 6%, var(--ant-color-bg-container));
+}
+
+.admin-msg-popover-strip {
+  flex: 0 0 3px;
+  width: 3px;
+  align-self: stretch;
+}
+
+.admin-msg-popover-strip-info {
+  background: var(--ant-color-info);
+}
+
+.admin-msg-popover-strip-error {
+  background: var(--ant-color-error);
+}
+
+.admin-msg-popover-strip-warning {
+  background: var(--ant-color-warning);
+}
+
+.admin-msg-popover-strip-success {
+  background: var(--ant-color-success);
+}
+
+.admin-msg-popover-strip-task_done {
+  background: #722ed1;
+}
+
+.admin-msg-popover-body {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.admin-msg-popover-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-msg-popover-unread-dot {
+  flex: 0 0 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ant-color-primary);
+}
+
+.admin-msg-popover-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ant-color-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-msg-popover-content {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.admin-msg-popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.admin-msg-popover-time {
+  color: var(--ant-color-text-tertiary);
+  font-size: 11px;
+}
+
+.admin-msg-popover-mark-read.ant-btn {
+  height: 20px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
 @media (max-width: 900px) {
   .admin-design-header-divider {
     display: none;
@@ -995,6 +1130,36 @@ body {
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
+}
+
+/* 卡片内容：两行摘要 + 展开按钮 */
+.admin-system-messages-card-content {
+  min-width: 0;
+}
+
+.admin-system-messages-card-content-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--ant-color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.admin-system-messages-card-content-toggle.ant-btn {
+  height: 22px;
+  margin-top: 2px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.admin-system-messages-view-toggle {
+  flex-shrink: 0;
 }
 
 .admin-users-card-view {
