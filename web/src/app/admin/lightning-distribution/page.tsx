@@ -1342,7 +1342,7 @@ function ImportModal({
                 accept=".txt,.csv,text/plain,text/csv"
                 showUploadList={false}
                 beforeUpload={(file) => {
-                  const maxMB = 50;
+                  const maxMB = 500;
                   const allowedExts = ["csv", "txt"];
                   const ext = file.name.split(".").pop()?.toLowerCase() || "";
                   if (file.size > maxMB * 1024 * 1024) {
