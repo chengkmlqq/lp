@@ -348,7 +348,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const loadMessages = useCallback(async () => {
     setLoadingMessages(true);
     try {
-      const response = await fetchWithAuth("/api/v1/system-messages/me?limit=50");
+      // 让后端按未读过滤，避免只取最近 50 条里已读占满导致下拉空、角标仍有数
+      const response = await fetchWithAuth("/api/v1/system-messages/me?read_status=unread&limit=50");
       if (!response.ok) {
         return;
       }
@@ -408,6 +409,21 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       console.error("Failed to mark messages as read:", error);
+    }
+  }, [fetchWithAuth, loadMessages, loadUnreadCount]);
+
+  // 「全部已读」不依赖当前加载的 50 条：由后端一次性标全量未读（含广播）
+  const markAllAsRead = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth("/api/v1/system-messages/me/mark-all-read", {
+        method: "POST",
+      });
+      if (response.ok) {
+        await loadMessages();
+        void loadUnreadCount();
+      }
+    } catch (error) {
+      console.error("Failed to mark all messages as read:", error);
     }
   }, [fetchWithAuth, loadMessages, loadUnreadCount]);
 
@@ -586,7 +602,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                       type="link"
                       size="small"
                       className="admin-design-header-mark-all"
-                      onClick={() => markAsRead(messages.map((message) => message.id))}
+                      onClick={() => void markAllAsRead()}
                     >
                       {lang === "en" ? "Mark all as read" : "全部已读"}
                     </Button>

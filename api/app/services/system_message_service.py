@@ -174,6 +174,25 @@ def mark_messages_as_read(
     return result.rowcount or 0
 
 
+def mark_all_messages_as_read(db: Session, user_id: str) -> int:
+    """一次性把当前用户所有未读消息标已读（含广播消息）。
+
+    筛选口径与 mark_messages_as_read 一致：发送给该用户的消息 + 广播消息
+    （target_user_id IS NULL），且仍未读。不再受前端加载条数限制。
+    """
+    stmt = (
+        update(SystemMessage)
+        .where(
+            (SystemMessage.target_user_id == user_id) | (SystemMessage.target_user_id.is_(None)),
+            SystemMessage.is_read == False,
+        )
+        .values(is_read=True, read_at=datetime.utcnow())
+    )
+    result = db.execute(stmt)
+    db.commit()
+    return result.rowcount or 0
+
+
 def delete_system_message(db: Session, message_id: str) -> bool:
     """删除系统消息"""
     stmt = delete(SystemMessage).where(SystemMessage.id == message_id)

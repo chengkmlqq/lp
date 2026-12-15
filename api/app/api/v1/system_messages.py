@@ -17,6 +17,7 @@ from ...services.system_message_service import (
     delete_system_message,
     get_unread_count,
     list_user_messages,
+    mark_all_messages_as_read,
     mark_messages_as_read,
 )
 
@@ -82,6 +83,16 @@ def mark_my_messages_read(
 ) -> dict[str, int]:
     """标记消息为已读"""
     affected = mark_messages_as_read(db, current_user.user.id, payload.message_ids)
+    return {"affected": affected}
+
+
+@router.post("/me/mark-all-read")
+def mark_all_my_messages_read(
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int]:
+    """一次性把当前用户所有未读消息标已读（含广播消息，不受加载条数限制）"""
+    affected = mark_all_messages_as_read(db, current_user.user.id)
     return {"affected": affected}
 
 
