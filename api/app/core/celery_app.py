@@ -177,4 +177,19 @@ def _init_worker_child_reaper(**kwargs):  # type: ignore[no-untyped-def]
 
 
 worker_ready.connect(_init_main_process_reaper, weak=False)
+
+
+def _check_engine_source_files(**kwargs):  # type: ignore[no-untyped-def]
+    """LP-253：worker 启动时校验/补齐 ATP 引擎源文件（startup/graphics 等）。"""
+    import logging as _logging
+
+    try:
+        from app.services.atp_geometry_pipeline import ensure_engine_source_files
+
+        ensure_engine_source_files()
+    except Exception:  # noqa: BLE001 - 校验失败不应阻止 worker 启动
+        _logging.getLogger(__name__).warning("[ATP] worker 启动校验引擎源文件失败", exc_info=True)
+
+
+worker_ready.connect(_check_engine_source_files, weak=False)
 _wpi.connect(_init_worker_child_reaper, weak=False)

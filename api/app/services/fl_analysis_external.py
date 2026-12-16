@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -2191,13 +2192,22 @@ def execute_external_waveform_tower_analysis(
     # ⚠️ 并行二分：物化与几何重生成写同一批引擎目录文件（.dat/.lib），
     # 必须与 regenerate_line_models 共用同一把锁串行化，否则读半截文件（2026-09-14 实测）。
     from .atp_geometry_pipeline import GEOMETRY_LOCK as _geom_lock
+    from ..core.db_retry import retry_on_db_error as _retry_on_db_error
 
     with _geom_lock:
-        _materialize_asset_files(
-            db=db,
-            run_dir=run_dir,
-            resolved_job=resolved_job,
-            private_engine_dir=_priv_engine,
+        # LP-253：批量并发下 DB 可能瞬断（server closed / lost synchronization），
+        # 物化阶段只做只读查询 + 幂等写文件，整段可安全重试。
+        _retry_on_db_error(
+            lambda: _materialize_asset_files(
+                db=db,
+                run_dir=run_dir,
+                resolved_job=resolved_job,
+                private_engine_dir=_priv_engine,
+            ),
+            attempts=3,
+            base_delay=1.5,
+            label=f"物化 ATP 资产 {snapshot.tower_no}",
+            on_retry=lambda _exc: db.rollback(),
         )
 
     env = os.environ.copy()
@@ -2221,6 +2231,9 @@ def execute_external_waveform_tower_analysis(
         else:
             _engine_dir = Path("/app/data/wine/ATP").joinpath(*_segs)
         _voltage_kv = (snapshot.base_tower_json or {}).get("line_voltage_kv")
+        if _voltage_kv is None:
+            # 并行绕击线程预先取好的标量，避免在子线程里访问 ORM 关系触发懒加载。
+            _voltage_kv = execution_options.get("_line_voltage_kv")
         if _voltage_kv is None and job.line is not None:
             _voltage_kv = job.line.voltage_kv
         _params = compute_csharp_atp_params(
@@ -2258,52 +2271,20 @@ def execute_external_waveform_tower_analysis(
     # 同时输出到 stderr，确保 docker logs 可见
     print(f"[ATP][STDOUT] 执行命令：{' '.join(command)}，工作目录：{run_dir}", file=sys.stdout, flush=True)
 
-    # 持久化修复：Wine 配置初始化 + d 盘映射 + startup 文件
+    # 持久化修复：Wine 配置初始化 + D: 盘映射 + D:\ATP 双层链接。
+    # LP-253：共享链接由 ensure_shared_wine_links 在 fcntl 文件锁内原子维护
+    # （只重建缺失/断链项，不动仍有效的链接），并发任务不会互相 unlink 造成断链。
+    from .atp_geometry_pipeline import (
+        atomic_copy_file,
+        atomic_write_bytes,
+        ensure_shared_wine_links,
+        ensure_symlink,
+        is_usable_engine_file,
+    )
+
     wine_prefix = os.environ.get("WINEPREFIX") or str(Path(os.path.expanduser("~")) / ".wine")
-    wine_profile = Path(wine_prefix)
-    wine_dosdevices = wine_profile / "dosdevices"
-    wine_dosdevices.mkdir(parents=True, exist_ok=True)
-    # /tmp 是 Wine wineserver 必需的，缺失时自动创建
-    Path("/tmp").mkdir(parents=True, exist_ok=True)
     atp_root = Path("/app/data/wine/ATP")
-    d_drive = wine_dosdevices / "d:"
-    if not d_drive.exists() or not d_drive.is_symlink():
-        if d_drive.exists() or d_drive.is_symlink():
-            d_drive.unlink()
-        d_drive.symlink_to(atp_root)
-    # 双层 ATP：模板 $INCLUDE 写的是 D:\ATP\500\...，而 D: 映射到 /app/data/wine/ATP，
-    # 因此 D:\ATP 实际解析为 /app/data/wine/ATP/ATP —— 该自指链接必须存在。
-    # 缺失后果（2026-09-15 实测 36 环境）：ATP 打不开任何 $INCLUDE → 报
-    # `KILL-code error stop`、退出码仍为 0、但不产出 work.lis/.pl4 →
-    # 闪络判据取不到值 → 恒定按"六相全闪"参与二分 → 耐雷水平退化到二分下界
-    # （表现为 0.161kA 这类荒谬值），且任务仍标记 success。禁止静默：建不出来直接抛错。
-    nested_atp = atp_root / "ATP"
-    if nested_atp.is_symlink() and not nested_atp.exists():
-        nested_atp.unlink()  # 断链修复
-    if nested_atp.exists() and not nested_atp.is_symlink():
-        # 真目录（历史遗留：曾被别的代码 mkdir 出来只含模板 .lib）→
-        # 会让 ATP 读到「别的塔的静态几何」而并不报错，属静默错误，必须拦。
-        leftovers = list(nested_atp.iterdir())
-        if leftovers:
-            raise RuntimeError(
-                f"ATP 双层目录 {nested_atp} 是真实目录（含 {len(leftovers)} 项），"
-                f"应为指向 {atp_root} 的符号链接；否则 D:\\ATP\\... 的 $INCLUDE 会读到"
-                "陈旧模板几何且不报错。请清空该目录后重试。"
-            )
-        nested_atp.rmdir()
-    if not nested_atp.exists():
-        try:
-            nested_atp.symlink_to(atp_root)
-        except OSError as exc:
-            raise RuntimeError(
-                f"ATP 双层目录链接创建失败：{nested_atp} -> {atp_root}（{exc}）；"
-                "缺此链接时 D:\\ATP\\... 的 $INCLUDE 无法解析，ATP 不会产出 work.lis。"
-            ) from exc
-        logger.info("[ATP] 已补建双层 ATP 链接：%s -> %s", nested_atp, atp_root)
-    elif nested_atp.resolve(strict=False) != atp_root.resolve(strict=False):
-        nested_atp.unlink()
-        nested_atp.symlink_to(atp_root)
-        logger.warning("[ATP] 双层 ATP 链接指向错误，已重指向 %s", atp_root)
+    ensure_shared_wine_links(atp_root=atp_root, wine_prefix=Path(wine_prefix))
     # 兼容模板 INCLUDE 路径：D:\\ATP\\500\\ganzi\\fanji\\M1\\*.lib
     # 以及 D:\\ATP\\35\\ganzi\\raoji1\\M123\\*.lib 等任意电压等级/塔型路径
     # ⚠️ 必须用渲染后的文本（含真实电压/塔型），模板原文里可能是占位符。
@@ -2323,33 +2304,38 @@ def execute_external_waveform_tower_analysis(
             target = native_dir / lib_name
             if target.exists():
                 continue
-            # 优先从同模板目录 symlink
+            # 优先从同模板目录 symlink（只建缺失/断链项，不 unlink 有效链接）
             for template_dir in atp_root.glob("templates/*"):
                 src = template_dir / lib_name
                 if src.exists():
                     try:
-                        target.symlink_to(src.resolve())
-                    except OSError:
+                        ensure_symlink(target, src.resolve())
+                    except (OSError, RuntimeError):
                         pass
                     break
-    # 确保运行目录有 startup，ATP 启动必需
+    # 确保运行目录有 startup，ATP 启动必需（原子写，避免半截文件）
     startup_src = atp_root / "startup"
     startup_dst = run_dir / "startup"
-    if startup_src.exists() and not startup_dst.exists():
-        startup_dst.write_bytes(startup_src.read_bytes())
+    if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
+        atomic_copy_file(startup_src, startup_dst)
 
     try:
         # 长耗时引擎调用（单次数分钟、capture_output 期间无输出）→
         # 交给 run_with_heartbeat 周期性打心跳日志，避免前端看起来"日志停了/卡死"。
+        # LP-253：wine/atp 适配器子进程统一走全局并发闸门（默认上限 3）。
         from ..core.subprocess_heartbeat import run_with_heartbeat
+        from .atp_engine_guard import engine_execution_slot
 
-        result = run_with_heartbeat(
-            command,
-            cwd=str(run_dir),
-            env=env,
-            timeout=resolved_job.timeout_seconds,
-            label=f"杆塔 {snapshot.tower_no}（{run_dir.name}）tpbig 仿真",
-        )
+        with engine_execution_slot(
+            label=f"杆塔 {snapshot.tower_no}（{run_dir.name}）tpbig 仿真"
+        ):
+            result = run_with_heartbeat(
+                command,
+                cwd=str(run_dir),
+                env=env,
+                timeout=resolved_job.timeout_seconds,
+                label=f"杆塔 {snapshot.tower_no}（{run_dir.name}）tpbig 仿真",
+            )
     except subprocess.TimeoutExpired as exc:
         logger.error("[ATP] 执行超时：%s，超时时间=%ds", snapshot.tower_no, resolved_job.timeout_seconds)
         print(f"[ATP][TIMEOUT] 杆塔 {snapshot.tower_no} 超时，超时时间={resolved_job.timeout_seconds}s", file=sys.stdout, flush=True)
@@ -2827,21 +2813,40 @@ def _scene_short_code(resolved_job: ResolvedExternalWaveformJob) -> str:
     return "x"  # 未知场景兜底（单任务内唯一即可）
 
 
+def _private_engine_dir_name(
+    *,
+    job: FlAnalysisJob,
+    snapshot: FlAnalysisTowerSnapshot,
+    resolved_job: ResolvedExternalWaveformJob,
+) -> str:
+    """生成任务级私有引擎目录名（≤10 字符，满足 $INCLUDE 卡 80 列硬限制）。
+
+    LP-253：原命名仅用 ``snapshot.id[:8]`` + 场景短码，不含 job.id —— 同一用例
+    的普通/同跳任务、失败重跑任务若共享 snapshot 就会命中同一 ``.runs`` 目录，
+    并发时互相覆盖 ``.lib/.dat/.pch/work.atp``。现改用
+    ``sha1(job.id:snapshot.id)[:8] + 场景短码``：任务级唯一（不同 job 必不同）、
+    同任务不同塔也不同，且总长度与旧命名一致（8~10 字符），不增加 INCLUDE 列宽。
+    """
+    seed = f"{job.id or ''}:{snapshot.id or ''}".encode("utf-8", errors="replace")
+    short = hashlib.sha1(seed).hexdigest()[:8]
+    return short + _scene_short_code(resolved_job)
+
+
 def _private_engine_dir(
     *,
     job: FlAnalysisJob,
     snapshot: FlAnalysisTowerSnapshot,
     resolved_job: ResolvedExternalWaveformJob,
 ) -> Path:
-    """计算任务级私有引擎目录：D:\\ATP\\.runs\\{snapshot_id短}{scene短码}\\。
+    """计算任务级私有引擎目录：D:\\ATP\\.runs\\{任务短哈希+场景短码}\\。
 
-    短命名（见 _scene_short_code）保证 $INCLUDE 卡 ≤80 列（ATP 硬限制）。
-    .lib/.dat/.pch 平铺该目录；不同塔（snapshot 不同）或不同场景（场景短码不同）
-    → 目录不同 → 完全不共享（并发安全）。单任务多塔/多场景天然隔离。
+    短命名（见 _private_engine_dir_name / _scene_short_code）保证 $INCLUDE 卡
+    ≤80 列（ATP 硬限制）。.lib/.dat/.pch 平铺该目录；不同任务、不同塔或不同
+    场景 → 目录不同 → 完全不共享（并发安全）。单任务多塔/多场景天然隔离。
     """
     atp_root = Path("/app/data/wine/ATP")
-    short = str(snapshot.id or job.id or "x")[:8]
-    return atp_root / ".runs" / (short + _scene_short_code(resolved_job))
+    name = _private_engine_dir_name(job=job, snapshot=snapshot, resolved_job=resolved_job)
+    return atp_root / ".runs" / name
 
 
 def _split_atp_trailing_note(field: str) -> tuple[str, str]:
@@ -2879,7 +2884,11 @@ def _rewrite_includes(
     """
     if not (resolved_job.storage_root_path or "").strip():
         return rendered_text
-    priv_win = "D:\\ATP\\.runs\\" + str(snapshot.id or job.id or "x")[:8] + _scene_short_code(resolved_job) + "\\"
+    priv_win = (
+        "D:\\ATP\\.runs\\"
+        + _private_engine_dir_name(job=job, snapshot=snapshot, resolved_job=resolved_job)
+        + "\\"
+    )
     out_lines = []
     # ⚠️ 2026-09-20 修复（对拍 C# 发现）：原实现用 `splitlines()` + `"\n".join()`，
     # 会把 CRLF **折成 LF**。C# 的 work.atp 是 CRLF（实测 384 个 CR），
@@ -2983,6 +2992,11 @@ def _materialize_asset_files(
     不同任务不共享 .lib → 支持并发不覆盖。
     """
     from .atp_asset_service import _resolve_mount, _build_driver_or_400
+    from .atp_geometry_pipeline import (
+        atomic_copy_file,
+        atomic_write_bytes,
+        is_usable_engine_file,
+    )
 
     storage_root = resolved_job.storage_root_path or ""
     if not storage_root:
@@ -3031,7 +3045,7 @@ def _materialize_asset_files(
         try:
             read_result = driver.read_file(item.path)
             content = read_result.content if hasattr(read_result, "content") else read_result
-            target.write_bytes(_normalize_atp_text_bytes(content))
+            atomic_write_bytes(target, _normalize_atp_text_bytes(content))
         except Exception as exc:
             logger.warning("[ATP] 物化文件失败 %s：%s", rel_path, exc)
 
@@ -3039,14 +3053,16 @@ def _materialize_asset_files(
     entry_target = engine_dir / resolved_job.entry_file
     rendered_atp = run_dir / resolved_job.entry_file
     if rendered_atp.is_file():
-        entry_target.write_bytes(_normalize_atp_text_bytes(rendered_atp.read_bytes()))
+        atomic_write_bytes(
+            entry_target, _normalize_atp_text_bytes(rendered_atp.read_bytes())
+        )
         logger.info("[ATP] 资产文件已物化到引擎目录 %s，work.atp 渲染版已覆盖", engine_dir)
 
     # startup 是 tpbig 运行必需（缺少时报 "Attempt to connect disk file startup has failed"）
     startup_src = atp_root / "startup"
     startup_dst = engine_dir / "startup"
-    if startup_src.exists() and not startup_dst.exists():
-        startup_dst.write_bytes(startup_src.read_bytes())
+    if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
+        atomic_copy_file(startup_src, startup_dst)
         logger.info("[ATP] startup 已复制到引擎目录 %s", engine_dir)
 
 

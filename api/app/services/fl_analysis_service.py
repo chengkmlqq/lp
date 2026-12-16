@@ -1120,14 +1120,22 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                 # 逐塔避雷器配置：用本塔 profile（scenario 已覆写则用覆写后的）推导 M 配置，
                 # 同一任务内不同塔可命中不同避雷器模型，不再共用任务级配置。
                 tower_profile = payload.get("profile_json") or snapshot.profile_json or {}
-                return resolve_external_waveform_job(
-                    db,
-                    external_adapter=job.external_adapter if job.external_adapter in {"atp", "wine"} else "atp",
-                    adapter_config_json=job.adapter_config_json or {},
-                    tower_type=tower_type,
-                    line_voltage_kv=job.line.voltage_kv if job.line else None,
-                    scene_type=_auto_scene_type_for_options(execution_options),
-                    tower_profile=tower_profile,
+                from ..core.db_retry import retry_on_db_error as _retry_on_db
+
+                return _retry_on_db(
+                    lambda: resolve_external_waveform_job(
+                        db,
+                        external_adapter=job.external_adapter if job.external_adapter in {"atp", "wine"} else "atp",
+                        adapter_config_json=job.adapter_config_json or {},
+                        tower_type=tower_type,
+                        line_voltage_kv=job.line.voltage_kv if job.line else None,
+                        scene_type=_auto_scene_type_for_options(execution_options),
+                        tower_profile=tower_profile,
+                    ),
+                    attempts=3,
+                    base_delay=1.5,
+                    label=f"杆塔 {snapshot.tower_no} 解析外部 ATP 资产",
+                    on_retry=lambda _exc: db.rollback(),
                 )
             payload = {
                 "base_tower_json": snapshot.base_tower_json or {},
@@ -1277,18 +1285,27 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
 
                         def _attempt():
                             with closing(SessionLocal()) as raoji_db:
+                                from ..core.db_retry import retry_on_db_error as _retry_on_db
                                 try:
-                                    _raoji_job = resolve_external_waveform_job(
-                                        raoji_db,
-                                        external_adapter=job.external_adapter
-                                        if job.external_adapter in {"atp", "wine"} else "atp",
-                                        adapter_config_json=dict(job.adapter_config_json or {}),
-                                        tower_type=snapshot.tower_type or "",
-                                        line_voltage_kv=_raoji_voltage_kv,
-                                        scene_type=f"raoji{_idx}",
-                                        tower_profile=payload.get("profile_json")
-                                        or snapshot.profile_json
-                                        or {},
+                                    # LP-253：DB 瞬断（server closed / lost sync）先重试，
+                                    # 不能误报成「缺少绕击资产」。
+                                    _raoji_job = _retry_on_db(
+                                        lambda: resolve_external_waveform_job(
+                                            raoji_db,
+                                            external_adapter=job.external_adapter
+                                            if job.external_adapter in {"atp", "wine"} else "atp",
+                                            adapter_config_json=dict(job.adapter_config_json or {}),
+                                            tower_type=snapshot.tower_type or "",
+                                            line_voltage_kv=_raoji_voltage_kv,
+                                            scene_type=f"raoji{_idx}",
+                                            tower_profile=payload.get("profile_json")
+                                            or snapshot.profile_json
+                                            or {},
+                                        ),
+                                        attempts=4,
+                                        base_delay=1.5,
+                                        label=f"绕击{_idx}相解析 ATP 资产",
+                                        on_retry=lambda _exc: raoji_db.rollback(),
                                     )
                                 except Exception as _exc:
                                     # ⚠️ 对齐 C#：raoji 资产解不出必须报错（禁静默兜底）
@@ -1306,6 +1323,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                                 _opts = dict(execution_options)
                                 if _use_raoji_par:
                                     _opts["_run_subdir"] = f"raoji{_idx}"
+                                _opts["_line_voltage_kv"] = _raoji_voltage_kv
                                 _raoji_exec = execute_shielding_binary_search_external(
                                     _raoji_job,
                                     db=raoji_db,
@@ -1323,9 +1341,10 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                             try:
                                 return _attempt()
                             except (_SqIF, _SqOE) as _exc:
-                                _msg = str(_exc)
-                                if "(0, '')" not in _msg and "2006" not in _msg and "2013" not in _msg:
+                                from ..core.db_retry import is_transient_db_error as _is_transient_db
+                                if not _is_transient_db(_exc):
                                     raise
+                                _msg = str(_exc)
                                 _last_exc = _exc
                                 logger.warning(
                                     "[ATP] 绕击%d相 DB 链路瞬断（第%d/3 次），换新会话重试：%s",
@@ -1503,18 +1522,27 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
 
                             def _attempt():
                                 with closing(SessionLocal()) as raoji_db:
+                                    from ..core.db_retry import retry_on_db_error as _retry_on_db
                                     try:
-                                        _raoji_job = resolve_external_waveform_job(
-                                            raoji_db,
-                                            external_adapter=job.external_adapter
-                                            if job.external_adapter in {"atp", "wine"} else "atp",
-                                            adapter_config_json=dict(job.adapter_config_json or {}),
-                                            tower_type=snapshot.tower_type or "",
-                                            line_voltage_kv=_raoji_voltage_kv,
-                                            scene_type=f"raoji{_idx}",
-                                            tower_profile=payload.get("profile_json")
-                                            or snapshot.profile_json
-                                            or {},
+                                        # LP-253：DB 瞬断（server closed / lost sync）先重试，
+                                        # 不能误报成「缺少绕击资产」。
+                                        _raoji_job = _retry_on_db(
+                                            lambda: resolve_external_waveform_job(
+                                                raoji_db,
+                                                external_adapter=job.external_adapter
+                                                if job.external_adapter in {"atp", "wine"} else "atp",
+                                                adapter_config_json=dict(job.adapter_config_json or {}),
+                                                tower_type=snapshot.tower_type or "",
+                                                line_voltage_kv=_raoji_voltage_kv,
+                                                scene_type=f"raoji{_idx}",
+                                                tower_profile=payload.get("profile_json")
+                                                or snapshot.profile_json
+                                                or {},
+                                            ),
+                                            attempts=4,
+                                            base_delay=1.5,
+                                            label=f"绕击{_idx}相解析 ATP 资产",
+                                            on_retry=lambda _exc: raoji_db.rollback(),
                                         )
                                     except Exception as _exc:
                                         # ⚠️ 对齐 C#：raoji 资产解不出必须报错（禁静默兜底）
@@ -1532,6 +1560,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                                     _opts = dict(execution_options)
                                     if _use_raoji_par:
                                         _opts["_run_subdir"] = f"raoji{_idx}"
+                                    _opts["_line_voltage_kv"] = _raoji_voltage_kv
                                     _raoji_exec = execute_shielding_binary_search_external(
                                         _raoji_job,
                                         db=raoji_db,
@@ -1549,9 +1578,10 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                                 try:
                                     return _attempt()
                                 except (_SqIF, _SqOE) as _exc:
-                                    _msg = str(_exc)
-                                    if "(0, '')" not in _msg and "2006" not in _msg and "2013" not in _msg:
+                                    from ..core.db_retry import is_transient_db_error as _is_transient_db
+                                    if not _is_transient_db(_exc):
                                         raise
+                                    _msg = str(_exc)
                                     _last_exc = _exc
                                     logger.warning(
                                         "[ATP] 绕击%d相 DB 链路瞬断（第%d/3 次），换新会话重试：%s",
@@ -1681,61 +1711,67 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
             # 单塔异常被"单塔失败独立"机制吞掉 → 任务仍 success 但 result_tower_count=0。
             # 写库前先探活：失效连接会由 SQLAlchemy 标记 invalidated，rollback 归还后
             # 下一次取连由 pool_pre_ping 换新，后续写库走健康连接。
-            try:
+            from ..core.db_retry import retry_on_db_error as _retry_on_db
+
+            def _probe_db() -> None:
                 db.execute(text("SELECT 1"))
-            except (OperationalError, InterfaceError):
-                logger.warning(
-                    "[ATP] 杆塔 %s 写库前数据库连接已失效，重建连接后继续", snapshot.tower_no
-                )
-                db.rollback()
-                db.execute(text("SELECT 1"))
+
+            _retry_on_db(
+                _probe_db,
+                attempts=3,
+                base_delay=1.5,
+                label=f"杆塔 {snapshot.tower_no} 写库前探活",
+                on_retry=lambda _exc: db.rollback(),
+            )
 
             # ⚠️ 结果写入幂等（2026-09-18 修复）：同一 run 的同一塔（snapshot）结果只写一次，
             # 避免 execute_job 被 Redis 重投双执行时同塔结果翻倍。
-            existing_result = db.execute(
-                select(FlAnalysisTowerResult.id).where(
-                    FlAnalysisTowerResult.run_id == run.id,
-                    FlAnalysisTowerResult.snapshot_id == snapshot.id,
-                )
-            ).scalar_one_or_none()
-            if existing_result is None:
-                db.add(
-                    FlAnalysisTowerResult(
-                        job_id=job.id,
-                        run_id=run.id,
-                        snapshot_id=snapshot.id,
-                        status="success",
-                        risk_level=graded["risk_level"],
-                        summary_text=graded["summary_text"],
-                        result_json=graded,
-                        create_date=utcnow(),
-                        update_date=utcnow(),
+            # LP-253：长计算后提交撞 DB 瞬断时 rollback 并重新应用同一批修改再提交。
+            def _apply_tower_persistence() -> None:
+                existing_result = db.execute(
+                    select(FlAnalysisTowerResult.id).where(
+                        FlAnalysisTowerResult.run_id == run.id,
+                        FlAnalysisTowerResult.snapshot_id == snapshot.id,
                     )
-                )
-            # (result_count 由 execute_job 主线程归并)
-            # (summary 由 execute_job 主线程归并)
-            # 本塔所有阶段完成：推进到末尾并回填最终进度（1.0 代表本塔完成）
-            try:
-                tower_tracker.mark_phase_done()
-                _report_tower_fractional(
-                    db=db, job=job, run=run, tracker=tower_tracker,
-                    fraction=1.0, step_label=f"杆塔 {snapshot.tower_no} 计算完成",
-                    update_job=progress_update_job,
-                )
-            except Exception:
-                logger.debug("[ATP] 塔完成进度上报失败 tower=%s", snapshot.tower_no, exc_info=True)
+                ).scalar_one_or_none()
+                if existing_result is None:
+                    db.add(
+                        FlAnalysisTowerResult(
+                            job_id=job.id,
+                            run_id=run.id,
+                            snapshot_id=snapshot.id,
+                            status="success",
+                            risk_level=graded["risk_level"],
+                            summary_text=graded["summary_text"],
+                            result_json=graded,
+                            create_date=utcnow(),
+                            update_date=utcnow(),
+                        )
+                    )
+                # (result_count 由 execute_job 主线程归并)
+                # (summary 由 execute_job 主线程归并)
+                # 本塔所有阶段完成：推进到末尾并回填最终进度（1.0 代表本塔完成）
+                try:
+                    tower_tracker.mark_phase_done()
+                    _report_tower_fractional(
+                        db=db, job=job, run=run, tracker=tower_tracker,
+                        fraction=1.0, step_label=f"杆塔 {snapshot.tower_no} 计算完成",
+                        update_job=progress_update_job,
+                    )
+                except Exception:
+                    logger.debug("[ATP] 塔完成进度上报失败 tower=%s", snapshot.tower_no, exc_info=True)
 
-            tower = db.get(LineTower, snapshot.tower_id)
-            if tower is not None and job.job_type not in {"mitigation", "scenario"}:
-                tower.risk_level = graded["risk_level"]
-                tower.update_date = utcnow()
-                tower.update_user = job.update_user or job.create_user
-                _upsert_tower_lightning_result_from_graded(
-                    db,
-                    tower=tower,
-                    graded=graded,
-                    actor_user_id=job.update_user or job.create_user,
-                )
+                tower = db.get(LineTower, snapshot.tower_id)
+                if tower is not None and job.job_type not in {"mitigation", "scenario"}:
+                    tower.risk_level = graded["risk_level"]
+                    tower.update_date = utcnow()
+                    tower.update_user = job.update_user or job.create_user
+                    _upsert_tower_lightning_result_from_graded(
+                        db,
+                        tower=tower,
+                        graded=graded,
+                        actor_user_id=job.update_user or job.create_user,
+                    )
 
             # 每塔完成推进度事件（LP-xxx：任务执行中逐塔实时进度，前端进度条刷新）
             try:
@@ -1764,7 +1800,11 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
             # ① 运行中进度/已算塔结果实时可见；② 中途失败保留已完成塔，不整体回滚。
             # commit 失败 = 事务级故障，必须让任务失败（不能静默吞掉继续跑坏事务）。
             # （result_tower_count 的最终值由 execute_job 收尾统一写，避免并行时多塔争写 DB 同行）
-            db.commit()
+            _commit_with_retry(
+                db,
+                label=f"杆塔 {snapshot.tower_no} 结果落库",
+                reapply=_apply_tower_persistence,
+            )
 
             # 执行中日志流式推送（每塔完成后把该塔 stdout/stderr 行 XADD 到 Redis Stream，
             # SSE /task-logs/{id}/sse 实时增量读；MinIO 全量文件由 celery 任务兜底最终上传）
@@ -2265,19 +2305,8 @@ def _commit_with_retry(
     在每次重试前重新查询对象并重新赋值。
     """
     from sqlalchemy.exc import InterfaceError, OperationalError
+    from ..core.db_retry import is_transient_db_error as _is_transient_db_error
 
-    conn_markers = (
-        "2006",
-        "2013",
-        "server has gone away",
-        "connection timed out",
-        "connection reset",
-        "can't connect",
-        "lost connection",
-        "broken pipe",
-        "read timeout",
-        "write timeout",
-    )
     last_exc: Exception | None = None
     # 2026-11-05 修复：现存 reapply 回调全部是闭包捕获 db 的 0 参函数，此处却按
     # reapply(db) 调用 —— 收尾一旦撞连接异常进入重试分支必然抛
@@ -2303,7 +2332,7 @@ def _commit_with_retry(
         except (OperationalError, InterfaceError) as exc:
             last_exc = exc
             msg = str(exc)
-            if not any(m in msg for m in conn_markers):
+            if not _is_transient_db_error(exc):
                 raise
             logger.warning(
                 "[db] %s 收尾写库遇连接异常，重试 %d/%d：%s", label, attempt, attempts, msg

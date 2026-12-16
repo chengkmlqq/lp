@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,11 +13,23 @@ from .core.exception_handlers import global_exception_handler, localized_http_ex
 from .services.backend_lang import BackendLangMiddleware
 from .services.ws_event_bridge import ws_event_forwarder
 settings = get_settings()
+logger = logging.getLogger(__name__)
+
+
+def _check_atp_engine_sources() -> None:
+    """LP-253：启动时校验/补齐 ATP 引擎源文件（startup/graphics 等），失败只告警不阻塞启动。"""
+    try:
+        from .services.atp_geometry_pipeline import ensure_engine_source_files
+
+        ensure_engine_source_files()
+    except Exception:  # noqa: BLE001 - 校验失败不应阻止 API 启动
+        logger.warning("[ATP] 启动校验引擎源文件失败", exc_info=True)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    _check_atp_engine_sources()
     # 后台转发 Celery 任务经 Redis Stream 投递的 WS 事件到各 topic 订阅者。
     forwarder_task = asyncio.create_task(ws_event_forwarder())
     try:

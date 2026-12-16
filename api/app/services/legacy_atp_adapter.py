@@ -747,29 +747,20 @@ def _prepare_wine_environment(*, run_dir: Path, template_dir: Path) -> None:
     atp_root = Path("/app/data/wine/ATP")
     if not atp_root.is_dir():
         raise RuntimeError(f"ATP引擎根目录不存在: {atp_root}")
-    # D: 盘映射
+    # LP-253：共享 D:/双层 ATP 链接由文件锁 + 原子替换维护，并发不互相断链。
+    from .atp_geometry_pipeline import (
+        atomic_copy_file,
+        ensure_shared_wine_links,
+        is_usable_engine_file,
+    )
+
     wine_prefix = os.environ.get("WINEPREFIX") or str(Path(os.path.expanduser("~")) / ".wine")
-    wine_dosdevices = Path(wine_prefix) / "dosdevices"
-    wine_dosdevices.mkdir(parents=True, exist_ok=True)
-    Path("/tmp").mkdir(parents=True, exist_ok=True)
-    d_drive = wine_dosdevices / "d:"
-    if not d_drive.exists() or not d_drive.is_symlink():
-        if d_drive.exists() or d_drive.is_symlink():
-            d_drive.unlink()
-        d_drive.symlink_to(atp_root)
-    # 双层 ATP：模板 INCLUDE 为 D:\\ATP\\500\\...，D: 映射到 atp_root，
-    # 因此需要 atp_root/ATP -> atp_root 使 D:\\ATP 命中真实引擎目录
-    nested = atp_root / "ATP"
-    if not nested.exists():
-        try:
-            nested.symlink_to(atp_root)
-        except OSError:
-            pass
+    ensure_shared_wine_links(atp_root=atp_root, wine_prefix=Path(wine_prefix))
     # startup 文件（ATP 启动必需）
     startup_src = atp_root / "startup"
     startup_dst = run_dir / "startup"
-    if startup_src.exists() and not startup_dst.exists():
-        startup_dst.write_bytes(startup_src.read_bytes())
+    if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
+        atomic_copy_file(startup_src, startup_dst)
 
 
 def _run_runtime_command(
@@ -782,13 +773,15 @@ def _run_runtime_command(
     try:
         # 长耗时引擎调用（legacy ATP）→ 带心跳日志，静默期前端也能看出仍在计算。
         from ..core.subprocess_heartbeat import run_with_heartbeat
+        from .atp_engine_guard import engine_execution_slot
 
-        result = run_with_heartbeat(
-            command,
-            cwd=str(working_dir),
-            timeout=timeout_seconds,
-            label=f"legacy ATP 运行（{working_dir.name}）",
-        )
+        with engine_execution_slot(label=f"legacy ATP 运行（{working_dir.name}）"):
+            result = run_with_heartbeat(
+                command,
+                cwd=str(working_dir),
+                timeout=timeout_seconds,
+                label=f"legacy ATP 运行（{working_dir.name}）",
+            )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{failure_prefix}，执行超时（{timeout_seconds}s）") from exc
     except OSError as exc:
