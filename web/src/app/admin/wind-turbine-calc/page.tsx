@@ -16,6 +16,7 @@ import {
   App,
   Button,
   Card,
+  Col,
   Dropdown,
   Empty,
   Form,
@@ -23,6 +24,7 @@ import {
   InputNumber,
   Modal,
   Progress,
+  Row,
   Segmented,
   Select,
   Space,
@@ -1040,118 +1042,138 @@ export default function WindTurbineCalcListPage() {
         confirmLoading={submitting}
         okText={t("提交")}
         cancelText={t("取消")}
-        width={520}
+        width={760}
         destroyOnClose
       >
         <Form form={form} layout="vertical">
-          <Form.Item
-            label={t("任务名称")}
-            name="name"
-            tooltip={t("可选，留空时使用默认名称")}
-          >
-            <Input placeholder={t("可选")} />
-          </Form.Item>
-          <Form.Item
-            label={t("手动输入参数")}
-            tooltip={t("默认按机组型号/叶片型号自动带出轮毂高度与叶片长度；需要自定义数值时开启")}
-          >
-            <Space>
-              <Switch checked={manualParams} onChange={handleManualParamsChange} />
-              <Text type="secondary">
-                {manualParams
-                  ? t("手动填写轮毂高度与叶片长度")
-                  : t("按机组型号与叶片型号自动带出")}
-              </Text>
-            </Space>
-          </Form.Item>
-          {!manualParams && (
-            <>
+          <Row gutter={12}>
+            <Col xs={24}>
               <Form.Item
-                label={t("机组型号")}
-                name="turbine_model"
-                tooltip={t("选择机组型号后自动带出轮毂高度")}
-                rules={[{ required: true, message: t("请选择机组型号") }]}
+                label={t("任务名称")}
+                name="name"
+                tooltip={t("可选，留空时使用默认名称")}
               >
-                <Select
-                  showSearch
-                  allowClear
-                  loading={modelsLoading}
-                  optionFilterProp="label"
-                  placeholder={t("请选择机组型号")}
-                  options={turbineOptions.map((item) => ({ value: item.value, label: item.label }))}
-                  notFoundContent={modelsLoading ? <Spin size="small" /> : t("暂无可用机组型号")}
-                  onChange={handleTurbineModelChange}
+                <Input placeholder={t("可选")} />
+              </Form.Item>
+            </Col>
+            <Col xs={24}>
+              <Form.Item
+                label={t("手动输入参数")}
+                tooltip={t("默认按机组型号/叶片型号自动带出轮毂高度与叶片长度；需要自定义数值时开启")}
+              >
+                <Space>
+                  <Switch checked={manualParams} onChange={handleManualParamsChange} />
+                  <Text type="secondary">
+                    {manualParams
+                      ? t("手动填写轮毂高度与叶片长度")
+                      : t("按机组型号与叶片型号自动带出")}
+                  </Text>
+                </Space>
+              </Form.Item>
+            </Col>
+            {!manualParams && (
+              <>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label={t("机组型号")}
+                    name="turbine_model"
+                    tooltip={t("选择机组型号后自动带出轮毂高度")}
+                    rules={[{ required: true, message: t("请选择机组型号") }]}
+                  >
+                    <Select
+                      showSearch
+                      allowClear
+                      loading={modelsLoading}
+                      optionFilterProp="label"
+                      placeholder={t("请选择机组型号")}
+                      options={turbineOptions.map((item) => ({ value: item.value, label: item.label }))}
+                      notFoundContent={modelsLoading ? <Spin size="small" /> : t("暂无可用机组型号")}
+                      onChange={handleTurbineModelChange}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label={t("叶片型号")}
+                    name="blade_model"
+                    tooltip={t("选择叶片型号后自动带出叶片长度")}
+                    rules={[{ required: true, message: t("请选择叶片型号") }]}
+                  >
+                    <Select
+                      showSearch
+                      allowClear
+                      loading={modelsLoading}
+                      optionFilterProp="label"
+                      placeholder={t("请选择叶片型号")}
+                      options={bladeOptions.map((item) => ({ value: item.value, label: item.label }))}
+                      notFoundContent={modelsLoading ? <Spin size="small" /> : t("暂无可用叶片型号")}
+                      onChange={handleBladeModelChange}
+                    />
+                  </Form.Item>
+                </Col>
+                {modelsFailed ? (
+                  <Col xs={24}>
+                    <Form.Item style={{ marginBottom: 12 }}>
+                      <Text type="warning">{t("型号数据加载失败，可开启「手动输入参数」继续填写")}</Text>
+                    </Form.Item>
+                  </Col>
+                ) : null}
+              </>
+            )}
+            <Col xs={24} md={12}>
+              <Form.Item
+                label={t("轮毂高度 h (m)")}
+                name="hub_height"
+                tooltip={manualParams ? t("轮毂高度，单位 m，必须大于 0") : t("由所选机组型号自动带出")}
+                rules={manualParams
+                  ? [{ required: true, message: t("请输入轮毂高度") }, { type: "number", min: 0.0001, message: t("h 必须大于 0") }]
+                  : []}
+              >
+                <InputNumber
+                  style={{ width: "100%" }}
+                  min={0.0001}
+                  step={0.1}
+                  disabled={!manualParams}
+                  placeholder={manualParams ? undefined : t("选择机组型号后自动带出")}
                 />
               </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
               <Form.Item
-                label={t("叶片型号")}
-                name="blade_model"
-                tooltip={t("选择叶片型号后自动带出叶片长度")}
-                rules={[{ required: true, message: t("请选择叶片型号") }]}
+                label={t("叶片长度 R (m)")}
+                name="blade_length"
+                tooltip={manualParams ? t("留空则取 max(r_list)") : t("由所选叶片型号自动带出")}
               >
-                <Select
-                  showSearch
-                  allowClear
-                  loading={modelsLoading}
-                  optionFilterProp="label"
-                  placeholder={t("请选择叶片型号")}
-                  options={bladeOptions.map((item) => ({ value: item.value, label: item.label }))}
-                  notFoundContent={modelsLoading ? <Spin size="small" /> : t("暂无可用叶片型号")}
-                  onChange={handleBladeModelChange}
+                <InputNumber
+                  style={{ width: "100%" }}
+                  min={0.0001}
+                  step={0.1}
+                  disabled={!manualParams}
+                  placeholder={manualParams ? undefined : t("选择叶片型号后自动带出")}
                 />
               </Form.Item>
-              {modelsFailed ? (
-                <Form.Item style={{ marginBottom: 12 }}>
-                  <Text type="warning">{t("型号数据加载失败，可开启「手动输入参数」继续填写")}</Text>
-                </Form.Item>
-              ) : null}
-            </>
-          )}
-          <Form.Item
-            label={t("轮毂高度 h (m)")}
-            name="hub_height"
-            tooltip={manualParams ? t("轮毂高度，单位 m，必须大于 0") : t("由所选机组型号自动带出")}
-            rules={manualParams
-              ? [{ required: true, message: t("请输入轮毂高度") }, { type: "number", min: 0.0001, message: t("h 必须大于 0") }]
-              : []}
-          >
-            <InputNumber
-              style={{ width: "100%" }}
-              min={0.0001}
-              step={0.1}
-              disabled={!manualParams}
-              placeholder={manualParams ? undefined : t("选择机组型号后自动带出")}
-            />
-          </Form.Item>
-          <Form.Item
-            label={t("接闪器径向位置 r_list (m)")}
-            name="receptor_radii"
-            tooltip={t("逗号分隔，须严格递增；0 < r ≤ R")}
-            rules={[{ required: true, message: t("请输入接闪器径向位置") }]}
-          >
-            <Input />
-          </Form.Item>
-          <Form.Item
-            label={t("叶片长度 R (m)")}
-            name="blade_length"
-            tooltip={manualParams ? t("留空则取 max(r_list)") : t("由所选叶片型号自动带出")}
-          >
-            <InputNumber
-              style={{ width: "100%" }}
-              min={0.0001}
-              step={0.1}
-              disabled={!manualParams}
-              placeholder={manualParams ? undefined : t("选择叶片型号后自动带出")}
-            />
-          </Form.Item>
-          <Form.Item
-            label={t("旋转角")}
-            name="angle_list"
-            tooltip={t("逗号分隔，最多 36 个，默认 0–110 步长 10；角度击距公式只在 0–90° 拟合，其余姿态按外推处理")}
-            rules={[{ required: true, message: t("请输入旋转角列表") }]}
-          >
-            <Input />
-          </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label={t("接闪器径向位置 r_list (m)")}
+                name="receptor_radii"
+                tooltip={t("逗号分隔，须严格递增；0 < r ≤ R")}
+                rules={[{ required: true, message: t("请输入接闪器径向位置") }]}
+              >
+                <Input />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                label={t("旋转角")}
+                name="angle_list"
+                tooltip={t("逗号分隔，最多 36 个，默认 0–110 步长 10；角度击距公式只在 0–90° 拟合，其余姿态按外推处理")}
+                rules={[{ required: true, message: t("请输入旋转角列表") }]}
+              >
+                <Input />
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Modal>
 
