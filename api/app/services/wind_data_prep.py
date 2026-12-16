@@ -18,11 +18,15 @@ import io
 import math
 import struct
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
 from . import wind_grid as wg
+
+# 型号解析器由有 db 的调用方提供：resolver(kind, code) → 数值，未命中/已禁用返回 None。
+# kind 取 "turbine"（轮毂高度）或 "blade"（叶片长度）。
+ModelResolver = Callable[[str, str], float | None]
 
 DDEG = wg.DEFAULT_DDEG
 DATA_YEARS = wg.DATA_YEARS
@@ -295,6 +299,7 @@ def prepare_data(
     lightning_content: bytes,
     lightning_filename: str,
     tif_content: bytes | None = None,
+    model_resolver: ModelResolver | None = None,
 ) -> PrepResult:
     """解析 → 校验 → 逐格聚合 → 生成五文件与校验报告。
 
@@ -333,6 +338,46 @@ def prepare_data(
             f"有效 {lightning.valid_rows} 条，跳过 {lightning.skipped_rows} 条",
         )
     )
+
+    # 2b) 型号映射：按机组/叶片型号补齐高度与叶片长度（型号未知/禁用则阻断）
+    height_sources: dict[int, str] = {}
+    blade_sources: dict[int, str] = {}
+    model_errors: list[str] = []
+    model_notices: list[str] = []
+    for point in turbine_result.points:
+        h_src, b_src = _resolve_model_params(point, model_resolver, model_errors, model_notices)
+        height_sources[point.seq] = h_src
+        blade_sources[point.seq] = b_src
+    if model_errors:
+        message = "；".join(model_errors[:10])
+        if len(model_errors) > 10:
+            message += f" 等共 {len(model_errors)} 处"
+        checks.append(_check("wind_model_mapping", "型号参数映射", False, message))
+        raise _blocked(checks, message)
+    mapped_count = sum(
+        1
+        for point in turbine_result.points
+        if height_sources[point.seq].startswith("型号映射")
+        or blade_sources[point.seq].startswith("型号映射")
+    )
+    used_sources = sorted(
+        {
+            source
+            for source in list(height_sources.values()) + list(blade_sources.values())
+            if source.startswith("型号映射")
+        }
+    )
+    checks.append(
+        _check(
+            "wind_model_mapping",
+            "型号参数映射",
+            True,
+            f"共 {len(turbine_result.points)} 台风机，其中 {mapped_count} 台由型号映射带出高度/叶片长度"
+            + (f"（{', '.join(used_sources)}）" if used_sources else "（全部使用文件数值）"),
+        )
+    )
+    for notice in model_notices:
+        checks.append(_check("wind_model_notice", "型号参数提示", True, notice, level="warning"))
 
     # 3) 逐格落雷聚合（floor + 1 起 grid_id）
     counts, in_scope, out_of_scope = wg.aggregate_flashes(
@@ -379,6 +424,10 @@ def prepare_data(
                 "input_elev": point.input_elev,
                 "height": point.height,
                 "blade": point.blade,
+                "turbine_model": point.turbine_model,
+                "blade_model": point.blade_model,
+                "height_source": height_sources[point.seq],
+                "blade_source": blade_sources[point.seq],
                 "motion": point.motion,
                 "circuit": point.circuit,
                 "cell_i": i,
@@ -426,7 +475,7 @@ def prepare_data(
     )
 
     # 7) 提示项（不阻断）
-    warnings: list[str] = list(turbine_result.warnings)
+    warnings: list[str] = list(turbine_result.warnings) + model_notices
     if lightning.skipped_rows:
         warnings.append(f"雷电 CSV 有 {lightning.skipped_rows} 行坐标无效，已跳过")
     if out_of_scope:
@@ -500,6 +549,56 @@ def prepare_data(
         files=files,
         warnings=warnings,
     )
+
+
+def _resolve_model_params(
+    point: wg.TurbinePoint,
+    model_resolver: ModelResolver | None,
+    errors: list[str],
+    notices: list[str],
+) -> tuple[str, str]:
+    """按型号映射补齐 height/blade，返回 (height_source, blade_source)。
+
+    - 数值列有值（非 0）→ 优先用文件数值；与映射不一致时记提示，不阻断。
+    - 数值列为空且型号列有值 → 用映射值回填。
+    - 型号未配置或已禁用（resolver 返回 None）→ 记入 errors 由调用方阻断。
+    """
+    height_source = "文件数值"
+    blade_source = "文件数值"
+    if model_resolver is None:
+        return height_source, blade_source
+
+    if point.turbine_model:
+        mapped = model_resolver("turbine", point.turbine_model)
+        if mapped is None:
+            errors.append(
+                f"第 {point.seq} 台风机机组型号 {point.turbine_model} 未在型号映射中配置或已禁用"
+            )
+        elif point.height == 0:
+            point.height = mapped
+            height_source = f"型号映射({point.turbine_model})"
+        elif abs(point.height - mapped) > 1e-6:
+            notices.append(
+                f"第 {point.seq} 台风机高度 {point.height}m 与型号 {point.turbine_model} "
+                f"映射值 {mapped}m 不一致，以文件数值为准"
+            )
+
+    if point.blade_model:
+        mapped = model_resolver("blade", point.blade_model)
+        if mapped is None:
+            errors.append(
+                f"第 {point.seq} 台风机叶片型号 {point.blade_model} 未在型号映射中配置或已禁用"
+            )
+        elif point.blade == 0:
+            point.blade = mapped
+            blade_source = f"型号映射({point.blade_model})"
+        elif abs(point.blade - mapped) > 1e-6:
+            notices.append(
+                f"第 {point.seq} 台风机叶片长度 {point.blade}m 与型号 {point.blade_model} "
+                f"映射值 {mapped}m 不一致，以文件数值为准"
+            )
+
+    return height_source, blade_source
 
 
 def _blocked(checks: list[dict[str, Any]], message: str) -> wg.WindGridError:

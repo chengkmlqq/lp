@@ -93,10 +93,12 @@ def preview_wind_data_prep(
     wind_farm_name: str = Form(""),
     remark: str = Form(""),
     _: CurrentUser = Depends(require_permission(_MANAGE_PERMISSION)),
+    db: Session = Depends(get_db),
 ) -> WindDataPrepPreviewResponse:
     """提交前预览：完整校验但不落库，返回报告与五文件结构。"""
     try:
         return service.preview_batch(
+            db,
             turbine_file=turbine_file,
             lightning_file=lightning_file,
             terrain_file=terrain_file,

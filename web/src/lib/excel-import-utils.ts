@@ -246,12 +246,14 @@ export function generateLightningTemplate(headersOverride?: string[]) {
 /**
  * 生成风机点位数据模板（风电场地闪密度统计 / 数据准备通用）。
  *
- * 表头与 file_2 口径一致：经度、纬度两列是该页解析所必需，其余列便于同一张表复用到数据准备模块。
+ * 经度、纬度是解析必需列；机组型号、叶片型号填写型号映射中已启用的编码，
+ * 导入时自动带出轮毂高度与叶片长度。仍保留输入高程/动静状态/回路编号等可选列的识别，
+ * 旧数值模板（直接填风机高度/叶片长度）继续兼容。
  */
 export function generateWindTurbineTemplate() {
-  const headers = ['风机编号', '经度', '纬度', '输入高程(m)', '风机高度(m)', '叶片长度(m)', '动静状态', '回路编号'];
+  const headers = ['风机编号', '机组型号', '叶片型号', '经度', '纬度'];
 
-  const exampleData = ['1', '114.50476', '23.79996', '50', '90', '45', '1', '1'];
+  const exampleData = ['1', 'WTG_1', 'B_7', '114.50476', '23.79996'];
 
   const wsData = [headers, exampleData];
   const ws = XLSX.utils.aoa_to_sheet(wsData);

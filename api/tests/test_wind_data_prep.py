@@ -38,6 +38,39 @@ def _lightning_bytes() -> bytes:
     return FUJIAN_CSV.read_bytes()
 
 
+def _model_xlsx(
+    rows: list[tuple],
+    headers: tuple[str, ...] = ("风机编号", "机组型号", "叶片型号", "经度", "纬度"),
+) -> bytes:
+    """构造风机点位 Excel（默认新模板：型号列 + 经纬度）。"""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(list(headers))
+    for row in rows:
+        sheet.append(list(row))
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _model_resolver(*, turbine: dict[str, float] | None = None, blade: dict[str, float] | None = None):
+    turbine = turbine or {}
+    blade = blade or {}
+    return lambda kind, code: (turbine if kind == "turbine" else blade).get(str(code).strip())
+
+
+def _mapping_kwargs(content: bytes, resolver):
+    return dict(
+        turbine_content=content,
+        turbine_filename="turbines.xlsx",
+        lightning_content=_lightning_bytes(),
+        lightning_filename="lightning.csv",
+        model_resolver=resolver,
+    )
+
+
 # ---------------------------------------------------------------------------
 # 1) 公共内核：floor 编号 / 对齐 / 三种风机入口 / 雷电解析
 # ---------------------------------------------------------------------------
@@ -366,3 +399,148 @@ def test_100k_lightning_records_under_30s() -> None:
     elapsed = time.perf_counter() - started
     assert int(counts.sum()) == in_scope == 100_000
     assert elapsed < 30.0
+
+
+# ---------------------------------------------------------------------------
+# 6) 型号映射：新模板解析、回填、阻断、数值优先、旧模板兼容
+# ---------------------------------------------------------------------------
+def test_excel_model_columns_are_parsed_as_strings() -> None:
+    result = wg.parse_turbine_file(
+        _model_xlsx([("1", "WTG_1", "B_7", 119.35, 25.24)]), "turbines.xlsx"
+    )
+    assert len(result.points) == 1
+    point = result.points[0]
+    assert point.turbine_model == "WTG_1"
+    assert point.blade_model == "B_7"
+    assert point.height == 0 and point.blade == 0
+    assert point.lon == pytest.approx(119.35) and point.lat == pytest.approx(25.24)
+
+
+def test_model_mapping_fills_height_blade_and_file2() -> None:
+    result = prep.prepare_data(
+        _params(nx=10, ny=10),
+        **_mapping_kwargs(
+            _model_xlsx([("1", "WTG_1", "B_7", 119.35, 25.24)]),
+            _model_resolver(turbine={"WTG_1": 92.0}, blade={"B_7": 75.0}),
+        ),
+    )
+    turbine = result.turbines[0]
+    assert turbine["height"] == 92 and turbine["blade"] == 75
+    assert "WTG_1" in turbine["height_source"]
+    assert "B_7" in turbine["blade_source"]
+    columns = result.files["file_2.txt"].decode("utf-8").splitlines()[0].split("\t")
+    assert float(columns[7]) == 92 and float(columns[8]) == 75
+    assert any(c["code"] == "wind_model_mapping" and c["passed"] for c in result.report["checks"])
+
+
+def test_unknown_or_disabled_model_blocks_batch() -> None:
+    for code in ("NOT_CONFIGURED", "DISABLED"):
+        resolver = _model_resolver(turbine={"WTG_1": 92.0}, blade={"B_7": 75.0})
+        with pytest.raises(wg.WindGridError, match="未在型号映射中配置或已禁用"):
+            prep.prepare_data(
+                _params(nx=10, ny=10),
+                **_mapping_kwargs(
+                    _model_xlsx([("1", code, "B_7", 119.35, 25.24)]), resolver
+                ),
+            )
+
+
+def test_numeric_columns_win_over_mapping_with_warning() -> None:
+    content = _model_xlsx(
+        [("1", "WTG_1", "B_7", 90, 45, 119.35, 25.24)],
+        headers=("风机编号", "机组型号", "叶片型号", "风机高度(m)", "叶片长度(m)", "经度", "纬度"),
+    )
+    result = prep.prepare_data(
+        _params(nx=10, ny=10),
+        **_mapping_kwargs(
+            content, _model_resolver(turbine={"WTG_1": 92.0}, blade={"B_7": 75.0})
+        ),
+    )
+    turbine = result.turbines[0]
+    assert turbine["height"] == 90 and turbine["blade"] == 45
+    assert turbine["height_source"] == "文件数值"
+    assert any("不一致" in warning for warning in result.warnings)
+
+
+def test_legacy_numeric_excel_template_still_works() -> None:
+    content = _model_xlsx(
+        [("1", 119.35, 25.24, 50, 90, 45, 1, 1)],
+        headers=("风机编号", "经度", "纬度", "输入高程(m)", "风机高度(m)", "叶片长度(m)", "动静状态", "回路编号"),
+    )
+    result = prep.prepare_data(
+        _params(nx=10, ny=10),
+        **_mapping_kwargs(content, _model_resolver(turbine={"WTG_1": 92.0})),
+    )
+    turbine = result.turbines[0]
+    assert turbine["height"] == 90 and turbine["blade"] == 45
+    assert turbine["height_source"] == "文件数值"
+
+
+def test_service_model_mapping_and_recompute(monkeypatch) -> None:
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import Base
+    from app.models.wind_data_prep import WindDataPrepBatch
+    from app.models.wind_model_mapping import WindBladeModel, WindTurbineModel
+    from app.services import wind_data_prep_service as service
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    store: dict[str, bytes] = {}
+    monkeypatch.setattr(
+        service.minio_storage,
+        "put_object",
+        lambda key, data, **kwargs: (store.__setitem__(key, data), key)[1],
+    )
+    monkeypatch.setattr(service.minio_storage, "get_object", lambda key: store[key])
+    monkeypatch.setattr(service, "_dispatch_batch_task", lambda batch_id, actor_user_id: "fake-task-id")
+    try:
+        db.add_all(
+            [
+                WindTurbineModel(code="WTG_1", name="1.5MW", hub_height_m=92, is_enabled=True),
+                WindTurbineModel(code="WTG_OFF", name="disabled", hub_height_m=110, is_enabled=False),
+                WindBladeModel(code="B_7", name="blade", blade_length_m=75, is_enabled=True),
+            ]
+        )
+        db.commit()
+        turbine_bytes = _model_xlsx([("1", "WTG_1", "B_7", 119.35, 25.24)])
+        params = _params(nx=10, ny=10)
+        response = service.create_batch(
+            db,
+            turbine_file=_Upload(turbine_bytes, "turbines.xlsx"),
+            lightning_file=_Upload(_lightning_bytes(), "lightning.csv"),
+            terrain_file=None,
+            params=params,
+            name="型号映射测试",
+            actor_user_id="tester",
+        )
+        batch = db.query(WindDataPrepBatch).filter_by(id=response.batch_id).one()
+        service.run_batch(db, batch.id, actor_user_id="tester")
+        line = store[batch.file2_key].decode("utf-8").splitlines()[0].split("\t")
+        assert float(line[7]) == 92 and float(line[8]) == 75
+
+        # recompute 重跑路径：清空旧产物后重新解析，仍按型号映射带出
+        service.recompute_batch(db, batch.id, actor_user_id="tester")
+        service.run_batch(db, batch.id, actor_user_id="tester")
+        line = store[batch.file2_key].decode("utf-8").splitlines()[0].split("\t")
+        assert float(line[7]) == 92 and float(line[8]) == 75
+
+        # 禁用型号阻断，且不落任何新批次记录
+        before = db.query(WindDataPrepBatch).count()
+        with pytest.raises(wg.WindGridError, match="未在型号映射中配置或已禁用"):
+            service.create_batch(
+                db,
+                turbine_file=_Upload(
+                    _model_xlsx([("1", "WTG_OFF", "B_7", 119.35, 25.24)]), "bad.xlsx"
+                ),
+                lightning_file=_Upload(_lightning_bytes(), "lightning.csv"),
+                terrain_file=None,
+                params=params,
+                name="禁用型号测试",
+                actor_user_id="tester",
+            )
+        assert db.query(WindDataPrepBatch).count() == before
+    finally:
+        db.close()

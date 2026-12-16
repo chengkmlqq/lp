@@ -142,6 +142,8 @@ class TurbinePoint:
     blade: float = 0.0
     motion: int = 1
     circuit: int = 1
+    turbine_model: str = ""  # 机组型号编码（Excel 型号列，供 service 层解析高度）
+    blade_model: str = ""  # 叶片型号编码（Excel 型号列，供 service 层解析叶长）
 
 
 @dataclass(slots=True)
@@ -274,6 +276,9 @@ def _make_point(
     lon_tuple: tuple[float, float, float],
     lat_tuple: tuple[float, float, float],
     extra: tuple[float, float, float, int, int],
+    *,
+    turbine_model: str = "",
+    blade_model: str = "",
 ) -> TurbinePoint | None:
     lon = dms_to_decimal(*lon_tuple)
     lat = dms_to_decimal(*lat_tuple)
@@ -291,6 +296,8 @@ def _make_point(
         blade=extra[2],
         motion=extra[3],
         circuit=extra[4],
+        turbine_model=turbine_model,
+        blade_model=blade_model,
     )
 
 
@@ -357,9 +364,13 @@ def _build_excel_index(header: Sequence[Any]) -> dict[str, Any]:
         "lon_compact": find(["经度dms", "经度度分秒", "londms", "lonlat"]),
         "lat_compact": find(["纬度dms", "纬度度分秒", "latdms"]),
         "no": find(["风机编号", "机位号", "机组编号", "turbine_no", "turbineno", "编号", "no", "name"]),
-        "elev": find(["输入高程", "高程", "elevation", "elev"]),
-        "height": find(["风机高度", "离地高度", "轮毂高度", "高度", "height", "hubheight"]),
-        "blade": find(["叶片长度", "叶长", "blade", "bladelength"]),
+        "elev": find(["输入高程", "输入高程m", "高程", "elevation", "elev"]),
+        "height": find([
+            "风机高度", "风机高度m", "离地高度", "轮毂高度", "轮毂高度m", "高度", "height", "hubheight"
+        ]),
+        "blade": find(["叶片长度", "叶片长度m", "叶长", "叶长m", "blade", "bladelength"]),
+        "turbine_model": find(["机组型号", "风机型号", "turbine_model", "turbinemodel"]),
+        "blade_model": find(["叶片型号", "blade_model", "blademodel"]),
         "motion": find(["动静状态", "状态", "motion", "status"]),
         "circuit": find(["回路号", "回路", "circuit", "circuitno"]),
     }
@@ -386,6 +397,16 @@ def _excel_value(
     if index is not None and index < len(row):
         return to_float(row[index])
     return None
+
+
+def _excel_string(row: Sequence[Any], index: int | None) -> str:
+    """型号列按字符串读取（编码可能含字母/下划线），空单元格返回空串。"""
+    if index is None or index >= len(row):
+        return ""
+    value = row[index]
+    if value is None:
+        return ""
+    return str(value).strip()
 
 
 def parse_turbine_excel(content: bytes) -> TurbineParseResult:
@@ -450,7 +471,17 @@ def parse_turbine_excel(content: bytes) -> TurbineParseResult:
         no_index = index["no"]
         if no_index is not None and no_index < len(row) and row[no_index] is not None:
             turbine_no = str(row[no_index]).strip()
-        point = _make_point(len(result.points) + 1, turbine_no, lon_tuple, lat_tuple, extra)
+        turbine_model = _excel_string(row, index["turbine_model"])
+        blade_model = _excel_string(row, index["blade_model"])
+        point = _make_point(
+            len(result.points) + 1,
+            turbine_no,
+            lon_tuple,
+            lat_tuple,
+            extra,
+            turbine_model=turbine_model,
+            blade_model=blade_model,
+        )
         if point is None:
             result.skipped += 1
             if len(result.warnings) < 20:

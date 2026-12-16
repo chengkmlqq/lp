@@ -777,6 +777,7 @@ export default function WindDataPrepListPage() {
               <p className="ant-upload-drag-icon"><InboxOutlined /></p>
               <p className="ant-upload-text">{t("点击或拖拽风机文件到此区域")}</p>
               <p className="ant-upload-hint">{t("表格预览可在结果页查看每台风机高度/叶片长度/动静状态/回路号")}</p>
+              <p className="ant-upload-hint">{t("Excel 可填机组型号/叶片型号（型号映射中已启用的编码）自动带出轮毂高度与叶片长度")}</p>
               <div className="flex items-center justify-center gap-2">
                 <Button
                   type="link"

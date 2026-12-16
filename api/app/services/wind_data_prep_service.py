@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from ..core.file_upload import validate_upload
 from ..models.base import utcnow
 from ..models.wind_data_prep import WindDataPrepBatch, WindDataPrepTurbine
+from ..models.wind_model_mapping import WindBladeModel, WindTurbineModel
 from ..schemas.wind_data_prep import (
     WindDataPrepBatchDetail,
     WindDataPrepBatchListResponse,
@@ -92,6 +93,28 @@ def build_params(
     )
 
 
+def _build_model_resolver(db: Session) -> prep.ModelResolver:
+    """从 db 读取启用的型号映射，构造 (kind, code) → 数值 的解析器。"""
+    turbine_heights = {
+        row.code: row.hub_height_m
+        for row in db.scalars(
+            select(WindTurbineModel).where(WindTurbineModel.is_enabled.is_(True))
+        ).all()
+    }
+    blade_lengths = {
+        row.code: row.blade_length_m
+        for row in db.scalars(
+            select(WindBladeModel).where(WindBladeModel.is_enabled.is_(True))
+        ).all()
+    }
+
+    def resolver(kind: str, code: str) -> float | None:
+        values = turbine_heights if kind == "turbine" else blade_lengths
+        return values.get(str(code).strip())
+
+    return resolver
+
+
 def analyze_inputs(
     *,
     turbine_content: bytes,
@@ -101,6 +124,7 @@ def analyze_inputs(
     tif_content: bytes | None,
     tif_filename: str | None,
     params: prep.PrepParams,
+    model_resolver: prep.ModelResolver | None = None,
 ) -> prep.PrepResult:
     return prep.prepare_data(
         params,
@@ -109,6 +133,7 @@ def analyze_inputs(
         lightning_content=lightning_content,
         lightning_filename=lightning_filename,
         tif_content=tif_content,
+        model_resolver=model_resolver,
     )
 
 
@@ -320,6 +345,7 @@ def list_turbines(
 # 预览 / 新建 / 重算 / 删除
 # ---------------------------------------------------------------------------
 def preview_batch(
+    db: Session,
     *,
     turbine_file: UploadFile,
     lightning_file: UploadFile,
@@ -345,6 +371,7 @@ def preview_batch(
         tif_content=tif_content,
         tif_filename=(terrain_file.filename if terrain_file else None),
         params=params,
+        model_resolver=_build_model_resolver(db),
     )
     stats = result.stats
     return WindDataPrepPreviewResponse(
@@ -407,6 +434,7 @@ def create_batch(
         tif_content=tif_content,
         tif_filename=terrain_name,
         params=params,
+        model_resolver=_build_model_resolver(db),
     )
 
     batch_id = uuid4().hex
@@ -629,6 +657,7 @@ def run_batch(
             tif_content=tif_content,
             tif_filename=batch.terrain_file_name,
             params=params,
+            model_resolver=_build_model_resolver(db),
         )
     except wg.WindGridError as exc:
         # 阻断前把已生成的校验项（含导致阻断的错误项）逐项写入任务日志

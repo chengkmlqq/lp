@@ -2608,6 +2608,7 @@ export const EN_DICT: Record<string, string> = {
   "雷电定位数据模板": "Lightning location data template",
   "雷电定位数据模板下载失败": "Failed to download the lightning location data template",
   "雷电定位数据模板下载成功": "Lightning location data template downloaded successfully",
+  "Excel 可填机组型号/叶片型号（型号映射中已启用的编码）自动带出轮毂高度与叶片长度": "In Excel, enter turbine/blade model codes (enabled in model mapping) to auto-fill hub height and blade length",
   "风机点位模板下载失败": "Failed to download the turbine point template",
   "风机点位模板下载成功": "Turbine point template downloaded successfully",
   "雷电定位时刻": "Lightning location time",
