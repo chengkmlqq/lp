@@ -291,6 +291,7 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
           <WindTurbine3DPreview
             hubHeight={detail?.hub_height}
             bladeLength={detail?.blade_length}
+            receptorRadii={detail?.receptor_radii}
             points={ratePoints}
             minRate={detail?.min_failure_rate}
             maxRate={detail?.max_failure_rate}

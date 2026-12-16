@@ -3402,6 +3402,8 @@ export const EN_DICT: Record<string, string> = {
   // ── LP-244 单风机 3D 预览接闪器标识 ──
   "显示接闪器": "Show lightning receptors",
   "接闪器（6 处）": "Receptors (6)",
+  "接闪器（{n} 处）": "Receptors ({n})",
+  "接闪器 {n}": "Receptor {n}",
   "叶尖接闪器": "Blade-tip receptor",
   "叶片接闪器": "Blade-surface receptor",
   "点选高亮对应叶片": "Click a receptor to highlight its blade",
