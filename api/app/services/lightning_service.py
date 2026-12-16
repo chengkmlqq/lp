@@ -4,6 +4,7 @@ import asyncio
 import math
 import re
 import threading
+from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -886,7 +887,9 @@ def _execute_line_lightning_current_backfill(
         )
 
     from ..services import minio_storage
-    peaks: list[float] = []
+    # 与 C# 桌面版口径对齐：每个幅值源文件取全部电流采样点（绝对值），
+    # 多文件回填时合并所有采样点一起拟合，而不是每文件压缩成一个峰值。
+    samples: list[float] = []
     used_amplitude_ids: list[str] = []
     for amp in amplitudes:
         try:
@@ -904,17 +907,16 @@ def _execute_line_lightning_current_backfill(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"解析幅值源文件失败（{amp.source_file_name}）：{exc}",
             ) from exc
-        if not parsed.currents_ka:
+        file_samples = [abs(float(value)) for value in parsed.currents_ka]
+        if not file_samples:
             continue
-        peak_abs = max(abs(float(value)) for value in parsed.currents_ka)
-        if peak_abs > 0:
-            peaks.append(peak_abs)
-            used_amplitude_ids.append(amp.id)
+        samples.extend(file_samples)
+        used_amplitude_ids.append(amp.id)
 
-    if not peaks:
+    if not samples:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="未找到可用于线路雷电流拟合的幅值样本")
 
-    current_a, current_b, peak_max, peak_min, warnings = _fit_line_current_parameters(peaks)
+    current_a, current_b, peak_max, peak_min, warnings = _fit_line_current_parameters(samples)
     now = utcnow()
     tower_ids = [tower.id for tower in towers]
     existing_profiles = db.execute(select(TowerProfile).where(TowerProfile.tower_id.in_(tower_ids))).scalars().all()
@@ -968,7 +970,7 @@ def _execute_line_lightning_current_backfill(
             "current_b": current_b,
             "peak_max": peak_max,
             "peak_min": peak_min,
-            "sampled_event_count": len(peaks),
+            "sampled_event_count": len(samples),
             "region_id": normalized_region,
             "is_synthetic": payload.is_synthetic,
             "prepared_at": now.isoformat(),
@@ -998,7 +1000,7 @@ def _execute_line_lightning_current_backfill(
     task.current_b = current_b
     task.peak_max = peak_max
     task.peak_min = peak_min
-    task.sampled_event_count = len(peaks)
+    task.sampled_event_count = len(samples)
     task.updated_tower_count = len(towers)
     task.created_profile_count = created_profile_count
     task.warnings = warnings
@@ -1015,7 +1017,7 @@ def _execute_line_lightning_current_backfill(
         payload={
             "prepared_at": now.isoformat(),
             "prepared_by_user_id": actor_user_id,
-            "sampled_event_count": len(peaks),
+            "sampled_event_count": len(samples),
             "region_id": normalized_region,
             "is_synthetic": payload.is_synthetic,
             "current_a": current_a,
@@ -1048,7 +1050,7 @@ def _execute_line_lightning_current_backfill(
                 backfill_by_amplitude[amplitude_id] = backfill
             backfill.prepared_at = now
             backfill.prepared_by_user_id = actor_user_id
-            backfill.sampled_event_count = len(peaks)
+            backfill.sampled_event_count = len(samples)
             backfill.current_a = current_a
             backfill.current_b = current_b
             backfill.peak_max = peak_max
@@ -1075,7 +1077,7 @@ def _execute_line_lightning_current_backfill(
         current_b=current_b,
         peak_max=peak_max,
         peak_min=peak_min,
-        sampled_event_count=len(peaks),
+        sampled_event_count=len(samples),
         updated_tower_count=len(towers),
         created_profile_count=created_profile_count,
         warning_count=len(warnings),
@@ -1433,12 +1435,16 @@ def _fit_line_current_parameters(values: list[float]) -> tuple[float, float, flo
     peak_min = min(cleaned)
     thresholds = [peak_max]
     probabilities = [1.0 / len(cleaned)]
+    total = len(cleaned)
     current = peak_max
+    # 与 C# FormCurrent.Compute_A_and_B 对齐：阈值用原始双精度逐次减 0.1，
+    # 不做 round(...,10)。cleaned 已升序，用 bisect 统计幅值 >= 阈值的样本数，
+    # 避免逐档全量扫描（单文件可达数十万采样点）。
     while current > peak_min:
-        current = round(current - 0.1, 10)
+        current -= 0.1
         thresholds.append(current)
-        exceedance_count = sum(1 for item in cleaned if item >= current)
-        probabilities.append(exceedance_count / len(cleaned))
+        exceedance_count = total - bisect_left(cleaned, current)
+        probabilities.append(exceedance_count / total)
 
     lower_index: int | None = None
     upper_index: int | None = None
@@ -1477,8 +1483,7 @@ def _fit_line_current_parameters(values: list[float]) -> tuple[float, float, flo
     for threshold, probability in zip(thresholds[:-1], probabilities[:-1], strict=False):
         if probability <= 0 or probability >= 1:
             continue
-        if threshold <= current_a:
-            continue
+        # C# FormCurrent.cs:456-460 所有档位都参与 b 的拟合，不再跳过 threshold <= current_a
         denominator = math.log(threshold / current_a)
         if abs(denominator) < 1e-9:
             continue
