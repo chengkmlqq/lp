@@ -15,7 +15,7 @@ class WindFarmCalcPrepBatchOption(BaseModel):
     turbine_count: int = 0
     grid_nx: int = 0
     grid_ny: int = 0
-    risk_base_s: float = 0.0
+    risk_base_s: float = 2.5
     files_ready: int = 0
     create_date: datetime | None = None
 

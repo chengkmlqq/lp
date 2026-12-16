@@ -26,7 +26,7 @@ def _params(**overrides) -> prep.PrepParams:  # type: ignore[no-untyped-def]
         start_lat=25.23,
         nx=100,
         ny=100,
-        risk_base_s=1.0,
+        risk_base_s=2.5,
         terrain_mode="zero",
         wind_farm_name="福建B1",
     )
@@ -155,7 +155,7 @@ def test_prepare_pipeline_and_five_files() -> None:
     assert result.stats["data_years"] == 6
 
     file1 = result.files["file_1.txt"].decode("utf-8")
-    assert file1.splitlines() == ["58", "1", "119.34", "25.23", "100", "100"]
+    assert file1.splitlines() == ["58", "2.5", "119.34", "25.23", "100", "100"]
 
     file2_lines = result.files["file_2.txt"].decode("utf-8").splitlines()
     assert len(file2_lines) == 58
@@ -526,6 +526,14 @@ def test_service_model_mapping_and_recompute(monkeypatch) -> None:
         service.run_batch(db, batch.id, actor_user_id="tester")
         line = store[batch.file2_key].decode("utf-8").splitlines()[0].split("\t")
         assert float(line[7]) == 92 and float(line[8]) == 75
+        assert store[batch.file1_key].decode("utf-8").splitlines()[1] == "2.5"
+
+        # recompute 覆盖 risk_base_s：file_1 第 2 行随之更新
+        service.recompute_batch(
+            db, batch.id, actor_user_id="tester", param_overrides={"risk_base_s": 4.0}
+        )
+        service.run_batch(db, batch.id, actor_user_id="tester")
+        assert store[batch.file1_key].decode("utf-8").splitlines()[1] == "4"
 
         # 禁用型号阻断，且不落任何新批次记录
         before = db.query(WindDataPrepBatch).count()

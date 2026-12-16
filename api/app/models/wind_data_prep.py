@@ -36,7 +36,7 @@ class WindDataPrepBatch(Base):
     grid_nx: Mapped[int] = mapped_column(Integer, default=0)
     grid_ny: Mapped[int] = mapped_column(Integer, default=0)
     grid_step_deg: Mapped[float] = mapped_column(Float, default=0.01)
-    risk_base_s: Mapped[float] = mapped_column(Float, default=0.0)
+    risk_base_s: Mapped[float] = mapped_column(Float, default=2.5)
     data_years: Mapped[int] = mapped_column(Integer, default=6)
     terrain_mode: Mapped[str] = mapped_column(String(16), default="zero")  # zero|tif
 

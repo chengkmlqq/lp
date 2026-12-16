@@ -70,7 +70,7 @@ class WindDataPrepBatchSummary(BaseModel):
     grid_nx: int = 0
     grid_ny: int = 0
     grid_step_deg: float = 0.01
-    risk_base_s: float = 0.0
+    risk_base_s: float = 2.5
     data_years: int = 6
     terrain_mode: str = "zero"
 

@@ -36,3 +36,15 @@ test("标题与卡片元信息标签均有英文译文", () => {
     assert.equal(dictKeys.has(key), true, `缺少词条: ${key}`);
   }
 });
+
+test("风险基准 S 默认 2.5 且可编辑，文案同步更新", () => {
+  assert.match(listPageSource, /const DEFAULT_RISK_BASE_S = 2\.5;/);
+  assert.doesNotMatch(listPageSource, /<Input value="1" readOnly \/>/);
+  assert.match(listPageSource, /name="risk_base_s"/);
+  assert.match(listPageSource, /<InputNumber min=\{0\.0001\} step=\{0\.1\}/);
+  assert.equal(
+    dictKeys.has("风险基准 S 写入 file_1 头部并用于风险分级（V ≤ 0.5S 为 I 级，依此类推），默认 2.5，可手动修改"),
+    true,
+  );
+  assert.equal(dictKeys.has("风险基准 S 按默认值 1 生成并写入 file_1 头部，无需手动填写"), false);
+});

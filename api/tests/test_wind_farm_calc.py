@@ -175,6 +175,12 @@ def test_preflight_rejects_too_many_turbines() -> None:
         (1.01, 1.0, 3),
         (1.5, 1.0, 3),
         (1.51, 1.0, 4),
+        (1.25, 2.5, 1),
+        (1.26, 2.5, 2),
+        (2.5, 2.5, 2),
+        (2.51, 2.5, 3),
+        (3.75, 2.5, 3),
+        (3.76, 2.5, 4),
     ],
 )
 def test_classify_risk_boundaries(value: float, s: float, expected: int) -> None:

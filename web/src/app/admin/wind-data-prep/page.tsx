@@ -93,6 +93,7 @@ type WizardValues = {
 // 新建表单不再让用户填写网格数，统一使用核心程序上限 100×100
 const DEFAULT_GRID_NX = 100;
 const DEFAULT_GRID_NY = 100;
+const DEFAULT_RISK_BASE_S = 2.5;
 
 type DetailTabData = {
   key: string;
@@ -307,7 +308,7 @@ export default function WindDataPrepListPage() {
       grid_nx: DEFAULT_GRID_NX,
       grid_ny: DEFAULT_GRID_NY,
       grid_step_deg: 0.01,
-      risk_base_s: 1,
+      risk_base_s: DEFAULT_RISK_BASE_S,
       terrain_mode: "zero",
     });
     setWizardOpen(true);
@@ -358,7 +359,7 @@ export default function WindDataPrepListPage() {
       formData.append("grid_nx", String(nx));
       formData.append("grid_ny", String(ny));
       formData.append("grid_step_deg", String(values.grid_step_deg ?? 0.01));
-      formData.append("risk_base_s", String(values.risk_base_s ?? 1));
+      formData.append("risk_base_s", String(values.risk_base_s ?? DEFAULT_RISK_BASE_S));
       formData.append("terrain_mode", values.terrain_mode ?? "zero");
       return formData;
     },
@@ -763,7 +764,7 @@ export default function WindDataPrepListPage() {
 
   const wizardContent = (
     <>
-      <Form<WizardValues> form={form} layout="vertical" initialValues={{ grid_nx: DEFAULT_GRID_NX, grid_ny: DEFAULT_GRID_NY, grid_step_deg: 0.01, risk_base_s: 1, terrain_mode: "zero" }}>
+      <Form<WizardValues> form={form} layout="vertical" initialValues={{ grid_nx: DEFAULT_GRID_NX, grid_ny: DEFAULT_GRID_NY, grid_step_deg: 0.01, risk_base_s: DEFAULT_RISK_BASE_S, terrain_mode: "zero" }}>
         <div className="fl-create-form-grid">
           <Form.Item label={t("批次名称")} name="name">
             <Input placeholder={t("留空时默认使用风电场名称或风机文件名")} maxLength={128} />
@@ -815,8 +816,24 @@ export default function WindDataPrepListPage() {
           <Form.Item label={t("网格步长（度）")} name="grid_step_deg" tooltip={t("固定 0.01°，与核心程序一致")}>
             <InputNumber min={0.001} max={1} step={0.001} style={{ width: "100%" }} disabled />
           </Form.Item>
-          <Form.Item label={t("风险基准 S")} tooltip={t("风险基准 S 按默认值 1 生成并写入 file_1 头部，无需手动填写")}>
-            <Input value="1" readOnly />
+          <Form.Item
+            label={t("风险基准 S")}
+            name="risk_base_s"
+            rules={[
+              { required: true, message: t("请填写风险基准 S") },
+              {
+                validator: (_rule, value) => {
+                  const num = typeof value === "number" ? value : Number(value);
+                  if (!Number.isFinite(num) || num <= 0) {
+                    return Promise.reject(new Error(t("写入 file_1 头部的风险基准 S，必须大于 0")));
+                  }
+                  return Promise.resolve();
+                },
+              },
+            ]}
+            tooltip={t("风险基准 S 写入 file_1 头部并用于风险分级（V ≤ 0.5S 为 I 级，依此类推），默认 2.5，可手动修改")}
+          >
+            <InputNumber min={0.0001} step={0.1} style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item label={t("统计年限")} tooltip={t("固定 6 年，与地闪密度模块一致；界面只读，实际时间跨度在预览中提示")}>
             <Input value="6" readOnly />

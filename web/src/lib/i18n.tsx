@@ -3956,7 +3956,7 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "删除后列表不再展示，原始文件与产物文件保留在对象存储中。": "The batch will no longer be listed; the original and output files remain in object storage.",
   "网格数按默认值 100 × 100 生成（核心程序 NMAX=100），无需手动填写": "The grid is generated at the default 100 × 100 (core program NMAX=100); no manual entry is needed",
   "雷电 CSV（LONGITUDE / LATITUDE）": "Lightning CSV (LONGITUDE / LATITUDE)",
-  "风险基准 S 按默认值 1 生成并写入 file_1 头部，无需手动填写": "Risk base S is generated at the default value 1 and written to the file_1 header; no manual entry is needed",
+  "风险基准 S 写入 file_1 头部并用于风险分级（V ≤ 0.5S 为 I 级，依此类推），默认 2.5，可手动修改": "Risk base S is written to the file_1 header and used for risk grading (V ≤ 0.5S is level I, and so on). Default 2.5; editable",
   "P0.abc 头部（地形高程）": "P0.abc header (terrain elevation)",
   "本格落雷次数除以统计年限（6 年），即每年每格的平均落雷次数": "Strikes in this cell divided by the statistical years (6 years): average annual strikes per cell",
   "核心程序使用的 6 个雷电流概率参数，按顺序写入 file_3": "The 6 lightning-current probability parameters used by the core program, written to file_3 in order",
