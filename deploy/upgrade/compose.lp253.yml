@@ -1,0 +1,29 @@
+# 可选覆盖文件：在「保持串行」的桌面包 compose.yml 之上启用 LP-253 并发。
+# 仅在确认要放开并发时使用：ENABLE_LP253=1 ./upgrade.sh
+#
+# 与桌面包默认（唯一 wine-worker，--concurrency=1，TZ=Asia/Shanghai）的差异：
+#   1) --concurrency 由 1 改为 ${WINE_WORKER_CONCURRENCY:-3}
+#   2) TZ 改为 POSIX 格式 CST-8（ATP 经 Wine msvcrt localtime 只认该格式）
+#   3) 新增引擎子进程全局闸门 ATP_ENGINE_MAX_CONCURRENCY（默认 3）
+# 逻辑仍由同一个 worker 消费全部队列（celery,scheduled,default,wine），不改变服务拓扑，
+# 因此不需要引入包外镜像，也不需要改动 .env.prod 中的任何凭据。
+#
+# 需同步在 .env 中新增（脚本不会覆盖你的 .env，只会读取）：
+#   WINE_WORKER_CONCURRENCY=3
+#   ATP_ENGINE_MAX_CONCURRENCY=3
+# 回滚到串行：去掉 ENABLE_LP253=1 重新执行 upgrade.sh，或删除这两行并恢复原 compose.yml。
+services:
+  wine-worker:
+    command:
+      - celery
+      - -A
+      - app.core.celery_app.celery_app
+      - worker
+      - -Q
+      - celery,scheduled,default,wine
+      - --hostname=worker@lp
+      - --loglevel=${CELERY_LOG_LEVEL}
+      - --concurrency=${WINE_WORKER_CONCURRENCY:-3}
+    environment:
+      TZ: CST-8
+      ATP_ENGINE_MAX_CONCURRENCY: ${ATP_ENGINE_MAX_CONCURRENCY:-3}
