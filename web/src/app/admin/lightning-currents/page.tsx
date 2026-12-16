@@ -17,7 +17,6 @@ import {
   Popconfirm,
   Progress,
   Segmented,
-  Select,
   Space,
   Spin,
   Table,
@@ -78,7 +77,6 @@ import type {
   LightningTempUploadResponse,
   LightningPolarity,
 } from "@/types/auth";
-import { CHINESE_CITIES, type CityOption } from "@/data/chinese-cities";
 
 type DetailTabItem = {
   key: string;
@@ -1218,26 +1216,8 @@ export default function AdminLightningCurrentsPage() {
       >
         <Form<ImportFormValues> form={importForm} layout="vertical" initialValues={INITIAL_IMPORT_VALUES}>
           <div className="flex flex-col gap-3">
-            <Form.Item name="city" label={t("采样城市")}>
-              <Select
-                showSearch
-                placeholder={t("请搜索选择城市")}
-                filterOption={(input, option) => {
-                  const keyword = input.toLowerCase().trim();
-                  const data = option?.["data-data"] as CityOption | undefined;
-                  if (!data) return false;
-                  return (
-                    data.label.includes(input)
-                    || data.pinyin.includes(keyword)
-                    || data.initials.includes(keyword)
-                  );
-                }}
-                options={CHINESE_CITIES.map((item) => ({
-                  label: item.label,
-                  value: item.label,
-                  "data-data": item,
-                }))}
-              />
+            <Form.Item name="city" label={t("采样城市")} rules={[{ max: 255, message: t("采样城市最多 255 个字符") }]}>
+              <Input placeholder={t("请输入采样城市")} />
             </Form.Item>
             <Form.Item name="location_tag" label={t("采样地点")} rules={[{ max: 255, message: t("采样地点最多 255 个字符") }]}>
               <Input placeholder={t("例如 XX变电站、XX区域")} />
@@ -1444,26 +1424,8 @@ export default function AdminLightningCurrentsPage() {
       >
         <Form<ImportFormValues> form={editForm} layout="vertical" initialValues={INITIAL_IMPORT_VALUES}>
           <div className="flex flex-col gap-3">
-            <Form.Item name="city" label={t("采样城市")}>
-              <Select
-                showSearch
-                placeholder={t("请搜索选择城市")}
-                filterOption={(input, option) => {
-                  const keyword = input.toLowerCase().trim();
-                  const data = option?.["data-data"] as CityOption | undefined;
-                  if (!data) return false;
-                  return (
-                    data.label.includes(input)
-                    || data.pinyin.includes(keyword)
-                    || data.initials.includes(keyword)
-                  );
-                }}
-                options={CHINESE_CITIES.map((item) => ({
-                  label: item.label,
-                  value: item.label,
-                  "data-data": item,
-                }))}
-              />
+            <Form.Item name="city" label={t("采样城市")} rules={[{ max: 255, message: t("采样城市最多 255 个字符") }]}>
+              <Input placeholder={t("请输入采样城市")} />
             </Form.Item>
             <Form.Item name="location_tag" label={t("采样地点")} rules={[{ max: 255, message: t("采样地点最多 255 个字符") }]}>
               <Input placeholder={t("例如 XX变电站、XX区域")} />

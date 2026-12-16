@@ -2533,6 +2533,8 @@ export const EN_DICT: Record<string, string> = {
   "采样地点": "Sampling location",
   "采样地点最多 255 个字符": "The sampling location can contain at most 255 characters",
   "采样城市": "Sampling city",
+  "请输入采样城市": "Please enter the sampling city",
+  "采样城市最多 255 个字符": "The sampling city can contain at most 255 characters",
   "采样数": "Sample count",
   "采样数据格式异常": "Abnormal sample data format",
   "采样方式：": "Sampling method:",
