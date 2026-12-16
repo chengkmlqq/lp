@@ -53,11 +53,11 @@ celery_app.conf.update(
             "schedule": 3600.0,  # 每小时清理一次（覆盖 24h 保留期的孤儿临时文件）
         },
         # LP-250：回收 worker 失联后永久停在 running/pending 的防雷任务。
-        # 每 5 分钟一次；阈值由 fl_analysis_stall_timeout_seconds 控制（默认 24h），
+        # 每小时一次（LP-254 由每 5 分钟调整为每小时）；阈值由 fl_analysis_stall_timeout_seconds 控制（默认 24h），
         # 远大于实测最长任务（159 塔约 10.2h），不会误伤正常执行的任务。
         "reconcile-stale-fl-analysis-jobs": {
             "task": "app.tasks.fl_analysis_tasks.reconcile_stale_fl_analysis_jobs",
-            "schedule": 300.0,
+            "schedule": 3600.0,
         },
     },
     # Redis broker 默认 visibility_timeout=3600s，重任务（如雷电分布导入约 106 分钟）超 1 小时

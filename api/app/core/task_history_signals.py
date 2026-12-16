@@ -26,6 +26,9 @@ SYSTEM_TASK_NAMES: frozenset[str] = frozenset({
     # 雷电流临时文件清理：高频周期任务，不展示在任务监控页、不写入
     # celery_task_history 监控表、不触发日志采集。在信号层源头拦截（LP-281 同源）。
     "app.tasks.lightning_tasks.cleanup_lightning_temp_files",
+    # LP-254：定时任务执行与防雷僵死任务对账不在任务监控页展示，同样在信号层拦截。
+    "app.tasks.scheduled_task_tasks.execute_scheduled_task_job",
+    "app.tasks.fl_analysis_tasks.reconcile_stale_fl_analysis_jobs",
 })
 
 

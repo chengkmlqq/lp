@@ -136,6 +136,8 @@ class TestIsSystemTask:
             "app.tasks.scheduled_task_tasks.dispatch_due_scheduled_tasks",
             "app.tasks.log_cleanup_tasks.cleanup_expired_task_logs",
             "app.tasks.lightning_tasks.cleanup_lightning_temp_files",
+            "app.tasks.scheduled_task_tasks.execute_scheduled_task_job",
+            "app.tasks.fl_analysis_tasks.reconcile_stale_fl_analysis_jobs",
         ],
     )
     def test_hits_blacklist(self, task_name):
@@ -160,4 +162,4 @@ class TestIsSystemTask:
     def test_blacklist_is_frozenset_of_str(self):
         assert isinstance(mod.SYSTEM_TASK_NAMES, frozenset)
         assert all(isinstance(name, str) for name in mod.SYSTEM_TASK_NAMES)
-        assert len(mod.SYSTEM_TASK_NAMES) == 5
+        assert len(mod.SYSTEM_TASK_NAMES) == 7

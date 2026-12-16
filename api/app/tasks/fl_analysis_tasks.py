@@ -356,7 +356,7 @@ def reconcile_stale_fl_analysis_jobs() -> dict[str, int]:
 
     execute_job 的 try/except/finally 只能在自身正常收尾时写终态；worker 被 SIGKILL、
     容器重启、消息丢失时没有代码运行，任务会永久停在 running/pending。这里由 beat
-    每 5 分钟扫一次，对照 Celery 终态 + 任务年龄把僵死任务写成 failed/cancelled。
+    每小时扫一次（LP-254 由每 5 分钟调整为每小时），对照 Celery 终态 + 任务年龄把僵死任务写成 failed/cancelled。
     """
     from ..core.database import SessionLocal
     from ..services.fl_analysis_service import reconcile_stale_jobs
