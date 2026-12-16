@@ -106,8 +106,8 @@ TURBINE_EXPORT_HEADERS: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 # 批次名：后端统一生成（前端传来的值只作草稿提示，不信任）
 # ---------------------------------------------------------------------------
-# 格式：<风电场>_Y<年限><A|F>_G<网格步长>_M<外扩边距>_<MMDD-HHmm>[-序号]
-# Y/G/M 为中性字符，中英文界面均无需改词条。
+# 格式：<风电场>_Y<年限><A|F|M>_G<网格步长>_M<外扩边距>_<MMDD-HHmm>[-序号]
+# Y/G/M 为中性字符，中英文界面均无需改词条；年限后缀 A=自动 F=固定6年 M=手动指定。
 _BATCH_NAME_BASE_MAX = 250  # 预留 -2/-3/... 后缀空间，保证总长 <= 255
 
 
@@ -155,7 +155,7 @@ def build_batch_name(
             year_count = max(1, int(round(float(years))))
         except (TypeError, ValueError):
             year_count = 6
-    flag = "F" if years_source == "fixed" else "A"
+    flag = {"fixed": "F", "manual": "M"}.get(years_source, "A")
     stamp = (now or datetime.now()).strftime("%m%d-%H%M")
     return (
         f"{farm}_Y{year_count}{flag}"
@@ -219,18 +219,40 @@ class Analysis:
     core_density: np.ndarray
     stats: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
+    density_standard: str = "gb2021"
+    cg_records: int = 0
 
 
 def _resolve_years(
-    lightning: algo.LightningParseResult, years_source: str
+    lightning: algo.LightningParseResult,
+    years_source: str,
+    manual_years: float | None = None,
+    standard: bool = True,
 ) -> tuple[float, str, bool, list[int]]:
-    """统计年限：固定 6 年 / 按时间列自动推断（推断不到回落 6 年）。"""
+    """统计年限。
+
+    - 显式指定观测年数（对应 --lightning-years）优先级最高；
+    - 旧口径：固定 6 年，或按覆盖年份跨度 max−min+1 推断（推断不到回落 6 年）；
+    - GB/T 40621 口径：有记录的不同自然年数；无日期列且未指定时明确报错。
+    """
+    detected = list(lightning.detected_years)
+    if manual_years is not None:
+        return (
+            algo.observation_years_count(detected, manual_years),
+            "manual",
+            False,
+            detected,
+        )
     if years_source == "fixed":
-        return algo.DEFAULT_DATA_YEARS, "fixed", False, list(lightning.detected_years)
+        return algo.DEFAULT_DATA_YEARS, "fixed", False, detected
+    if years_source == "manual":
+        raise algo.WindLightningDensityError("手动统计年限须填写有效正数")
+    if standard:
+        return algo.observation_years_count(detected), "auto", True, detected
     inferred = lightning.inferred_years
     if inferred:
-        return float(inferred), "auto", True, list(lightning.detected_years)
-    return algo.DEFAULT_DATA_YEARS, "auto", False, list(lightning.detected_years)
+        return float(inferred), "auto", True, detected
+    return algo.DEFAULT_DATA_YEARS, "auto", False, detected
 
 
 def analyze_inputs(
@@ -242,28 +264,46 @@ def analyze_inputs(
     grid_step_deg: float = algo.DEFAULT_GRID_STEP_DEG,
     margin_deg: float = algo.DEFAULT_MARGIN_DEG,
     years_source: str = "auto",
+    density_standard: str = "gb2021",
+    manual_years: float | None = None,
 ) -> Analysis:
-    """解析两份源文件并完成全部统计（供预览、新建、重算复用）。"""
-    if years_source not in {"auto", "fixed"}:
-        raise algo.WindLightningDensityError("统计年限来源只支持「自动」或「固定 6 年」")
+    """解析两份源文件并完成全部统计（供预览、新建、重算复用）。
+
+    ``density_standard="gb2021"``（默认）按 GB/T 40621—2021 口径统计：
+    只计 CG、按有记录自然年数、球面面积、八级分级；``"legacy"`` 保留旧口径。
+    """
+    if years_source not in {"auto", "fixed", "manual"}:
+        raise algo.WindLightningDensityError("统计年限来源只支持「自动」「固定 6 年」或「手动指定」")
+    if density_standard not in {"gb2021", "legacy"}:
+        raise algo.WindLightningDensityError("地闪密度口径只支持 gb2021 或 legacy")
     if grid_step_deg <= 0 or grid_step_deg > 1:
         raise algo.WindLightningDensityError("网格步长需在 (0, 1] 度之间")
     if margin_deg < 0 or margin_deg > 1:
         raise algo.WindLightningDensityError("外扩边距需在 [0, 1] 度之间")
 
+    standard = density_standard == "gb2021"
     turbine_result = algo.parse_turbine_file(turbine_content, turbine_filename)
     lightning = algo.parse_lightning_csv(lightning_content)
+    # 新口径只统计 CG 记录（CG_IC == "CG"）；旧口径沿用全部有效记录。
+    flash_lon = lightning.cg_lon if standard else lightning.lon
+    flash_lat = lightning.cg_lat if standard else lightning.lat
 
     bbox = algo.compute_bbox(turbine_result.points, margin_deg)
     x_count, y_count = algo.validate_grid(bbox, grid_step_deg)
     lon_bins, lat_bins = algo.build_bins(bbox, grid_step_deg)
 
-    lon_in, lat_in, in_range = algo.filter_in_range(lightning.lon, lightning.lat, bbox)
+    lon_in, lat_in, in_range = algo.filter_in_range(flash_lon, flash_lat, bbox)
     counts = algo.histogram2d(lon_in, lat_in, lon_bins, lat_bins)
 
-    years, resolved_source, inferred, detected_years = _resolve_years(lightning, years_source)
+    years, resolved_source, inferred, detected_years = _resolve_years(
+        lightning, years_source, manual_years, standard
+    )
     per_cell, per_km2 = algo.density_from_counts(
-        counts, data_years=years, step_deg=grid_step_deg
+        counts,
+        data_years=years,
+        step_deg=grid_step_deg,
+        lat_bins=lat_bins,
+        standard=standard,
     )
 
     turbines, turbine_counts = algo.assign_turbines(
@@ -276,6 +316,7 @@ def analyze_inputs(
         data_years=years,
         step_deg=grid_step_deg,
         turbine_counts=turbine_counts,
+        standard=standard,
     )
     stats = algo.compute_stats(
         counts,
@@ -286,18 +327,31 @@ def analyze_inputs(
         skipped_records=lightning.skipped_rows,
         turbine_count=len(turbine_result.points),
         years_source=resolved_source,
+        lat_bins=lat_bins,
+        standard=standard,
     )
+    stats["density_standard"] = density_standard
+    stats["cg_records"] = lightning.cg_count
+    stats["cg_in_range"] = in_range if standard else 0
     core_grid = algo.core_grid(bbox, grid_step_deg)
-    core_density = algo.core_density_matrix(lightning.lon, lightning.lat, core_grid, years)
+    core_density = algo.core_density_matrix(
+        flash_lon, flash_lat, core_grid, years, standard=standard
+    )
 
     warnings: list[str] = list(turbine_result.warnings)
+    if standard:
+        warnings.append("按 GB/T 40621—2021 口径：仅统计 CG 记录、按纬度计算球面面积、观测年数取有记录的自然年数")
+        if detected_years and max(detected_years) - min(detected_years) + 1 != len(detected_years):
+            warnings.append("雷电记录年份不连续，按有记录的年份计数，请核对有效观测期")
     if not inferred and resolved_source == "auto":
         warnings.append("雷电 CSV 未识别到可推断的时间列，统计年限按固定 6 年计算")
     if inferred and detected_years:
         warnings.append(
-            f"统计年限按雷电数据实际覆盖年份自动推断为 {years:.0f} 年"
+            f"统计年限按雷电数据实际覆盖年份自动推断为 {years:g} 年"
             f"（{min(detected_years)}–{max(detected_years)}）"
         )
+    if resolved_source == "manual":
+        warnings.append(f"统计年限按手动指定值 {years:g} 年计算")
     if in_range == 0:
         warnings.append(
             "统计范围内没有落雷记录（0 条），密度矩阵全为 0；请核对风机点位与雷电数据是否属于同一地区"
@@ -331,6 +385,8 @@ def analyze_inputs(
         core_density=core_density,
         stats=stats,
         warnings=warnings,
+        density_standard=density_standard,
+        cg_records=lightning.cg_count,
     )
 
 
@@ -519,6 +575,8 @@ def _summary(batch: WindLightningDensityBatch) -> WindLightningDensityBatchSumma
         grid_x_count=batch.grid_x_count,
         grid_y_count=batch.grid_y_count,
         has_image=bool(batch.image_object_key),
+        density_standard=batch.density_standard or "gb2021",
+        manual_years=batch.manual_years,
         create_date=batch.create_date,
         update_date=batch.update_date,
         create_user=batch.create_user,
@@ -729,6 +787,8 @@ def preview_batch(
     grid_step_deg: float,
     margin_deg: float,
     years_source: str,
+    density_standard: str = "gb2021",
+    manual_years: float | None = None,
 ) -> WindLightningDensityPreviewResponse:
     turbine_content, turbine_name, lightning_content, lightning_name, _ = _resolve_sources(
         db,
@@ -744,6 +804,8 @@ def preview_batch(
         grid_step_deg=grid_step_deg,
         margin_deg=margin_deg,
         years_source=years_source,
+        density_standard=density_standard,
+        manual_years=manual_years,
     )
     return WindLightningDensityPreviewResponse(
         turbine_count=analysis.turbine_count,
@@ -762,6 +824,9 @@ def preview_batch(
         data_years=analysis.years,
         years_source=analysis.years_source,
         detected_years=analysis.detected_years,
+        density_standard=analysis.density_standard,
+        manual_years=manual_years,
+        cg_records=analysis.cg_records,
         warnings=analysis.warnings,
     )
 
@@ -779,6 +844,8 @@ def create_batch(
     margin_deg: float,
     years_source: str,
     actor_user_id: str,
+    density_standard: str = "gb2021",
+    manual_years: float | None = None,
 ) -> WindLightningDensityImportResponse:
     """校验通过后写入对象存储 + 建批次记录 + 派发 Celery 任务。
 
@@ -805,6 +872,8 @@ def create_batch(
         grid_step_deg=grid_step_deg,
         margin_deg=margin_deg,
         years_source=years_source,
+        density_standard=density_standard,
+        manual_years=manual_years,
     )
 
     # 批次名一律后端生成：前端传来的 batch_name 只作草稿提示，绝不信任。
@@ -844,6 +913,8 @@ def create_batch(
             margin_deg=float(margin_deg),
             data_years=analysis.years,
             years_source=analysis.years_source,
+            density_standard=analysis.density_standard,
+            manual_years=manual_years,
             turbine_source_file_name=turbine_name,
             turbine_object_key=turbine_key,
             lightning_source_file_name=lightning_name,
@@ -890,6 +961,7 @@ def create_batch(
             f"grid_step_deg={grid_step_deg}",
             f"margin_deg={margin_deg}",
             f"years_source={analysis.years_source}",
+            f"density_standard={analysis.density_standard}",
             *(
                 [f"prep_batch_id={source_prep_batch_id}"]
                 if source_prep_batch_id
@@ -1010,7 +1082,9 @@ def run_batch(db: Session, batch_id: str, *, actor_user_id: str | None = None) -
         lightning_filename=batch.lightning_source_file_name or "lightning.csv",
         grid_step_deg=batch.grid_step_deg,
         margin_deg=batch.margin_deg,
-        years_source=batch.years_source,
+        years_source=batch.years_source or "auto",
+        density_standard=batch.density_standard or "gb2021",
+        manual_years=batch.manual_years,
     )
 
     batch.stage = "computing"
@@ -1088,6 +1162,7 @@ def run_batch(db: Session, batch_id: str, *, actor_user_id: str | None = None) -
     # LP-83：一次性生成 4 种组合的 PNG 并全部落对象存储；页面切换/刷新直接取图，
     # 不再由 /image 端点实时 render（旧批次缺 variant 时走 lazy 兼容路径）。
     variants: dict[str, str] = {}
+    standard = analysis.density_standard == "gb2021"
     for variant_key, interpolation, unit in IMAGE_VARIANT_COMBOS:
         png = algo.render_batch_png(
             counts=analysis.counts,
@@ -1098,6 +1173,7 @@ def run_batch(db: Session, batch_id: str, *, actor_user_id: str | None = None) -
             title=batch.batch_name or batch.wind_farm_name or "Wind Farm",
             unit=unit,
             interpolation=interpolation,
+            standard=standard,
         )
         image_key = _image_object_key(batch.id, variant_key)
         minio_storage.put_object(image_key, png, content_type="image/png")
@@ -1113,6 +1189,9 @@ def run_batch(db: Session, batch_id: str, *, actor_user_id: str | None = None) -
             "stored_cells": len(analysis.cells),
             "grid_step_deg": batch.grid_step_deg,
             "margin_deg": batch.margin_deg,
+            "density_standard": analysis.density_standard,
+            "manual_years": batch.manual_years,
+            "density_grades": algo.gb_legend() if standard else [],
         }
     )
     batch.image_variants_json = variants
@@ -1218,6 +1297,7 @@ def get_batch_image(
         title=batch.batch_name or "Wind Farm",
         unit=unit,
         interpolation=interpolation,
+        standard=(batch.density_standard or "gb2021") == "gb2021",
     )
     lazy_key = _image_object_key(batch.id, variant_key)
     minio_storage.put_object(lazy_key, png, content_type="image/png")

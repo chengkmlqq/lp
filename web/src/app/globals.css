@@ -4502,6 +4502,37 @@ body {
   }
 }
 
+/* LP-259：GB/T 40621 八级密度图例 */
+.wind-density-gb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+  font-size: 12px;
+}
+.wind-density-gb-legend-title {
+  font-weight: 600;
+}
+.wind-density-gb-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.wind-density-gb-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.wind-density-gb-legend-item i {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--fquiz-theme-border);
+  border-radius: 2px;
+  display: inline-block;
+}
+
 /* LP-83：四张预生成图按 2×2 展示，窄屏退化为单列 */
 .wind-density-image-grid {
   display: grid;

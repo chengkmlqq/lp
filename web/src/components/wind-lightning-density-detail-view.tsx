@@ -85,6 +85,18 @@ const DENSITY_VARIANTS = [
 
 type DensityVariant = (typeof DENSITY_VARIANTS)[number];
 
+/** GB/T 40621—2021 表 1 八级配色，与后端 wind_lightning_density.GB_DENSITY_* 一致。 */
+const GB_DENSITY_LEGEND = [
+  { grade: "A", range: "< 0.8", color: "#cccccc" },
+  { grade: "B1", range: "0.8–2", color: "#3c82ff" },
+  { grade: "B2", range: "2–2.8", color: "#00ffff" },
+  { grade: "C1", range: "2.8–5", color: "#ffff00" },
+  { grade: "C2", range: "5–8", color: "#ffaa00" },
+  { grade: "D1", range: "8–11", color: "#ff00ff" },
+  { grade: "D2", range: "11–15.5", color: "#aa0000" },
+  { grade: "E", range: "≥ 15.5", color: "#640000" },
+] as const;
+
 /** 单张密度图：直接请求已存图片，支持点击预览与单独下载。 */
 function DensityImageCard({
   batchId,
@@ -408,6 +420,21 @@ export function WindLightningDensityDetailView({
       children: (
         <div className="wind-detail-tab-content">
           <Card size="small">
+            {detail?.density_standard !== "legacy" ? (
+              <div className="wind-density-gb-legend">
+                <span className="wind-density-gb-legend-title">
+                  {t("地闪密度分级（GB/T 40621—2021，次/(km²·年)）")}
+                </span>
+                <div className="wind-density-gb-legend-items">
+                  {GB_DENSITY_LEGEND.map((item) => (
+                    <span key={item.grade} className="wind-density-gb-legend-item">
+                      <i style={{ backgroundColor: item.color }} />
+                      {item.grade} {item.range}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {completed ? (
               <div className="wind-density-image-grid">
                 {DENSITY_VARIANTS.map((variant) => (

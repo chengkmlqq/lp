@@ -21,7 +21,9 @@ class WindLightningDensityBatch(Base):
     - 统计范围为风机经纬度 min/max 四周各外扩 ``margin_deg``（默认 0.01°）；
     - 网格步长 ``grid_step_deg``（默认 0.01°），``arange(min, max+step, step)`` 含终点；
     - 密度 = 网格落雷计数 ÷ 统计年限（``density_per_cell_year``）；
-      ``density_per_km2_year`` 再除以网格面积（按核心程序 1°=100km 口径，0.01° 格 = 1km²）。
+      ``density_per_km2_year`` 再除以网格面积。LP-259 起默认 GB/T 40621—2021 口径：
+      只统计 CG、观测年数取有记录自然年数、按纬度球面面积、国标八级着色；
+      ``density_standard='legacy'`` 保留旧的固定 1km²/格口径用于灰度回滚。
     """
 
     __tablename__ = "wind_lightning_density_batch"
@@ -45,7 +47,11 @@ class WindLightningDensityBatch(Base):
     grid_step_deg: Mapped[float] = mapped_column(Float, default=0.01)
     margin_deg: Mapped[float] = mapped_column(Float, default=0.01)
     data_years: Mapped[float | None] = mapped_column(Float, nullable=True)
-    years_source: Mapped[str] = mapped_column(String(32), default="auto")  # auto|fixed
+    years_source: Mapped[str] = mapped_column(String(32), default="auto")  # auto|fixed|manual
+    # LP-259：地闪密度口径（gb2021=国标八级新口径，legacy=旧口径），用于灰度回滚。
+    density_standard: Mapped[str] = mapped_column(String(16), default="gb2021")
+    # 手动指定的有效观测年数（对应 --lightning-years），为空表示自动/固定。
+    manual_years: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # ---- 源文件（对象存储 Key）----
     turbine_source_file_name: Mapped[str] = mapped_column(String(255), default="")

@@ -26,8 +26,10 @@ from ..schemas.wind_data_prep import (
     WindDataPrepBatchDetail,
     WindDataPrepBatchListResponse,
     WindDataPrepBatchSummary,
+    WindDataPrepCoverage,
     WindDataPrepImportResponse,
     WindDataPrepPreviewResponse,
+    WindDataPrepSuggestOriginResponse,
     WindDataPrepTurbineListResponse,
     WindDataPrepTurbineRow,
 )
@@ -144,6 +146,31 @@ def _read_upload(file: UploadFile, *, purpose: str, allowed_exts: set[str]) -> t
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="上传文件为空")
     filename = str(file.filename or "upload").strip() or "upload"
     return content, filename
+
+
+def suggest_origin_from_upload(
+    turbine_file: UploadFile,
+    *,
+    grid_nx: int,
+    grid_ny: int,
+    grid_step_deg: float = wg.DEFAULT_DDEG,
+) -> WindDataPrepSuggestOriginResponse:
+    """LP-259：读取风机点位文件，自动计算网格起点并检查九宫格覆盖。"""
+    content, filename = _read_upload(
+        turbine_file, purpose="text", allowed_exts={"txt", "csv", "xlsx", "xlsm"}
+    )
+    try:
+        parsed = wg.parse_turbine_file(content, filename)
+    except wg.WindGridError as exc:
+        raise wg.WindGridError(f"风机点位文件无法解析：{exc}") from exc
+    suggestion = prep.suggest_grid_origin(
+        parsed.points, nx=grid_nx, ny=grid_ny, step=grid_step_deg
+    )
+    coverage = suggestion.pop("coverage")
+    return WindDataPrepSuggestOriginResponse(
+        **suggestion,
+        coverage=WindDataPrepCoverage(**coverage),
+    )
 
 
 def _turbine_key(batch_id: str, filename: str) -> str:

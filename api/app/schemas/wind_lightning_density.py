@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-YearsSource = Literal["auto", "fixed"]
+YearsSource = Literal["auto", "fixed", "manual"]
 
 
 class WindLightningDensityImportResponse(BaseModel):
@@ -35,6 +35,9 @@ class WindLightningDensityPreviewResponse(BaseModel):
     data_years: float | None = None
     years_source: str = "auto"
     detected_years: list[int] = Field(default_factory=list)
+    density_standard: str = "gb2021"
+    manual_years: float | None = None
+    cg_records: int = 0
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -75,6 +78,8 @@ class WindLightningDensityBatchSummary(BaseModel):
 
     data_years: float | None = None
     years_source: str = "auto"
+    density_standard: str = "gb2021"
+    manual_years: float | None = None
     overall_density: float | None = None
     peak_density: float | None = None
     area_km2: float | None = None

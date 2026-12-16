@@ -40,6 +40,9 @@ LON_HEADERS = {"longitude", "lon", "lng", "经度"}
 LAT_HEADERS = {"latitude", "lat", "纬度"}
 TIME_HEADERS = {"datetime", "time", "date", "时间", "时刻", "日期", "发生时间", "inputtime"}
 TYPE_HEADERS = {"type", "kind", "类型", "雷电流类型", "闪击类型"}
+# GB/T 40621 口径：只统计云对地（CG）记录。核心程序 density.py 用 CG_IC 列区分
+# CG / IC / NB，只有取值为 "CG" 的记录计入地闪密度。
+CG_IC_HEADERS = {"cg_ic", "cgic", "cg", "闪电类型"}
 
 _DMS_SYMBOL_RE = re.compile(r"[°′'\"”″]")
 _YEAR_RE = re.compile(r"(?<!\d)(19\d{2}|20\d{2})(?!\d)")
@@ -162,6 +165,11 @@ class LightningParseResult:
     skipped_rows: int
     detected_years: list[int] = field(default_factory=list)
     type_distribution: dict[str, int] = field(default_factory=dict)
+    # GB/T 40621 口径：仅 CG 记录的经纬度（与 lon/lat 同样只含坐标合法的行）。
+    # 旧口径（density.py 旧版 / LP-32）不使用这两个字段，故带默认值保持兼容。
+    cg_lat: np.ndarray = field(default_factory=lambda: np.asarray([], dtype=float))
+    cg_lon: np.ndarray = field(default_factory=lambda: np.asarray([], dtype=float))
+    cg_count: int = 0
 
     @property
     def time_span(self) -> str:
@@ -527,9 +535,12 @@ def parse_lightning_csv(content: bytes) -> LightningParseResult:
         raise WindGridError("雷电 CSV 缺少 LONGITUDE / LATITUDE 列，无法统计")
     time_index = _find_column(header, TIME_HEADERS, exclude={lon_index, lat_index})
     type_index = _find_column(header, TYPE_HEADERS, exclude={lon_index, lat_index})
+    cg_index = _find_column(header, CG_IC_HEADERS, exclude={lon_index, lat_index})
 
     lons: list[float] = []
     lats: list[float] = []
+    cg_lons: list[float] = []
+    cg_lats: list[float] = []
     years: set[int] = set()
     types: Counter[str] = Counter()
     total = 0
@@ -548,6 +559,10 @@ def parse_lightning_csv(content: bytes) -> LightningParseResult:
             continue
         lons.append(lon)
         lats.append(lat)
+        if cg_index is not None and cg_index < len(row):
+            if str(row[cg_index]).strip().upper() == "CG":
+                cg_lons.append(lon)
+                cg_lats.append(lat)
         if time_index is not None and time_index < len(row):
             match = _YEAR_RE.search(str(row[time_index]))
             if match:
@@ -567,6 +582,9 @@ def parse_lightning_csv(content: bytes) -> LightningParseResult:
         skipped_rows=skipped,
         detected_years=sorted(years),
         type_distribution=dict(types),
+        cg_lat=np.asarray(cg_lats, dtype=float),
+        cg_lon=np.asarray(cg_lons, dtype=float),
+        cg_count=len(cg_lons),
     )
 
 

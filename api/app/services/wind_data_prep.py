@@ -631,3 +631,129 @@ def validate_p0abc(content: bytes, *, nx: int, ny: int) -> dict[str, Any]:
         "expected_byte_size": expected,
         "row_order": "north_to_south",
     }
+
+
+# ---------------------------------------------------------------------------
+# LP-259 / D：自动计算网格起点 + 九宫格覆盖检查
+# 移植离线包 ``auto_grid_origin.py`` 的 select_origin/覆盖判定，口径与核心程序一致：
+# 起始坐标 0.01° 对齐，风机须落在网格内部，0.01° 步长时四周再预留一格。
+# ---------------------------------------------------------------------------
+def _tick_floor(value: float, step: float) -> int:
+    return int(math.floor(value / step + 1e-9))
+
+
+def _tick_ceil(value: float, step: float) -> int:
+    return int(math.ceil(value / step - 1e-9))
+
+
+def _point_lonlat(point: Any) -> tuple[float, float]:
+    """兼容 TurbinePoint 数据类与 dict 两种输入。"""
+    if hasattr(point, "lon") and hasattr(point, "lat"):
+        return float(point.lon), float(point.lat)
+    return float(point["lon"]), float(point["lat"])
+
+
+def suggest_grid_origin(
+    points: Sequence[Any],
+    *,
+    nx: int,
+    ny: int,
+    step: float = DDEG,
+) -> dict[str, Any]:
+    """按风机包围框中心确定网格左下角（0.01° 对齐），并做覆盖检查。
+
+    ``points`` 为 ``wind_grid.TurbinePoint`` 序列（含 lon/lat）。返回建议起点、
+    东北角、风机范围与覆盖报告；无法覆盖时抛 ``WindGridError`` 并给出建议
+    （增大网格数）。与离线 auto_grid_origin.py 的 unit 模式同口径。
+    """
+    if not points:
+        raise wg.WindGridError("没有风机坐标，无法自动计算起点")
+    if step <= 0 or nx < 2 or ny < 2:
+        raise wg.WindGridError("网格数与步长须大于零，且每个方向至少 2 格")
+
+    lons, lats = zip(*(_point_lonlat(p) for p in points))
+    span_x, span_y = nx * step, ny * step
+    # 0.01° 步长沿用核心程序的历史口径：西/南端与东/北端各预留一格。
+    margin = step if abs(step - 0.01) < 1e-12 else 0.0
+
+    def axis(low: float, high: float, span: float, limit: float, label: str) -> float:
+        kmin = _tick_floor(high + margin - span, step) + 1
+        kmin = max(kmin, _tick_ceil(-limit, step))
+        kmax = min(_tick_floor(low - margin, step), _tick_floor(limit - span, step))
+        ideal = (low + high - span) / 2.0 / step
+        candidates = range(kmin, kmax + 1)
+        best = min(candidates, key=lambda k: (abs(k - ideal), k), default=None)
+        if best is None:
+            raise wg.WindGridError(
+                f"{label}方向的网格无法覆盖 {low:g}～{high:g}°"
+                f"（网格跨度 {span:g}°，起点须按 {step:g}° 对齐）；请增大该方向网格数"
+            )
+        return round(best * step, 10)
+
+    x0 = axis(min(lons), max(lons), span_x, 180.0, "经度")
+    y0 = axis(min(lats), max(lats), span_y, 90.0, "纬度")
+    x1, y1 = round(x0 + span_x, 10), round(y0 + span_y, 10)
+
+    coverage = check_origin_coverage(
+        points, x0, y0, nx=nx, ny=ny, step=step
+    )
+    if not coverage["all_covered"]:
+        uncovered = coverage["uncovered"][:3]
+        bad = coverage["uncovered_count"]
+        total = coverage["total"]
+        raise wg.WindGridError(
+            f"自动起点仍有 {bad}/{total} 台风机"
+            f"落在网格边界或预留格外（如 {uncovered}），请调整网格数或起点"
+        )
+    return {
+        "start_lon": x0,
+        "start_lat": y0,
+        "end_lon": x1,
+        "end_lat": y1,
+        "turbine_count": len(points),
+        "lon_range": [min(lons), max(lons)],
+        "lat_range": [min(lats), max(lats)],
+        "center": [(min(lons) + max(lons)) / 2, (min(lats) + max(lats)) / 2],
+        "coverage": coverage,
+    }
+
+
+def check_origin_coverage(
+    points: Sequence[Any],
+    start_lon: float,
+    start_lat: float,
+    *,
+    nx: int,
+    ny: int,
+    step: float = DDEG,
+) -> dict[str, Any]:
+    """逐台检查风机所在格及周围 8 格是否完整（落在网格内部且预留格外）。"""
+    x0, y0 = float(start_lon), float(start_lat)
+    x1, y1 = round(x0 + nx * step, 10), round(y0 + ny * step, 10)
+    margin = step if abs(step - 0.01) < 1e-12 else 0.0
+    uncovered: list[dict[str, Any]] = []
+    for index, point in enumerate(points, 1):
+        lon, lat = _point_lonlat(point)
+        covered = (
+            x0 < lon < x1
+            and y0 < lat < y1
+            and x0 + margin <= lon < x1 - margin
+            and y0 + margin <= lat < y1 - margin
+        )
+        if not covered:
+            uncovered.append(
+                {
+                    "seq": getattr(point, "seq", index),
+                    "turbine_no": getattr(point, "turbine_no", str(index)),
+                    "lon": lon,
+                    "lat": lat,
+                }
+            )
+    return {
+        "total": len(points),
+        "covered_count": len(points) - len(uncovered),
+        "uncovered_count": len(uncovered),
+        "all_covered": not uncovered,
+        "uncovered": uncovered,
+        "grid_bounds": [x0, y0, x1, y1],
+    }

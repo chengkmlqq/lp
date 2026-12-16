@@ -78,7 +78,9 @@ type CreateFormValues = {
   notes?: string;
   grid_step_deg?: number;
   margin_deg?: number;
-  years_source?: "auto" | "fixed";
+  years_source?: "auto" | "fixed" | "manual";
+  density_standard?: "gb2021" | "legacy";
+  manual_years?: number;
 };
 
 type DetailTabData = {
@@ -117,7 +119,10 @@ function formatDegDraft(value: number | undefined, fallback: number): string {
 
 /** 与后端 build_batch_name 同口径的草稿名（真正批次名以后端返回为准）。 */
 function buildBatchNameDraft(
-  values: Pick<CreateFormValues, "wind_farm_name" | "grid_step_deg" | "margin_deg" | "years_source">,
+  values: Pick<
+    CreateFormValues,
+    "wind_farm_name" | "grid_step_deg" | "margin_deg" | "years_source" | "manual_years"
+  >,
   fallbackFarmName: string,
   dataYears: number | null | undefined,
   now: Date = new Date(),
@@ -133,16 +138,26 @@ function buildBatchNameDraft(
       .replace(/^_+|_+$/g, "")
       .slice(0, 20) || "未命名风电场";
 
-  const fixed = values.years_source === "fixed";
+  const yearsFlag =
+    values.years_source === "fixed"
+      ? "F"
+      : values.years_source === "manual"
+        ? "M"
+        : "A";
+  const manual = Number(values.manual_years);
   const years =
-    fixed || dataYears === null || dataYears === undefined
+    values.years_source === "fixed"
       ? 6
-      : Math.max(1, Math.round(dataYears));
+      : values.years_source === "manual" && Number.isFinite(manual) && manual > 0
+        ? Math.max(1, Math.round(manual))
+        : dataYears === null || dataYears === undefined
+          ? 6
+          : Math.max(1, Math.round(dataYears));
   const pad = (input: number) => String(input).padStart(2, "0");
   const stamp = `${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(
     now.getMinutes(),
   )}`;
-  return `${safeFarm}_Y${years}${fixed ? "F" : "A"}_G${formatDegDraft(
+  return `${safeFarm}_Y${years}${yearsFlag}_G${formatDegDraft(
     values.grid_step_deg,
     0.01,
   )}_M${formatDegDraft(values.margin_deg, 0.01)}_${stamp}`.slice(0, 250);
@@ -190,6 +205,7 @@ export default function WindLightningDensityListPage() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [form] = Form.useForm<CreateFormValues>();
+  const yearsSourceWatch = Form.useWatch("years_source", form);
   const [submitting, setSubmitting] = useState(false);
 
   const prepBatchesQuery = useQuery({
@@ -349,6 +365,14 @@ export default function WindLightningDensityListPage() {
       formData.append("grid_step_deg", String(values.grid_step_deg ?? 0.01));
       formData.append("margin_deg", String(values.margin_deg ?? 0.01));
       formData.append("years_source", values.years_source ?? "auto");
+      formData.append("density_standard", values.density_standard ?? "gb2021");
+      if (
+        values.years_source === "manual" &&
+        Number.isFinite(Number(values.manual_years)) &&
+        Number(values.manual_years) > 0
+      ) {
+        formData.append("manual_years", String(values.manual_years));
+      }
       return formData;
     },
     [message, t],
@@ -919,7 +943,12 @@ export default function WindLightningDensityListPage() {
         <Form<CreateFormValues>
           form={form}
           layout="vertical"
-          initialValues={{ grid_step_deg: 0.01, margin_deg: 0.01, years_source: "auto" }}
+          initialValues={{
+            grid_step_deg: 0.01,
+            margin_deg: 0.01,
+            years_source: "auto",
+            density_standard: "gb2021",
+          }}
           onValuesChange={(_changed, allValues) => {
             const batch = prepBatchesQuery.data?.items.find(
               (item) => item.id === allValues.prep_batch_id,
@@ -999,12 +1028,36 @@ export default function WindLightningDensityListPage() {
             <Form.Item
               label={t("统计年限来源")}
               name="years_source"
-              tooltip={t("自动：能从时间列推断则用实际覆盖年数，否则 6 年；固定：始终 6 年")}
+              tooltip={t("自动：按有记录的自然年数；固定：始终 6 年；手动：直接指定有效观测年数")}
             >
               <Select
                 options={[
-                  { label: t("自动（优先实际覆盖年份）"), value: "auto" },
+                  { label: t("自动（有记录自然年数）"), value: "auto" },
                   { label: t("固定 6 年"), value: "fixed" },
+                  { label: t("手动指定年限"), value: "manual" },
+                ]}
+              />
+            </Form.Item>
+            {yearsSourceWatch === "manual" ? (
+              <Form.Item
+                label={t("有效观测年数")}
+                name="manual_years"
+                tooltip={t("直接指定观测年数（可含小数，如 5.5），对应离线 --lightning-years")}
+                rules={[{ required: true, message: t("请填写有效观测年数") }]}
+              >
+                <InputNumber min={0.1} max={200} step={0.5} style={{ width: "100%" }} />
+              </Form.Item>
+            ) : null}
+            <Form.Item
+              className="fl-span-2"
+              label={t("统计口径")}
+              name="density_standard"
+              tooltip={t("GB/T 40621—2021：仅统计 CG、按球面面积、国标八级着色；旧版口径供灰度回滚")}
+            >
+              <Select
+                options={[
+                  { label: t("国标 GB/T 40621—2021（CG + 八级）"), value: "gb2021" },
+                  { label: t("旧版口径（全部记录 + 1km²/格）"), value: "legacy" },
                 ]}
               />
             </Form.Item>

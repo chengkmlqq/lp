@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Alert,
   App,
   Button,
   Card,
@@ -46,6 +47,7 @@ import {
   PlusOutlined,
   SearchOutlined,
   SettingOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -132,6 +134,12 @@ export default function WindDataPrepListPage() {
   const canReadLogs = hasPermission("celery.read") || hasPermission("celery.manage");
   const [logOpen, setLogOpen] = useState(false);
   const [logTaskId, setLogTaskId] = useState<string | null>(null);
+  const [originCoverage, setOriginCoverage] = useState<{
+    covered: number;
+    total: number;
+    start_lon: number;
+    start_lat: number;
+  } | null>(null);
   const [logTitle, setLogTitle] = useState(t("任务执行日志"));
   const openLogViewer = useCallback(
     (taskId: string | null | undefined, label: string, title: string) => {
@@ -294,6 +302,7 @@ export default function WindDataPrepListPage() {
     setLightningFiles([]);
     setTerrainFiles([]);
     form.resetFields();
+    setOriginCoverage(null);
     form.setFieldsValue({
       grid_nx: DEFAULT_GRID_NX,
       grid_ny: DEFAULT_GRID_NY,
@@ -355,6 +364,42 @@ export default function WindDataPrepListPage() {
     },
     [lightningFiles, message, t, terrainFiles, turbineFiles],
   );
+
+  const handleSuggestOrigin = useCallback(async () => {
+    const turbineFile = turbineFiles[0]?.originFileObj as File | undefined;
+    if (!turbineFile) {
+      message.warning(t("请先上传风机文件，再自动计算起点"));
+      return;
+    }
+    const formData = new FormData();
+    formData.append("turbine_file", turbineFile);
+    formData.append("grid_nx", String(DEFAULT_GRID_NX));
+    formData.append("grid_ny", String(DEFAULT_GRID_NY));
+    formData.append("grid_step_deg", "0.01");
+    try {
+      const response = await fetchWithAuth(`${API_BASE}/suggest-origin`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) throw new Error(await readApiError(response));
+      const data = (await response.json()) as {
+        start_lon: number;
+        start_lat: number;
+        coverage: { covered_count: number; total: number; all_covered: boolean };
+      };
+      form.setFieldsValue({ start_lon: data.start_lon, start_lat: data.start_lat });
+      setOriginCoverage({
+        covered: data.coverage.covered_count,
+        total: data.coverage.total,
+        start_lon: data.start_lon,
+        start_lat: data.start_lat,
+      });
+      message.success(t("已自动填入起点并完成覆盖检查"));
+    } catch (error) {
+      setOriginCoverage(null);
+      message.error((error as Error).message);
+    }
+  }, [fetchWithAuth, form, message, t, turbineFiles]);
 
   const handleSubmit = useCallback(async () => {
     const values = await form.validateFields();
@@ -741,6 +786,28 @@ export default function WindDataPrepListPage() {
             tooltip={t("起始经纬度必须是 0.01° 的整数倍（例如 119.34）")}
           >
             <InputNumber style={{ width: "100%" }} step={0.01} precision={6} placeholder="25.23" />
+          </Form.Item>
+          <Form.Item className="fl-span-2">
+            <Space direction="vertical" style={{ width: "100%" }} size={8}>
+              <Button
+                icon={<ThunderboltOutlined />}
+                onClick={() => void handleSuggestOrigin()}
+              >
+                {t("自动计算起点并检查覆盖")}
+              </Button>
+              {originCoverage ? (
+                <Alert
+                  type="success"
+                  showIcon
+                  message={t("覆盖检查通过")}
+                  description={t("已覆盖 {{covered}}/{{total}} 台风机，起点 ({{lon}}°, {{lat}}°)，可手动微调")
+                    .replace("{{covered}}", String(originCoverage.covered))
+                    .replace("{{total}}", String(originCoverage.total))
+                    .replace("{{lon}}", String(originCoverage.start_lon))
+                    .replace("{{lat}}", String(originCoverage.start_lat))}
+                />
+              ) : null}
+            </Space>
           </Form.Item>
           <Form.Item label={t("网格数")} tooltip={t("网格数按默认值 100 × 100 生成（核心程序 NMAX=100），无需手动填写")}>
             <Input value={`${DEFAULT_GRID_NX} × ${DEFAULT_GRID_NY}`} readOnly />

@@ -14,6 +14,31 @@ class WindDataPrepImportResponse(BaseModel):
     status: str = "processing"
 
 
+class WindDataPrepCoverage(BaseModel):
+    """风机网格覆盖检查结果（九宫格完整 + 预留一格）。"""
+
+    total: int = 0
+    covered_count: int = 0
+    uncovered_count: int = 0
+    all_covered: bool = False
+    uncovered: list[dict[str, Any]] = Field(default_factory=list)
+    grid_bounds: list[float] = Field(default_factory=list)
+
+
+class WindDataPrepSuggestOriginResponse(BaseModel):
+    """LP-259：自动计算的网格起点与覆盖检查报告。"""
+
+    start_lon: float
+    start_lat: float
+    end_lon: float
+    end_lat: float
+    turbine_count: int = 0
+    lon_range: list[float] = Field(default_factory=list)
+    lat_range: list[float] = Field(default_factory=list)
+    center: list[float] = Field(default_factory=list)
+    coverage: WindDataPrepCoverage = Field(default_factory=WindDataPrepCoverage)
+
+
 class WindDataPrepPreviewResponse(BaseModel):
     """提交前预览：统计摘要、校验报告、P0.abc 头部与五文件行数（不落库）。"""
 

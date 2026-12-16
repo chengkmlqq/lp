@@ -544,3 +544,32 @@ def test_service_model_mapping_and_recompute(monkeypatch) -> None:
         assert db.query(WindDataPrepBatch).count() == before
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# LP-259 / D：自动计算起点 + 九宫格覆盖检查
+# ---------------------------------------------------------------------------
+def test_suggest_origin_covers_all_turbines() -> None:
+    points = wg.parse_turbine_file(TURBINE_FILE.read_bytes(), "file_2.txt").points
+    suggestion = prep.suggest_grid_origin(points, nx=100, ny=100)
+    assert suggestion["coverage"]["all_covered"] is True
+    assert suggestion["coverage"]["covered_count"] == len(points) == 58
+    x0, y0 = suggestion["start_lon"], suggestion["start_lat"]
+    assert wg.is_aligned(x0) and wg.is_aligned(y0)
+    # 起点应使风机包围框尽量居中
+    cx = (suggestion["lon_range"][0] + suggestion["lon_range"][1]) / 2
+    assert abs((x0 + suggestion["end_lon"]) / 2 - cx) < 0.02
+    # 起点通过核心程序网格校验
+    wg.validate_grid(x0, y0, 100, 100)
+
+
+def test_check_origin_coverage_reports_uncovered() -> None:
+    points = wg.parse_turbine_file(TURBINE_FILE.read_bytes(), "file_2.txt").points
+    # 故意把起点平移到风场东侧，制造覆盖不足
+    report = prep.check_origin_coverage(points, 119.9, 25.9, nx=100, ny=100)
+    assert report["all_covered"] is False
+    assert report["uncovered_count"] == len(points)
+    assert report["uncovered"][0]["seq"] >= 1
+
+    with pytest.raises(wg.WindGridError, match="覆盖|调整"):
+        prep.suggest_grid_origin(points, nx=3, ny=3)  # 网格太小，无法覆盖

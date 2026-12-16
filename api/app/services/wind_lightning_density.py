@@ -1,24 +1,32 @@
 """风电场地闪密度统计 —— 纯函数算法层。
 
-口径严格对齐核心程序 ``地闪密度/density.py``（**不复用** ``lightning_statistics``
-的地闪密度算法、色标与分级）：
+LP-259 起提供两套口径（业务层 ``analyze_inputs`` 默认 ``density_standard='gb2021'``）：
+
+- **gb2021（默认，对齐离线改进包 density.py / risk_map.py）**：只统计 CG
+  （``CG_IC == "CG"``）、观测年数取有记录自然年数、网格面积按纬度做球面面积、
+  按 GB/T 40621—2021 第 4 章表 1 八级固定着色；
+- **legacy（旧口径，灰度回滚用）**：不筛 CG、按覆盖年份跨度或固定 6 年、
+  1°=100km 近似（0.01° 格=1km²）、灰→蓝→黄→红连续色带。
+
+两套口径共用：
 
 1. DMS → 十进制度：``d + m/60 + s/3600``，兼容 ``121°11'18.34"`` 合并格式；
 2. 统计范围：风机经/纬度 min/max 四周各外扩 ``margin_deg``（默认 0.01°）；
 3. 网格：``grid_step_deg`` 固定步长，``arange(min, max+step, step)`` 含终点，
    经纬度独立分箱（等价于 ``numpy.histogram2d``）；
-4. 记录过滤：只保留落在范围内的记录，不做 CG/IC 类型筛选；
-5. 密度：网格计数 ÷ 统计年限；
-6. 渲染：灰 ``#D3D3D3`` → 蓝 ``#0000FF`` → 黄 ``#FFFF00`` → 红 ``#FF0000``
-   线性色带，``origin="lower"``、``aspect="auto"``、``interpolation="bilinear"``、
-   ``extent`` 取网格边界。
+4. 渲染：``origin="lower"``、``aspect="auto"``、``interpolation="bilinear"``、
+   ``extent`` 取网格边界；双线性仅用于展示平滑，统计值以网格表为准。
 
+核心程序 file_3/file_4 的网格编号与整度研究区口径保持不变（见 ``core_*``）。
 本模块只做纯计算，不读写数据库、不依赖 FastAPI，便于单元测试逐格对拍。
+纯函数默认保留旧行为，新口径由显式参数 ``standard=True`` 开启。
 """
 
 from __future__ import annotations
 
+import bisect
 import io
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
@@ -40,6 +48,27 @@ COLOR_STOPS = ("#D3D3D3", "#0000FF", "#FFFF00", "#FF0000")
 
 # 核心程序按「1° = 100 km」近似（见 dishan_tongji.py），故 0.01° 网格 = 1 km²
 DEG_KM_APPROX = 100.0
+
+# ---------------------------------------------------------------------------
+# GB/T 40621—2021 新口径（LP-259，与离线包 density.py / risk_map.py 对齐）
+# 与旧口径的差异：①只统计 CG（CG_IC == "CG"）；②观测年数=有记录的自然年数；
+# ③网格面积按纬度做球面面积；④按标准第 4 章 / 表 1 八级固定着色。
+# 这些常量与 lightning_statistics.DENSITY_GRADES 完全一致，保持平台两套地闪密度
+# 展示使用同一套国标分级；这里独立定义以免 wind 模块依赖统计模块。
+# ---------------------------------------------------------------------------
+EARTH_RADIUS_KM = 6371.0088
+GB_DENSITY_LIMITS: tuple[float, ...] = (0.8, 2.0, 2.8, 5.0, 8.0, 11.0, 15.5)
+GB_DENSITY_GRADES: tuple[str, ...] = ("A", "B1", "B2", "C1", "C2", "D1", "D2", "E")
+GB_DENSITY_COLORS: tuple[tuple[int, int, int], ...] = (
+    (204, 204, 204),
+    (60, 130, 255),
+    (0, 255, 255),
+    (255, 255, 0),
+    (255, 170, 0),
+    (255, 0, 255),
+    (170, 0, 0),
+    (100, 0, 0),
+)
 
 
 class WindLightningDensityError(ValueError):
@@ -72,6 +101,10 @@ class LightningParseResult:
     valid_rows: int
     skipped_rows: int
     detected_years: list[int] = field(default_factory=list)
+    # GB/T 40621 口径：仅 CG 记录的经纬度 / 条数（旧口径不读这三个字段）。
+    cg_lat: np.ndarray = field(default_factory=lambda: np.asarray([], dtype=float))
+    cg_lon: np.ndarray = field(default_factory=lambda: np.asarray([], dtype=float))
+    cg_count: int = 0
 
     @property
     def inferred_years(self) -> int | None:
@@ -345,6 +378,9 @@ def parse_lightning_csv(content: bytes) -> LightningParseResult:
         valid_rows=shared.valid_rows,
         skipped_rows=shared.skipped_rows,
         detected_years=shared.detected_years,
+        cg_lat=shared.cg_lat,
+        cg_lon=shared.cg_lon,
+        cg_count=shared.cg_count,
     )
 
 
@@ -395,8 +431,87 @@ def validate_grid(bbox: BoundingBox, step_deg: float) -> tuple[int, int]:
 
 
 def cell_area_km2(step_deg: float) -> float:
-    """单个网格面积（km²）：核心程序按 1° = 100 km 近似，0.01° → 1 km²。"""
+    """单个网格面积（km²）：旧口径按 1° = 100 km 近似，0.01° → 1 km²。"""
     return (float(step_deg) * DEG_KM_APPROX) ** 2
+
+
+def spherical_cell_areas(lat_bins: np.ndarray, step_deg: float) -> np.ndarray:
+    """GB/T 40621 口径：按纬度计算每条纬带的球面网格面积（km²）。
+
+    与离线包 ``risk_map.flash_density`` 一致：
+    ``R² · radians(step) · (sin(north) − sin(south))``。
+    返回长度 ``len(lat_bins) - 1`` 的数组，下标与纬度行 j 对应。
+    """
+    edges = np.asarray(lat_bins, dtype=float)
+    if edges.size < 2:
+        raise WindLightningDensityError("纬度网格边界不足，无法计算球面面积")
+    north = edges[1:]
+    south = edges[:-1]
+    areas = (
+        EARTH_RADIUS_KM ** 2
+        * np.radians(float(step_deg))
+        * (np.sin(np.radians(north)) - np.sin(np.radians(south)))
+    )
+    return np.maximum(areas, 1e-12)
+
+
+def observation_years_count(
+    detected_years: Sequence[int] | set[int], override: float | None = None
+) -> float:
+    """GB/T 40621 口径的观测年数：有记录的不同自然年数（首尾不满年各计 1 年）。
+
+    ``override`` 为前端/命令行显式指定的有效观测年数（对应 --lightning-years），
+    必须是有限正数。无法从事件表推断设备停测或无闪年份，故按"有记录的年份"计数。
+    """
+    if override is not None:
+        try:
+            value = float(override)
+        except (TypeError, ValueError) as exc:
+            raise WindLightningDensityError("统计年数须为有限正数") from exc
+        if not math.isfinite(value) or value <= 0:
+            raise WindLightningDensityError("统计年数须为有限正数")
+        return value
+    years = set(int(year) for year in detected_years)
+    if not years:
+        raise WindLightningDensityError(
+            "雷电 CSV 缺少可识别的日期列，无法自动统计观测年数，请指定统计年限"
+        )
+    return float(len(years))
+
+
+def density_grade(value: float) -> str:
+    """按 GB/T 40621—2021 第 4 章把 Ng（次/(km²·年)）映射到八级之一。"""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = 0.0
+    if not math.isfinite(number) or number < 0:
+        number = 0.0
+    index = bisect.bisect_right(GB_DENSITY_LIMITS, number)
+    return GB_DENSITY_GRADES[index]
+
+
+def grade_color(grade: str) -> tuple[int, int, int]:
+    """返回国标级别的标准 RGB；未知级别回落到 A 级灰色。"""
+    if grade in GB_DENSITY_GRADES:
+        return GB_DENSITY_COLORS[GB_DENSITY_GRADES.index(grade)]
+    return GB_DENSITY_COLORS[0]
+
+
+def gb_legend() -> list[dict[str, Any]]:
+    """八级图例数据（前端直接渲染）：级别、区间下界、标准色。"""
+    lows = (0.0,) + GB_DENSITY_LIMITS
+    return [
+        {
+            "grade": grade,
+            "min": low,
+            "max": GB_DENSITY_LIMITS[i] if i < len(GB_DENSITY_LIMITS) else None,
+            "color": "#%02x%02x%02x" % color,
+        }
+        for i, (grade, low, color) in enumerate(
+            zip(GB_DENSITY_GRADES, lows, GB_DENSITY_COLORS)
+        )
+    ]
 
 
 def filter_in_range(
@@ -421,12 +536,27 @@ def histogram2d(
 
 
 def density_from_counts(
-    counts: np.ndarray, *, data_years: float, step_deg: float
+    counts: np.ndarray,
+    *,
+    data_years: float,
+    step_deg: float,
+    lat_bins: np.ndarray | None = None,
+    standard: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """计数矩阵 → (次/(格·年), 次/(km²·年))。"""
+    """计数矩阵 → (次/(格·年), 次/(km²·年))。
+
+    ``standard=True`` 且给出 ``lat_bins`` 时按纬度球面面积（GB/T 40621 口径），
+    否则沿用旧口径的固定 1 km²/格。纯函数默认保持旧行为，避免静默改变既有调用方。
+    """
     years = float(data_years) if data_years and data_years > 0 else DEFAULT_DATA_YEARS
     per_cell = counts.astype(float) / years
-    per_km2 = per_cell / max(cell_area_km2(step_deg), 1e-12)
+    if standard and lat_bins is not None:
+        areas = spherical_cell_areas(lat_bins, step_deg)
+        if areas.shape[0] != per_cell.shape[0]:
+            raise WindLightningDensityError("纬度网格边界与计数矩阵行数不一致")
+        per_km2 = per_cell / areas[:, np.newaxis]
+    else:
+        per_km2 = per_cell / max(cell_area_km2(step_deg), 1e-12)
     return per_cell, per_km2
 
 
@@ -449,6 +579,7 @@ def build_cells(
     data_years: float,
     step_deg: float,
     turbine_counts: dict[tuple[int, int], int] | None = None,
+    standard: bool = False,
 ) -> list[dict[str, Any]]:
     """把计数矩阵展开为网格明细。
 
@@ -456,7 +587,11 @@ def build_cells(
     完整矩阵可随时由 counts 重建（出图与逐格校验走矩阵本身）。
     """
     per_cell, per_km2 = density_from_counts(
-        counts, data_years=data_years, step_deg=step_deg
+        counts,
+        data_years=data_years,
+        step_deg=step_deg,
+        lat_bins=lat_bins,
+        standard=standard,
     )
     turbine_counts = turbine_counts or {}
     rows: list[dict[str, Any]] = []
@@ -527,12 +662,21 @@ def compute_stats(
     skipped_records: int,
     turbine_count: int,
     years_source: str,
+    lat_bins: np.ndarray | None = None,
+    standard: bool = False,
 ) -> dict[str, Any]:
     """批次统计卡数据（整体/峰值密度、面积、年限来源等）。"""
     x_count, y_count = counts.shape[1], counts.shape[0]
-    area = x_count * y_count * cell_area_km2(step_deg)
+    if standard and lat_bins is not None:
+        area = float(spherical_cell_areas(lat_bins, step_deg).sum() * x_count)
+    else:
+        area = x_count * y_count * cell_area_km2(step_deg)
     per_cell, per_km2 = density_from_counts(
-        counts, data_years=data_years, step_deg=step_deg
+        counts,
+        data_years=data_years,
+        step_deg=step_deg,
+        lat_bins=lat_bins,
+        standard=standard,
     )
     total_strikes = int(counts.sum())
     overall = float(total_strikes / (data_years * area)) if area > 0 else 0.0
@@ -609,8 +753,12 @@ def core_density_matrix(
     lat: np.ndarray,
     grid: dict[str, float | int],
     data_years: float,
+    standard: bool = False,
 ) -> np.ndarray:
-    """研究区域网格上的密度矩阵（次/(km²·年)），逐格计数走公共内核 wind_grid。"""
+    """研究区域网格上的密度矩阵（次/(km²·年)），逐格计数走公共内核 wind_grid。
+
+    ``standard=True`` 时按纬度球面面积（GB/T 40621 口径）；默认保持旧口径。
+    """
     step = float(grid["step_deg"])
     counts, _, _ = _kernel.aggregate_flashes(
         lon,
@@ -621,7 +769,19 @@ def core_density_matrix(
         int(grid["y_count"]),
         step,
     )
-    per_cell, per_km2 = density_from_counts(counts, data_years=data_years, step_deg=step)
+    if standard:
+        _, lat_edges = core_bins(grid)
+        per_cell, per_km2 = density_from_counts(
+            counts,
+            data_years=data_years,
+            step_deg=step,
+            lat_bins=lat_edges,
+            standard=True,
+        )
+    else:
+        per_cell, per_km2 = density_from_counts(
+            counts, data_years=data_years, step_deg=step
+        )
     return per_km2
 
 
@@ -671,10 +831,26 @@ def build_core_files(
 # 出图
 # ---------------------------------------------------------------------------
 def build_colormap():  # type: ignore[no-untyped-def]
-    """灰 → 蓝 → 黄 → 红 线性色带（density.py 同款 4 个色标，256 级）。"""
+    """灰 → 蓝 → 黄 → 红 线性色带（旧口径 density.py 同款 4 个色标，256 级）。"""
     from matplotlib.colors import LinearSegmentedColormap
 
     return LinearSegmentedColormap.from_list("gray_blue_yellow_red", list(COLOR_STOPS), N=256)
+
+
+def build_gb_colormap(max_value: float = 20.0):  # type: ignore[no-untyped-def]
+    """GB/T 40621—2021 八级固定色表 + 分级边界（用于 ListedColormap/BoundaryNorm）。
+
+    BoundaryNorm 不接受 inf，最后一档的上界取有限值（至少 20），超过该值的网格
+    仍落入最高级 E；分级边界本身仍按国标 15.5 划分。
+    """
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+
+    colors = [tuple(channel / 255.0 for channel in rgb) for rgb in GB_DENSITY_COLORS]
+    cmap = ListedColormap(colors, name="gb40621_8level")
+    upper = max(20.0, float(max_value) * 1.05)
+    boundaries = list(GB_DENSITY_LIMITS) + [upper]
+    norm = BoundaryNorm(boundaries, ncolors=len(colors))
+    return cmap, norm
 
 
 def _safe_title(title: str, fallback: str = "Wind Farm") -> str:
@@ -690,10 +866,13 @@ def render_density_png(
     title: str,
     colorbar_label: str,
     interpolation: str = "bilinear",
+    standard: bool = False,
 ) -> bytes:
     """按 density.py 的渲染参数输出 PNG 字节。
 
-    ``origin="lower"``、``aspect="auto"``、``extent`` 取网格边界、线性色带。
+    ``origin="lower"``、``aspect="auto"``、``extent`` 取网格边界。旧口径用连续
+    线性色带；``standard=True`` 时（GB/T 40621 口径）用国标八级固定着色，
+    双线性插值仅用于展示平滑，统计数值仍以网格 CSV 为准。
     """
     import matplotlib
 
@@ -712,15 +891,35 @@ def render_density_png(
     figure = plt.figure(figsize=(9, 7))
     try:
         axis = figure.add_subplot(1, 1, 1)
-        image = axis.imshow(
-            matrix,
-            origin="lower",
-            extent=extent,
-            aspect="auto",
-            cmap=build_colormap(),
-            interpolation=interpolation,
-        )
-        figure.colorbar(image, ax=axis, label=colorbar_label)
+        if standard:
+            finite = np.asarray(matrix, dtype=float)
+            cmap, norm = build_gb_colormap(
+                float(finite.max()) if finite.size else 20.0
+            )
+            image = axis.imshow(
+                matrix,
+                origin="lower",
+                extent=extent,
+                aspect="auto",
+                cmap=cmap,
+                norm=norm,
+                interpolation=interpolation,
+            )
+            bar = figure.colorbar(image, ax=axis, label=colorbar_label)
+            # 级距中点作为刻度，标签用国标级别名，便于与图例一一对应。
+            ticks = [0.4, 1.4, 2.4, 3.9, 6.5, 9.5, 13.25, 17.0]
+            bar.set_ticks(ticks)
+            bar.set_ticklabels(list(GB_DENSITY_GRADES))
+        else:
+            image = axis.imshow(
+                matrix,
+                origin="lower",
+                extent=extent,
+                aspect="auto",
+                cmap=build_colormap(),
+                interpolation=interpolation,
+            )
+            figure.colorbar(image, ax=axis, label=colorbar_label)
         axis.set_xlabel("Longitude (°)")
         axis.set_ylabel("Latitude (°)")
         axis.set_title(_safe_title(title, fallback="Wind Farm Ground Flash Density"))
@@ -742,10 +941,15 @@ def render_batch_png(
     title: str,
     unit: str = "km2",
     interpolation: str = "bilinear",
+    standard: bool = False,
 ) -> bytes:
     """按单位（per cell / per km²）渲染密度图。"""
     per_cell, per_km2 = density_from_counts(
-        counts, data_years=data_years, step_deg=step_deg
+        counts,
+        data_years=data_years,
+        step_deg=step_deg,
+        lat_bins=lat_bins,
+        standard=standard,
     )
     if unit == "cell":
         matrix = per_cell
@@ -760,6 +964,8 @@ def render_batch_png(
         title=title,
         colorbar_label=label,
         interpolation=interpolation,
+        # 国标八级只定义在「次/(km²·年)」量纲，cell 视图继续使用连续色带。
+        standard=standard and unit == "km2",
     )
 
 

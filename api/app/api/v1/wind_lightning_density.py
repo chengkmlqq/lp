@@ -66,6 +66,8 @@ def preview_wind_lightning_density(
     grid_step_deg: float = Form(DEFAULT_GRID_STEP_DEG),
     margin_deg: float = Form(DEFAULT_MARGIN_DEG),
     years_source: str = Form("auto"),
+    density_standard: str = Form("gb2021"),
+    manual_years: float | None = Form(None),
     _: CurrentUser = Depends(require_permission(_MANAGE_PERMISSION)),
     db: Session = Depends(get_db),
 ) -> WindLightningDensityPreviewResponse:
@@ -83,6 +85,8 @@ def preview_wind_lightning_density(
             grid_step_deg=grid_step_deg,
             margin_deg=margin_deg,
             years_source=years_source,
+            density_standard=density_standard,
+            manual_years=manual_years,
         )
     except WindLightningDensityError as exc:
         raise _bad_request(exc) from exc
@@ -99,6 +103,8 @@ def create_wind_lightning_density_batch(
     grid_step_deg: float = Form(DEFAULT_GRID_STEP_DEG),
     margin_deg: float = Form(DEFAULT_MARGIN_DEG),
     years_source: str = Form("auto"),
+    density_standard: str = Form("gb2021"),
+    manual_years: float | None = Form(None),
     current_user: CurrentUser = Depends(require_permission(_MANAGE_PERMISSION)),
     db: Session = Depends(get_db),
 ) -> WindLightningDensityImportResponse:
@@ -115,6 +121,8 @@ def create_wind_lightning_density_batch(
             grid_step_deg=grid_step_deg,
             margin_deg=margin_deg,
             years_source=years_source,
+            density_standard=density_standard,
+            manual_years=manual_years,
             actor_user_id=current_user.user.id,
         )
     except WindLightningDensityError as exc:

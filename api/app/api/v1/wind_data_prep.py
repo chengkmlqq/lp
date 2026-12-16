@@ -20,6 +20,7 @@ from ...schemas.wind_data_prep import (
     WindDataPrepBatchListResponse,
     WindDataPrepImportResponse,
     WindDataPrepPreviewResponse,
+    WindDataPrepSuggestOriginResponse,
     WindDataPrepTurbineListResponse,
 )
 from ...services import wind_data_prep as prep
@@ -78,6 +79,30 @@ def _params(
 # ---------------------------------------------------------------------------
 # 预览 / 新建
 # ---------------------------------------------------------------------------
+@router.post("/suggest-origin", response_model=WindDataPrepSuggestOriginResponse)
+def suggest_wind_data_prep_origin(
+    turbine_file: UploadFile = File(...),
+    grid_nx: int = Form(100),
+    grid_ny: int = Form(100),
+    grid_step_deg: float = Form(DEFAULT_DDEG),
+    _: CurrentUser = Depends(require_permission(_MANAGE_PERMISSION)),
+) -> WindDataPrepSuggestOriginResponse:
+    """LP-259：根据风机点位自动计算网格起点（0.01° 对齐）并做九宫格覆盖检查。
+
+    上传风机点位文件后即可调用，返回建议的 start_lon/start_lat 与覆盖报告；
+    覆盖不足时返回 400 并在 detail 中列出越界风机，前端据此提示用户调整。
+    """
+    try:
+        return service.suggest_origin_from_upload(
+            turbine_file,
+            grid_nx=grid_nx,
+            grid_ny=grid_ny,
+            grid_step_deg=grid_step_deg,
+        )
+    except WindGridError as exc:
+        raise _bad_request(exc) from exc
+
+
 @router.post("/preview", response_model=WindDataPrepPreviewResponse)
 def preview_wind_data_prep(
     turbine_file: UploadFile = File(...),

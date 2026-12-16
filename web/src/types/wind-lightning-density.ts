@@ -37,6 +37,8 @@ export type WindLightningDensityBatchSummary = {
   skipped_records: number;
   data_years: number | null;
   years_source: WindLightningDensityYearsSource | string;
+  density_standard: "gb2021" | "legacy" | string;
+  manual_years: number | null;
   overall_density: number | null;
   peak_density: number | null;
   area_km2: number | null;
