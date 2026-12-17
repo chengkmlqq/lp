@@ -11,8 +11,10 @@
 ```
 LP-升级包-20261217/
 ├── README-升级说明.md         本文件
-├── upgrade.sh                 一键升级脚本（备份→停任务确认→导入镜像→迁移→重建→健康检查）
-├── migrate.sh                 数据库升级脚本（pg_dump 备份 + 按序执行 9 个迁移，可重复执行）
+├── upgrade.sh                 一键升级脚本（Git Bash / WSL2）
+├── upgrade.ps1                一键升级脚本（Windows PowerShell 原生，功能与 upgrade.sh 相同）
+├── migrate.sh                 数据库升级脚本（Git Bash / WSL2）
+├── migrate.ps1                数据库升级脚本（Windows PowerShell 原生）
 ├── compose.lp253.yml          可选：启用 LP-253 并发的 compose 覆盖（默认不使用）
 ├── images/
 │   ├── fquiz-api_latest.tar   当前 dev 构建的 fquiz-api:latest
@@ -118,6 +120,28 @@ DEPLOY_DIR="$DEPLOY_DIR" ENABLE_LP253=1 ./upgrade.sh
 8. 健康检查：`/health`、`/api/v1/ping`、登录页（最长约 3 分钟），最后打印 `docker compose ps`。
 
 **失败即停**：任一步失败会打印 `[ERROR]` 并退出，请先看日志与备份，不要盲目重跑。脚本幂等，修正后可重复执行。
+
+### 第 3 步（Windows 原生 PowerShell 方式，可选）
+
+如果不想装 Git Bash/WSL2，可直接在 PowerShell 中运行包内的 `upgrade.ps1`（逻辑与 `upgrade.sh` 完全一致，数据库迁移同样会自动执行）：
+
+```powershell
+# 若提示脚本被禁止运行，先在当前进程放开（仅对本次窗口有效）
+Set-ExecutionPolicy -Scope Process Bypass
+
+cd "$PKG_DIR"
+# 默认：保持串行
+.\upgrade.ps1 -DeployDir "$DEPLOY_DIR"
+
+# 启用 LP-253 并发 / 跳过运行中任务检查
+.\upgrade.ps1 -DeployDir "$DEPLOY_DIR" -EnableLP253
+.\upgrade.ps1 -DeployDir "$DEPLOY_DIR" -Force
+
+# 只升级数据库
+.\migrate.ps1 -DeployDir "$DEPLOY_DIR"
+```
+
+PowerShell 版使用 `tar.exe` 备份 `data/app` / `data/minio`（Windows 10 1803+ 自带），数据库备份通过容器临时文件 + `docker compose cp` 导出，避免 PowerShell 管道破坏 `pg_dump` 二进制流；迁移 SQL 以 UTF-8 无 BOM 写入容器后由 `psql -f` 执行，中文内容不会乱码。
 
 ### 第 4 步：验证
 
