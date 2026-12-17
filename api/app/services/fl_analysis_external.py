@@ -3036,7 +3036,31 @@ def _materialize_asset_files(
         atomic_copy_file,
         atomic_write_bytes,
         is_usable_engine_file,
+        write_if_changed,
     )
+
+    atp_root = Path("/app/data/wine/ATP")
+    rendered_atp = run_dir / resolved_job.entry_file
+
+    def _copy_rendered_entry_and_startup(target_engine_dir: Path) -> None:
+        # 渲染后的 work.atp 复制到引擎目录（覆盖模板占位符版）
+        if rendered_atp.is_file():
+            write_if_changed(
+                target_engine_dir / resolved_job.entry_file,
+                _normalize_atp_text_bytes(rendered_atp.read_bytes()),
+            )
+        # startup 是 tpbig 运行必需（缺少时报 "Attempt to connect disk file startup has failed"）
+        startup_src = atp_root / "startup"
+        startup_dst = target_engine_dir / "startup"
+        if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
+            atomic_copy_file(startup_src, startup_dst)
+
+    # LP-261：任务级私有引擎目录在任务期间资产不变。首次物化成功后落 marker，
+    # 后续二分迭代/绕击阶段直接复用本地文件（连 list 都不发），避免批量补跑时
+    # 反复读 S3 触发 MinIO SlowDownRead 以及每次 10s+ 的枚举/fsync 开销。
+    if private_engine_dir is not None and (private_engine_dir / ".assets_materialized").is_file():
+        _copy_rendered_entry_and_startup(private_engine_dir)
+        return
 
     storage_root = resolved_job.storage_root_path or ""
     if not storage_root:
@@ -3050,7 +3074,6 @@ def _materialize_asset_files(
         return
 
     # D 盘引擎目录：/app/data/wine/ATP + storage_root 相对段（默认共享）或私有目录（方案 A）
-    atp_root = Path("/app/data/wine/ATP")
     if private_engine_dir is not None:
         engine_dir = private_engine_dir
     else:
@@ -3060,28 +3083,7 @@ def _materialize_asset_files(
             rel_segments = rel_segments[1:]
         engine_dir = atp_root.joinpath(*rel_segments) if rel_segments else atp_root
     engine_dir.mkdir(parents=True, exist_ok=True)
-    rendered_atp = run_dir / resolved_job.entry_file
     marker = engine_dir / ".assets_materialized"
-
-    def _copy_rendered_entry_and_startup() -> None:
-        # 渲染后的 work.atp 复制到引擎目录（覆盖模板占位符版）
-        if rendered_atp.is_file():
-            atomic_write_bytes(
-                engine_dir / resolved_job.entry_file,
-                _normalize_atp_text_bytes(rendered_atp.read_bytes()),
-            )
-        # startup 是 tpbig 运行必需（缺少时报 "Attempt to connect disk file startup has failed"）
-        startup_src = atp_root / "startup"
-        startup_dst = engine_dir / "startup"
-        if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
-            atomic_copy_file(startup_src, startup_dst)
-
-    # LP-261：任务级私有引擎目录在任务期间资产不变。首次物化成功后落 marker，
-    # 后续二分迭代/绕击阶段复用本地文件，不再每次重复 list+GET 整套资产（既慢
-    # 又会在批量补跑时触发 MinIO SlowDownRead）。每轮仍覆盖渲染后的 work.atp。
-    if private_engine_dir is not None and marker.is_file():
-        _copy_rendered_entry_and_startup()
-        return
 
     # 2026-11-08：判定本次任务的几何引用形态。旧版（$INCLUDE .lib）的 .pch 是派生件，
     # 物化进来只会变成「上一轮的旧件」，LCC 一旦失败就会被 ATP 当成新结果（旧几何）。
@@ -3110,7 +3112,7 @@ def _materialize_asset_files(
         except Exception as exc:
             raise RuntimeError(f"[ATP] 物化资产文件失败 {rel_path}：{exc}") from exc
 
-    _copy_rendered_entry_and_startup()
+    _copy_rendered_entry_and_startup(engine_dir)
     if private_engine_dir is not None:
         atomic_write_bytes(marker, b"1")
     logger.info("[ATP] 资产文件已物化到引擎目录 %s，work.atp 渲染版已覆盖", engine_dir)

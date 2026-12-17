@@ -84,6 +84,16 @@ def is_usable_engine_file(path: Path) -> bool:
         return False
 
 
+def write_if_changed(dst: Path, data: bytes) -> None:
+    """内容未变则跳过原子写（避免每次二分迭代对 4 个 .dat/.lib 反复 fsync 耗时）。"""
+    try:
+        if dst.is_file() and dst.read_bytes() == data:
+            return
+    except OSError:
+        pass
+    atomic_write_bytes(dst, data)
+
+
 def atomic_write_bytes(
     dst: Path,
     data: bytes,
@@ -683,18 +693,20 @@ def _regenerate_line_models_unlocked(
             span_km=span_km_for(name, base_tower),
             layout=(layouts or {}).get(name),
         )
-        atomic_write_bytes(dat_path, rewritten.encode("gbk", errors="replace"))
+        _dat_bytes = rewritten.encode("gbk", errors="replace")
+        # LP-261：二进制相同就不重写（原子写带 fsync，慢盘上 4 文件轮询累积 10s+）。
+        write_if_changed(dat_path, _dat_bytes)
 
         # ⚡ 几何指纹未变 → 复用已生成的 .lib。
         # ⚠️ 必须每轮把缓存的 .lib 写回：_materialize_asset_files 每轮都用资产里的
         # 旧 .lib 覆盖回来，只"跳过 LCC"不写回会导致主仿真仍用旧几何的 .lib。
-        geo_key = hashlib.sha1(rewritten.encode("gbk", errors="replace")).hexdigest()[:16]
+        geo_key = hashlib.sha1(_dat_bytes).hexdigest()[:16]
         marker = engine_dir / f".geo_key_{name}"
         gen_cache = engine_dir / f".gen_lib_{name}"
         if (marker.exists()
                 and marker.read_text(encoding="utf-8", errors="replace").strip() == geo_key
                 and gen_cache.exists()):
-            atomic_write_bytes(engine_dir / f"{name}.lib", gen_cache.read_bytes())
+            write_if_changed(engine_dir / f"{name}.lib", gen_cache.read_bytes())
             done.append(name)
             print(f"[ATP] {name} 几何未变({geo_key})，写回缓存 .lib（跳过 LCC）",
                   file=sys.stdout, flush=True)
@@ -708,9 +720,9 @@ def _regenerate_line_models_unlocked(
             except OSError:
                 _cached_lib = b""
             if _cached_lib:
-                atomic_write_bytes(engine_dir / f"{name}.lib", _cached_lib)
-                atomic_write_bytes(gen_cache, _cached_lib)
-                atomic_write_bytes(marker, geo_key.encode("utf-8"))
+                write_if_changed(engine_dir / f"{name}.lib", _cached_lib)
+                write_if_changed(gen_cache, _cached_lib)
+                write_if_changed(marker, geo_key.encode("utf-8"))
                 done.append(name)
                 print(f"[ATP] {name} 几何命中全局缓存({geo_key})，跳过 LCC 重生成",
                       file=sys.stdout, flush=True)
@@ -764,11 +776,12 @@ def _regenerate_line_models_unlocked(
         # pch_to_lib：KARD=分支头行号+2、KBEG/KEND=固定6字符（与 C# 样本逐字节一致）。
         # ⚠️ 不可用模板 .lib 头部（模板 KARD 是别的几何的行号，硬套 → ATP fmt 错误 rc=3）。
         lib_text = pch_to_lib(pch_path.read_bytes().decode("gbk", errors="replace"))
-        atomic_write_bytes(engine_dir / f"{name}.lib", lib_text.encode("gbk", errors="replace"))
-        atomic_write_bytes(gen_cache, lib_text.encode("gbk", errors="replace"))
-        atomic_write_bytes(marker, geo_key.encode("utf-8"))
+        _lib_bytes = lib_text.encode("gbk", errors="replace")
+        write_if_changed(engine_dir / f"{name}.lib", _lib_bytes)
+        write_if_changed(gen_cache, _lib_bytes)
+        write_if_changed(marker, geo_key.encode("utf-8"))
         try:
-            atomic_write_bytes(global_cache, lib_text.encode("gbk", errors="replace"))
+            write_if_changed(global_cache, _lib_bytes)
         except OSError:
             logger.warning("[ATP] 写入全局几何缓存失败 %s", global_cache, exc_info=True)
         done.append(name)
