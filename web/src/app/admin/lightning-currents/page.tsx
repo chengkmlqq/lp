@@ -299,13 +299,10 @@ export default function AdminLightningCurrentsPage() {
         current_b?: number;
       };
       if (name === "backfill.completed") {
-        if (payload.sampled_event_count != null) {
-          setSuccess(
-            `${t("回填完成")}：${t("峰值")} A=${formatNumber(payload.current_a, 2)}kA，B=${formatNumber(payload.current_b, 2)}kA，${t("采样点")} ${payload.sampled_event_count} ${t("个")}`,
-          );
-        } else {
-          setSuccess(t("回填完成"));
-        }
+        // LP-263：一次回填只给一条提示。提交时 backfillMutation.onSuccess 已弹出
+        // 「回填任务已提交（N 条线路）」汇总 toast；后端按线路逐任务发 completed
+        // （批量 N 条 = N 个事件），这里若再 setSuccess 会连续弹 N 个「回填完成」
+        // 横幅/toast。故 completed 只刷新列表，结果在回填记录行/详情中查看。
         void refreshAll();
       } else if (name === "backfill.failed") {
         setError(new ApiError(payload?.error || t("线路回填失败")));
