@@ -1,7 +1,7 @@
 # LP 防雷计算系统升级说明（11-22 桌面包 → 当前 dev）
 
-- **目标版本**：dev HEAD `bfa44e2`（2026-12-16），相对 `a921721`（2026-11-22）共 162 个提交。
-- **适用对象**：已在另一台机器用 `防雷计算系统发布包`（桌面版，Docker Desktop）部署，当前 `.env` 中应用镜像为 `fquiz-api:latest` / `fquiz-web:latest` / `fquiz-worker:latest` 的用户。
+- **目标版本**：dev HEAD `82e01fb`（2026-12-17），相对 `a921721`（2026-11-22）交付全部增量（含上一版 20261216 包之后的 LP-258~261 等改动）。
+- **适用对象**：已在另一台机器用 `防雷计算系统发布包`（桌面版，Docker Desktop）部署，当前 `.env` 中应用镜像为 `fquiz-api:latest` / `fquiz-web:latest` / `fquiz-worker:latest` 的用户。也适用于**已升级过 20261216 升级包**的环境（直接执行即可补齐新迁移与镜像）。
 - **升级方式**：离线镜像替换 + 增量数据库迁移 + 服务重建。**不清空 `data/`，不重跑 `init.sh` 播种逻辑，不覆盖你的 `.env` / `.env.prod`。**
 
 ---
@@ -9,16 +9,16 @@
 ## 一、更新包内容
 
 ```
-LP-升级包-20261216/
+LP-升级包-20261217/
 ├── README-升级说明.md         本文件
 ├── upgrade.sh                 一键升级脚本（备份→停任务确认→导入镜像→迁移→重建→健康检查）
-├── migrate.sh                 数据库升级脚本（pg_dump 备份 + 按序执行 8 个迁移，可重复执行）
+├── migrate.sh                 数据库升级脚本（pg_dump 备份 + 按序执行 9 个迁移，可重复执行）
 ├── compose.lp253.yml          可选：启用 LP-253 并发的 compose 覆盖（默认不使用）
 ├── images/
 │   ├── fquiz-api_latest.tar   当前 dev 构建的 fquiz-api:latest
 │   ├── fquiz-web_latest.tar   当前 dev 构建的 fquiz-web:latest
 │   └── fquiz-worker_latest.tar 当前 dev 构建的 fquiz-worker:latest
-├── migrations/                8 个增量迁移 SQL（按序，已核对幂等性与顺序）
+├── migrations/                9 个增量迁移 SQL（按序，已核对幂等性与顺序）
 └── CHECKSUMS.sha256           镜像 tar 的 SHA-256 校验值
 ```
 
@@ -30,9 +30,9 @@ LP-升级包-20261216/
 
 | 部分 | 主要变化 |
 | --- | --- |
-| web（前端 109 文件） | 登录页分栏、ATP 模型/参数页、线路/杆塔、防雷/雷电统计、风电（点位导入、单风机/风电场计算、3D 预览）、系统消息卡片化、任务监控、i18n 补全等 |
-| api（后端 81 文件） | 风电型号映射与导入、FL 任务僵死对账、ATP 发布/生效语义、模型 shield_wire 维度调整、接口/校验、seed 菜单调整 |
-| worker | 共享 api 代码；`Dockerfile.worker` 固化 `TZ=CST-8`；LP-253 引擎并发限流/竞态修复（任务级私有引擎目录 + 全局闸门） |
+| web（前端 109+ 文件） | 登录页分栏、ATP 模型/参数页、线路/杆塔、防雷/雷电统计、风电（点位导入、单风机/风电场计算、3D 预览）、系统消息卡片化、任务监控、i18n 补全；采样城市自由输入、风电数据准备/地闪密度界面更新等 |
+| api（后端 81+ 文件） | 风电型号映射与导入、FL 任务僵死对账、ATP 发布/生效语义、模型 shield_wire 维度调整、接口/校验、seed 菜单调整；雷电流幅值回填拟合、GB/T 40621 地闪密度口径与自动起点、风险基准 S 默认值 2.5 |
+| worker | 共享 api 代码；`Dockerfile.worker` 固化 `TZ=CST-8`；LP-253 引擎并发限流/竞态修复；LP-261 资产目录/模板读取瞬态错误重试、并发收敛、跳过未变更引擎文件落盘 |
 
 ---
 
@@ -44,6 +44,7 @@ LP-升级包-20261216/
 4. 脚本**不会修改** `.env` / `.env.prod` / `compose.yml` / `nginx.conf` 中的任何凭据和既有定制项（如 `APP_LANGUAGE=en`、`API_WORKERS=1`、菜单精简口径）。新变量只会提示，不会自动写入。
 5. 升级过程会**自动备份**（数据库 `pg_dump -Fc`、`data/app`、`data/minio`、配置文件）到部署目录下的 `backup/` 子目录。请确认磁盘剩余空间足够（至少为当前 `data/` 体积的 2 倍）。
 6. 升级前请确认**没有正在执行/排队的防雷计算任务**；脚本会主动检查，发现则中止（确需继续须显式 `FORCE=1`）。
+7. **已升级过 20261216 包的机器**可以继续执行本包：脚本幂等，已应用的迁移会自动跳过，仅补齐新迁移与镜像。
 
 ---
 
@@ -52,15 +53,15 @@ LP-升级包-20261216/
 下面假设：
 
 - 部署目录记为 `DEPLOY_DIR`（即包含 `compose.yml`、`.env`、`.env.prod`、`data/` 的目录）。
-- 更新包解压目录记为 `PKG_DIR`（例如 `~/lp-upgrade/LP-升级包-20261216`）。
+- 更新包解压目录记为 `PKG_DIR`（例如 `~/lp-upgrade/LP-升级包-20261217`）。
 
 ### 第 0 步：解压与校验
 
 ```bash
 # 在 Git Bash / WSL2 中
 cd ~
-unzip LP-升级包-20261216.zip
-cd LP-升级包-20261216
+unzip LP-升级包-20261217.zip
+cd LP-升级包-20261217
 
 # 校验镜像包完整性（可选但建议）
 sha256sum -c CHECKSUMS.sha256
@@ -112,7 +113,7 @@ DEPLOY_DIR="$DEPLOY_DIR" ENABLE_LP253=1 ./upgrade.sh
 3. 备份数据库（`-Fc`）、`data/app`、`data/minio`、配置到 `backup/upgrade_时间戳/`；
 4. 停止 `api` / 各 worker / `celery-beat` / `flower`（保留 `db/redis/minio/web/proxy`，迁移需要 DB 在线）；
 5. `docker load` 三个镜像 tar，校验 `fquiz-*:latest` 已就位；
-6. 调用 `migrate.sh` 按序执行 8 个迁移（复用上一步备份，不重复 dump）；
+6. 调用 `migrate.sh` 按序执行 9 个迁移（复用上一步备份，不重复 dump）；
 7. `docker compose up -d --force-recreate api web wine-worker celery-beat flower`；
 8. 健康检查：`/health`、`/api/v1/ping`、登录页（最长约 3 分钟），最后打印 `docker compose ps`。
 
@@ -157,8 +158,9 @@ cd "$PKG_DIR"
 | 6 | `20261210_lp226_publish_active_semantics.sql` | 发布/生效语义订正 + 唯一索引 | 脚本内备份表改为 `IF NOT EXISTS`；`UPDATE` 幂等 |
 | 7 | `20261214_lp246_publish_active_consistency.sql` | 生效分裂态订正 + DB 断言 | 同上；约束加存在性判断 |
 | 8 | `053_remove_shield_wire_dimension.sql` | 删除 shield_wire 维度（数据合并 + 删列 + 重建视图/索引） | 自带「已删则跳过」守卫；脚本会按列存在性自动跳过重跑 |
+| 9 | `add_wind_density_gb2021.sql` | 地闪密度批次新增 GB/T 40621 口径字段与观测年数 | `ADD COLUMN IF NOT EXISTS` |
 
-**为什么 053 放在最后**：它会重编版本号，放在 226/246 之后可避免破坏 226 依赖 `version='v3'` 的匹配；此时唯一索引与断言也已就位，053 合并模型时会维护「每模型至多一个生效版本」。
+**为什么 053 排在 226/246 之后**：它会重编版本号，放在 226/246 之后可避免破坏 226 依赖 `version='v3'` 的匹配；此时唯一索引与断言也已就位，053 合并模型时会维护「每模型至多一个生效版本」。`add_wind_density_gb2021.sql` 仅改 `wind_lightning_density_batch` 表，与其它迁移无依赖，放最后。
 
 迁移后脚本会打印三项校验，**期望全为 0**：
 
@@ -186,7 +188,7 @@ docker load -i /path/to/旧发布包/images/fquiz-worker_latest.tar
 
 # 恢复数据库（自定义格式备份，先停 api/worker）
 docker compose stop api wine-worker celery-beat flower
-cat backup/upgrade_时间戳/db_时间戳.dump | docker compose exec -T db pg_restore -U lp -d lp --clean --if-exists
+cat backup/upgrade_时间戳/db_时间戳.dump | docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists'
 
 # 恢复 data/app、data/minio（按需）
 tar xzf backup/upgrade_时间戳/data_app_时间戳.tar.gz -C .

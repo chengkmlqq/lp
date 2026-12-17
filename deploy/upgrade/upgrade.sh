@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================
 # LP 防雷计算系统 —— 一键升级脚本（Windows Docker Desktop / Git Bash / WSL2）
-# 适用：从 11-22 桌面发布包（源码 a921721）升级到当前 dev（bfa44e2）。
+# 适用：从 11-22 桌面发布包（源码 a921721）升级到当前 dev（82e01fb，2026-12-17）。
 #
 # 用法：
 #   DEPLOY_DIR=/path/to/deploy ./upgrade.sh

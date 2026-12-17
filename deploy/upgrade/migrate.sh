@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================
 # LP 防雷计算系统 —— 数据库增量升级脚本（PostgreSQL）
-# 适用：11-22 桌面包（a921721）→ 当前 dev（bfa44e2）。
+# 适用：11-22 桌面包（a921721）→ 当前 dev（82e01fb，2026-12-17）。
 #
 # 用法：
 #   ./migrate.sh /path/to/deploy
@@ -9,7 +9,8 @@
 #   SKIP_DB_BACKUP=1 ./migrate.sh /path/to/deploy   # 由 upgrade.sh 调用时跳过重复备份
 #
 # 执行前自动 pg_dump -Fc 备份（除非 SKIP_DB_BACKUP=1）。
-# 按核对后的顺序执行 8 个迁移；可重复执行（幂等）。
+# 按核对后的顺序执行 9 个迁移；可重复执行（幂等）。
+# 已升级过旧包（20261216）的环境也可直接用本脚本补齐新增迁移（自动跳过已应用项）。
 # 注意：务必在停掉 api/worker 后执行（LP-245/053 要求新后端不回写 shield_wire 列）。
 # =============================================================
 set -Eeuo pipefail
@@ -60,8 +61,9 @@ fi
 #   052 下线 ATP 模型测试（删表/菜单，破坏性但幂等）；
 #   20261210(LP-226) 先订正发布/生效语义并建立唯一索引；
 #   20261214(LP-246) 再订正生效分裂态并加 DB 断言；
-#   053(LP-245) 最后删 shield_wire 维度——它会重编版本号，放在 226/246 之后
-#   避免破坏 226 依赖 version='v3' 的匹配，且此时唯一索引/断言均已就位。
+#   053(LP-245) 删 shield_wire 维度——它会重编版本号，放在 226/246 之后
+#   避免破坏 226 依赖 version='v3' 的匹配，且此时唯一索引/断言均已就位；
+#   add_wind_density_gb2021(LP-259) 最后执行，为地闪密度批次补 GB/T 40621 口径字段。
 #   seed_atp_dimensions.sql 已废弃，不在清单内；048 rollback 也不执行。
 MIGRATIONS=(
   "048_add_wind_model_mapping.sql"
@@ -72,6 +74,7 @@ MIGRATIONS=(
   "20261210_lp226_publish_active_semantics.sql"
   "20261214_lp246_publish_active_consistency.sql"
   "053_remove_shield_wire_dimension.sql"
+  "add_wind_density_gb2021.sql"
 )
 for f in "${MIGRATIONS[@]}"; do
   [[ -f "$MIG_DIR/$f" ]] || die "缺少迁移文件：$MIG_DIR/$f"
