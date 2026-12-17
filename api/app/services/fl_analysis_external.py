@@ -1792,10 +1792,22 @@ def _resolve_asset_worktree(
     tree = None
     root = root_path
     for candidate_root in search_roots:
-        try:
-            tree = _walk_storage_tree(driver, candidate_root)
-        except HTTPException:
-            continue
+        tree = None
+        for attempt in range(1, 4):
+            try:
+                tree = _walk_storage_tree(driver, candidate_root)
+                break
+            except HTTPException as exc:
+                # LP-261：502 是底层存储暂态错误（如 MinIO SlowDownRead/超时），重试；
+                # 404/400 表示路径不存在或不合法，换下一个候选根即可。
+                if exc.status_code >= 500 and attempt < 3:
+                    logger.warning(
+                        "[ATP] 列举资产目录失败 %s（%d/3），重试：%s",
+                        candidate_root, attempt, str(exc.detail)[:160],
+                    )
+                    time.sleep(0.5 * attempt)
+                    continue
+                break
         if tree is not None and any(path.lower().endswith(".atp") for path in tree.file_paths):
             root = candidate_root
             break
@@ -1820,8 +1832,8 @@ def _resolve_asset_worktree(
 
     entry_path = normalize_virtual_path(f"{root.rstrip('/')}/{entry_file}")
     try:
-        read_result = driver.read_file(entry_path)
-    except (HTTPException, StorageDriverError) as exc:
+        _raw = _read_asset_file_with_retry(driver, entry_path, entry_file)
+    except Exception as exc:
         raise RuntimeError(f"ATP 资产缺少可执行模板: {asset.code}（{entry_file}）") from exc
     # ⚠️ 2026-09-20 修复（对拍 C# 的 work.atp 发现）：work.atp 模板是 **GBK**
     # （C# 侧 ATP 产物一律 GBK），旧实现用 `utf-8 + errors="replace"` 解码 →
@@ -1829,7 +1841,6 @@ def _resolve_asset_worktree(
     # → work.atp / work.lis 与 C# 逐字节不一致（实测第 3/5/44/46/55 行等）。
     # 改为「UTF-8 严格优先，失败回退 GBK」：纯 ASCII 与 UTF-8 资产不受影响，
     # GBK 资产（含中文注释）不再被破坏。
-    _raw = read_result.content
     try:
         atp_text = _raw.decode("utf-8")
     except UnicodeDecodeError:
