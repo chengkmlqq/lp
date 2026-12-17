@@ -5,43 +5,82 @@
  *
  * 集合按类别（fl_calc 防雷计算 / retrofit 防雷改造）组织用例；本组件提供
  * 集合列表（新建/编辑/删除/停用）与详情抽屉入口（用例管理 + 批量执行 + 历史）。
+ * 布局对齐线路管理页：ModoTabs 列表页 + 筛选栏 + 卡片/列表双视图 + 外置底部分页。
  * 数据源：GET/POST/PATCH/DELETE /api/v1/fl-test-sets 系列接口。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
+  Alert,
   App,
   Button,
+  Card,
   Empty,
   Form,
   Input,
   Modal,
   Radio,
   Segmented,
+  Select,
+  Skeleton,
   Space,
+  Spin,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import {
+  ClockCircleOutlined,
   DeleteOutlined,
   EditOutlined,
+  ExperimentOutlined,
+  FileTextOutlined,
   PlusOutlined,
   RedoOutlined,
   SearchOutlined,
   SettingOutlined,
+  UnorderedListOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
-import { modoTablePagination } from "@/components/biz/modo-pagination";
+import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
+import { ModoTabs } from "@/components/biz/modo-tabs";
 import { useAuth } from "@/components/auth-provider";
 import { fetchWithAuth, readApiError } from "@/lib/api";
 import type { FlTestSetCategory, FlTestSetListResponse, FlTestSetSummary } from "@/types/fl-test-set";
 import { formatDateTime } from "@/lib/datetime";
 import { FlTestSetDetailDrawer } from "@/components/fl-test-sets/fl-test-set-detail-drawer";
 
-const TABLE_MIN_SCROLL_Y = 300;
+const LIST_TAB_KEY = "list";
+const TABLE_MIN_SCROLL_Y = 180;
+const TABLE_ESTIMATED_HEADER_HEIGHT = 56;
+const TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
+const TABLE_BOTTOM_GAP = 8;
+
+// 首载/筛选查询期间的列表骨架，保持列表形状，避免只转圈导致页面闪跳。
+function FlTestSetListSkeleton({ viewMode }: { viewMode: "card" | "list" }) {
+  if (viewMode === "card") {
+    return (
+      <div className="grid w-full gap-3 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
+          <div
+            key={index}
+            className="rounded-md border border-solid border-[var(--ant-color-border-secondary)] p-4"
+          >
+            <Skeleton active title paragraph={{ rows: 3 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="w-full px-2 py-1" aria-busy="true">
+      <Skeleton active title={false} paragraph={{ rows: 8 }} />
+    </div>
+  );
+}
 
 export function FlTestSetTab() {
   const { t } = useI18n();
@@ -51,7 +90,11 @@ export function FlTestSetTab() {
   const [categoryFilter, setCategoryFilter] = useState<"all" | FlTestSetCategory>("all");
   const [keywordDraft, setKeywordDraft] = useState("");
   const [keyword, setKeyword] = useState("");
+  // 每次点击「查询」自增并作为 queryKey 一部分强制触发接口（连点由按钮 loading 防堆叠）
+  const [searchNonce, setSearchNonce] = useState(0);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
+  const { current: paginationCurrent, pageSize: paginationPageSize } = pagination;
+  const [viewMode, setViewMode] = useState<"card" | "list">("card");
   const [editingSet, setEditingSet] = useState<FlTestSetSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailSet, setDetailSet] = useState<FlTestSetSummary | null>(null);
@@ -66,25 +109,34 @@ export function FlTestSetTab() {
 
   const listPath = useMemo(() => {
     const params = new URLSearchParams();
-    params.set("limit", "200");
-    params.set("offset", "0");
+    params.set("limit", String(paginationPageSize));
+    params.set("offset", String((paginationCurrent - 1) * paginationPageSize));
     if (categoryFilter !== "all") params.set("category", categoryFilter);
     if (keyword.trim()) params.set("keyword", keyword.trim());
     return `/api/v1/fl-test-sets?${params.toString()}`;
-  }, [categoryFilter, keyword]);
+  }, [categoryFilter, keyword, paginationCurrent, paginationPageSize]);
 
   const setsQuery = useQuery({
-    queryKey: [listPath],
+    queryKey: [listPath, searchNonce],
     enabled: !!user && canRead,
     queryFn: async () => {
       const response = await fetchWithAuth(listPath);
       if (!response.ok) throw new Error(await readApiError(response));
       return (await response.json()) as FlTestSetListResponse;
     },
+    // 分页/筛选变化时保留上一份数据作占位，避免列表闪空
+    placeholderData: (previousData) => previousData,
   });
 
+  const listError = setsQuery.error instanceof Error ? setsQuery.error.message : "";
+
   const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: ["/api/v1/fl-test-sets"] });
+    void queryClient.invalidateQueries({
+      predicate: (query) =>
+        Array.isArray(query.queryKey)
+        && typeof query.queryKey[0] === "string"
+        && query.queryKey[0].startsWith("/api/v1/fl-test-sets"),
+    });
   }, [queryClient]);
 
   const saveMutation = useMutation({
@@ -131,20 +183,76 @@ export function FlTestSetTab() {
     setCreateOpen(true);
   };
 
-  // 表格高度自适应视口（口径与 atp 测试集页 / 线路管理页一致：锚点底边推导）
+  const confirmDelete = (row: FlTestSetSummary) => {
+    modalApi.confirm({
+      title: t("删除测试集"),
+      content: t("将同时删除其全部用例与执行记录（已创建的计算任务保留）。"),
+      okButtonProps: { danger: true, loading: deleteMutation.isPending },
+      onOk: () => deleteMutation.mutateAsync(row.id),
+    });
+  };
+
+  const handleSearch = () => {
+    setKeyword(keywordDraft);
+    setPagination((prev) => ({ ...prev, current: 1 }));
+    setSearchNonce((n) => n + 1);
+  };
+  const handleResetFilters = () => {
+    setKeywordDraft("");
+    setKeyword("");
+    setCategoryFilter("all");
+    setPagination((prev) => ({ ...prev, current: 1 }));
+    setSearchNonce((n) => n + 1);
+  };
+
+  // 表格高度自适应视口（口径与线路管理页一致：由列表面板 padding-box 底边推导）
+  const updateTableScrollHeight = useCallback(() => {
+    if (typeof window === "undefined") return;
+    const anchor = tableScrollAnchorRef.current;
+    if (!anchor) return;
+    const anchorTop = anchor.getBoundingClientRect().top;
+    const pane = anchor.closest<HTMLElement>(".admin-fl-test-sets-pane");
+    const container = pane ?? document.documentElement;
+    const containerRect = container.getBoundingClientRect();
+    const containerPadBottom = Number.parseFloat(getComputedStyle(container).paddingBottom) || 0;
+    const header = anchor.querySelector<HTMLElement>(".ant-table-header");
+    const paginationEl = pane?.querySelector<HTMLElement>(".admin-list-view-pagination")
+      ?? anchor.querySelector<HTMLElement>(".ant-table-pagination");
+    const headerHeight = header?.getBoundingClientRect().height ?? TABLE_ESTIMATED_HEADER_HEIGHT;
+    const paginationHeight = paginationEl?.getBoundingClientRect().height ?? TABLE_ESTIMATED_PAGINATION_HEIGHT;
+    const available = containerRect.bottom - containerPadBottom - anchorTop - TABLE_BOTTOM_GAP;
+    const nextHeight = Math.floor(available - headerHeight - paginationHeight + TABLE_BOTTOM_GAP - 20);
+    const clampedHeight = Math.max(TABLE_MIN_SCROLL_Y, nextHeight);
+    setTableScrollY((previous) => (Math.abs(previous - clampedHeight) <= 1 ? previous : clampedHeight));
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const measure = () => {
-      const anchor = tableScrollAnchorRef.current;
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      const available = window.innerHeight - rect.top - 190;
-      setTableScrollY(Math.max(TABLE_MIN_SCROLL_Y, Math.floor(available)));
+    const onViewportChange = () => {
+      window.requestAnimationFrame(updateTableScrollHeight);
     };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
+    window.addEventListener("resize", onViewportChange);
+    return () => {
+      window.removeEventListener("resize", onViewportChange);
+    };
+  }, [updateTableScrollHeight]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const frameId = window.requestAnimationFrame(updateTableScrollHeight);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [updateTableScrollHeight, viewMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof ResizeObserver === "undefined") return;
+    const anchor = tableScrollAnchorRef.current;
+    if (!anchor) return;
+    const resizeObserver = new ResizeObserver(() => {
+      window.requestAnimationFrame(updateTableScrollHeight);
+    });
+    resizeObserver.observe(anchor);
+    return () => resizeObserver.disconnect();
+  }, [updateTableScrollHeight, viewMode]);
 
   const columns = useMemo<ColumnsType<FlTestSetSummary>>(
     () => [
@@ -223,13 +331,7 @@ export function FlTestSetTab() {
                 icon: <DeleteOutlined />,
                 danger: true,
                 visible: canDelete,
-                onClick: () =>
-                  modalApi.confirm({
-                    title: t("删除测试集"),
-                    content: t("将同时删除其全部用例与执行记录（已创建的计算任务保留）。"),
-                    okButtonProps: { danger: true },
-                    onOk: () => deleteMutation.mutateAsync(row.id),
-                  }),
+                onClick: () => confirmDelete(row),
               },
             ]}
           />
@@ -237,7 +339,7 @@ export function FlTestSetTab() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, canManage, canDelete, openEdit, deleteMutation],
+    [t, canManage, canDelete, openEdit, confirmDelete, deleteMutation],
   );
 
   if (!user || !canRead) {
@@ -247,74 +349,175 @@ export function FlTestSetTab() {
   }
 
   const items = setsQuery.data?.items ?? [];
+  const total = setsQuery.data?.total ?? 0;
 
   return (
-    <div className="admin-fl-test-sets-pane">
-      {/* 筛选栏 */}
-      <div className="admin-filter-bar">
-        <Form layout="inline" onFinish={() => setKeyword(keywordDraft)}>
-          <Form.Item style={{ marginBottom: 0 }}>
-            <Segmented
-              value={categoryFilter}
-              onChange={(value) => {
-                setCategoryFilter(value as "all" | FlTestSetCategory);
-                setPagination((prev) => ({ ...prev, current: 1 }));
-              }}
-              options={[
-                { label: t("全部"), value: "all" },
-                { label: t("防雷计算"), value: "fl_calc" },
-                { label: t("防雷改造"), value: "retrofit" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item label={t("名称/描述")} style={{ marginBottom: 0 }}>
-            <Input
-              allowClear
-              style={{ width: 240 }}
-              prefix={<SearchOutlined />}
-              placeholder={t("搜索测试集名称/描述")}
-              value={keywordDraft}
-              onChange={(event) => setKeywordDraft(event.target.value)}
-            />
-          </Form.Item>
-          <Form.Item style={{ marginBottom: 0 }}>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
-              {t("查询")}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ModoTabs
+        type="editable-card"
+        hideAdd
+        className="modo-page-tabs"
+        activeKey={LIST_TAB_KEY}
+        tabBarExtraContent={
+          canManage ? (
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              {t("新建测试集")}
             </Button>
-          </Form.Item>
-          <Form.Item style={{ marginBottom: 0, marginInlineStart: "auto" }}>
-            <Button icon={<RedoOutlined />} onClick={() => invalidate()}>
-              {t("刷新")}
-            </Button>
-          </Form.Item>
-          {canManage ? (
-            <Form.Item style={{ marginBottom: 0 }}>
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                {t("新建测试集")}
-              </Button>
-            </Form.Item>
-          ) : null}
-        </Form>
-      </div>
+          ) : null
+        }
+        items={[
+          {
+            key: LIST_TAB_KEY,
+            label: t("测试集列表"),
+            closable: false,
+            children: (
+              <div className="modo-page-card admin-fl-test-sets-pane">
+                <div className="admin-filter-bar">
+                  <Form layout="inline">
+                    <Form.Item label={t("类别")} colon={false} style={{ marginBottom: 0 }}>
+                      <Select<"all" | FlTestSetCategory>
+                        value={categoryFilter}
+                        style={{ width: 120 }}
+                        onChange={(value) => {
+                          setCategoryFilter(value);
+                          setPagination((prev) => ({ ...prev, current: 1 }));
+                        }}
+                        options={[
+                          { value: "all", label: t("全部") },
+                          { value: "fl_calc", label: t("防雷计算") },
+                          { value: "retrofit", label: t("防雷改造") },
+                        ]}
+                      />
+                    </Form.Item>
+                    <Form.Item
+                      label={t("名称/描述")}
+                      colon={false}
+                      className="admin-filter-keyword-item"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Input
+                        value={keywordDraft}
+                        allowClear
+                        onChange={(event) => setKeywordDraft(event.target.value)}
+                        placeholder={t("搜索测试集名称/描述")}
+                        onPressEnter={handleSearch}
+                      />
+                    </Form.Item>
+                    <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
+                      <Button
+                        type="primary"
+                        htmlType="button"
+                        icon={<SearchOutlined />}
+                        onClick={handleSearch}
+                        loading={setsQuery.isFetching}
+                      >
+                        {t("查询")}
+                      </Button>
+                    </Form.Item>
+                    <Form.Item style={{ marginBottom: 0 }}>
+                      <Button icon={<RedoOutlined />} onClick={() => invalidate()}>
+                        {t("刷新")}
+                      </Button>
+                    </Form.Item>
+                  </Form>
+                  <Segmented
+                    value={viewMode}
+                    onChange={(value) => setViewMode(value as "card" | "list")}
+                    options={[
+                      { label: t("卡片视图"), value: "card" },
+                      { label: t("列表视图"), value: "list" },
+                    ]}
+                  />
+                </div>
 
-      {/* 表格 */}
-      <div ref={tableScrollAnchorRef} className="admin-fl-test-sets-table-view flex-1 min-h-0">
-        <Table<FlTestSetSummary>
-          rowKey="id"
-          size="small"
-          columns={columns}
-          dataSource={items}
-          loading={setsQuery.isLoading}
-          scroll={{ y: tableScrollY, x: 1080 }}
-          pagination={modoTablePagination({
-            current: pagination.current,
-            pageSize: pagination.pageSize,
-            total: setsQuery.data?.total ?? 0,
-            onChange: (page, pageSize) => setPagination({ current: page, pageSize }),
-          })}
-          locale={{ emptyText: <Empty description={t("暂无测试集")} /> }}
-        />
-      </div>
+                {listError && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message={listError || t("加载失败")}
+                    style={{ marginBottom: 16 }}
+                  />
+                )}
+
+                {items.length === 0 ? (
+                  setsQuery.isFetching ? (
+                    <FlTestSetListSkeleton viewMode={viewMode} />
+                  ) : (
+                    <div className="flex w-full flex-1 flex-col items-center justify-center gap-3 py-10">
+                      <Empty description={t("暂无测试集")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                      <Space size={12}>
+                        {canManage ? (
+                          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                            {t("新建测试集")}
+                          </Button>
+                        ) : null}
+                        <Button type="link" onClick={handleResetFilters}>
+                          {t("清除筛选")}
+                        </Button>
+                      </Space>
+                    </div>
+                  )
+                ) : (
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    {viewMode === "card" ? (
+                      <>
+                        <div className="admin-fl-test-sets-card-scroll">
+                          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                            {items.map((item) => (
+                              <FlTestSetCard
+                                key={item.id}
+                                set={item}
+                                canManage={canManage}
+                                canDelete={canDelete}
+                                onOpen={(row) => setDetailSet(row)}
+                                onEdit={openEdit}
+                                onDelete={confirmDelete}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        {setsQuery.isFetching ? (
+                          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color-mix(in_srgb,var(--ant-color-bg-layout)_60%,transparent)]">
+                            <Spin />
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div
+                        ref={tableScrollAnchorRef}
+                        className="admin-fl-test-sets-table-view"
+                        style={{ "--admin-fl-test-sets-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
+                      >
+                        <Table<FlTestSetSummary>
+                          rowKey="id"
+                          size="small"
+                          columns={columns}
+                          dataSource={items}
+                          loading={setsQuery.isFetching}
+                          sticky
+                          pagination={false}
+                          scroll={{ y: tableScrollY, x: 1080 }}
+                          tableLayout="fixed"
+                          locale={{ emptyText: <Empty description={t("暂无测试集")} /> }}
+                        />
+                      </div>
+                    )}
+                    <ModoPagination
+                      current={pagination.current}
+                      pageSize={pagination.pageSize}
+                      total={total}
+                      onChange={(page, pageSize) => {
+                        setPagination({ current: page, pageSize });
+                      }}
+                      containerClassName="admin-list-view-pagination"
+                    />
+                  </div>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
       <Modal
         title={editingSet ? t("编辑测试集") : t("新建测试集")}
         open={createOpen}
@@ -360,6 +563,121 @@ export function FlTestSetTab() {
         onClose={() => setDetailSet(null)}
       />
     </div>
+  );
+}
+
+interface FlTestSetCardProps {
+  set: FlTestSetSummary;
+  canManage: boolean;
+  canDelete: boolean;
+  onOpen: (set: FlTestSetSummary) => void;
+  onEdit: (set: FlTestSetSummary) => void;
+  onDelete: (set: FlTestSetSummary) => void;
+}
+
+function FlTestSetCard({ set, canManage, canDelete, onOpen, onEdit, onDelete }: FlTestSetCardProps) {
+  const { t } = useI18n();
+  return (
+    <Card
+      size="small"
+      hoverable
+      className="admin-fl-test-sets-set-card"
+      role="button"
+      tabIndex={0}
+      aria-label={`${t("查看测试集")}：${set.name}`}
+      onClick={() => onOpen(set)}
+      onKeyDown={(event) => {
+        // 仅在焦点落在卡片本身时响应，避免卡内按钮的 Enter/Space 冒泡重复打开
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(set);
+        }
+      }}
+    >
+      <div className="flex flex-col">
+        <div className="admin-fl-test-sets-set-card-title flex items-center gap-2 px-4 py-3">
+          <ExperimentOutlined className="text-base text-gray-500" />
+          <Typography.Text strong className="truncate flex-1">{set.name}</Typography.Text>
+          <Tag color={set.category === "retrofit" ? "teal" : "blue"} className="shrink-0">
+            {set.category === "retrofit" ? t("防雷改造") : t("防雷计算")}
+          </Tag>
+          {set.status === "disabled" ? <Tag className="shrink-0">{t("已停用")}</Tag> : null}
+        </div>
+
+        <div className="flex flex-col gap-2 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <UnorderedListOutlined className="text-xs text-gray-500" />
+            <Typography.Text type="secondary" className="text-xs">
+              {t("用例数")}：{set.enabled_case_count}/{set.case_count}
+            </Typography.Text>
+          </div>
+          <div className="flex items-center gap-2">
+            <ClockCircleOutlined className="text-xs text-gray-500" />
+            <Typography.Text type="secondary" className="text-xs">{t("最近执行")}：</Typography.Text>
+            {set.last_run ? (
+              <Space size={6}>
+                <FlTestRunStatusTag status={set.last_run.status} />
+                <Typography.Text type="secondary" className="text-xs">
+                  {formatDateTime(set.last_run.create_date)}
+                </Typography.Text>
+              </Space>
+            ) : (
+              <Typography.Text type="secondary" className="text-xs">-</Typography.Text>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <FileTextOutlined className="text-xs text-gray-500" />
+            <Typography.Text type="secondary" className="text-xs truncate" title={set.description || undefined}>
+              {t("描述")}：{set.description || "-"}
+            </Typography.Text>
+          </div>
+        </div>
+
+        <div className="admin-fl-test-sets-set-card-actions flex items-center justify-end px-4 py-2">
+          <Space size="small" className="shrink-0">
+            <Tooltip title={t("用例与执行")}>
+              <Button
+                type="text"
+                size="small"
+                icon={<SettingOutlined />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpen(set);
+                }}
+              />
+            </Tooltip>
+            {canManage ? (
+              <Tooltip title={t("编辑")}>
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onEdit(set);
+                  }}
+                />
+              </Tooltip>
+            ) : null}
+            {canDelete ? (
+              <Tooltip title={t("删除")}>
+                <Button
+                  type="text"
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onDelete(set);
+                  }}
+                />
+              </Tooltip>
+            ) : null}
+          </Space>
+        </div>
+      </div>
+    </Card>
   );
 }
 

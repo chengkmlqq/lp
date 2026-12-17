@@ -7,13 +7,14 @@
  * 任务并在页内查看（任务打 test_run_case_id 标记，
  * 防雷计算/改造页面默认不展示）。
  *
- * 布局参照其它管理页：无侧栏分隔，直接渲染 Tab + 列表 + 抽屉。
+ * 布局对齐线路管理页：Tab 列表页 + 筛选栏 + 卡片/列表双视图 + 底部分页，
+ * 详情仍以右侧抽屉打开。
  */
 import { useAuth } from "@/components/auth-provider";
 import { FlTestSetTab } from "@/components/fl-test-sets/fl-test-set-tab";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { useI18n } from "@/lib/i18n";
-import { Card, Empty, Tabs, Typography } from "antd";
+import { Card, Empty, Typography } from "antd";
 
 export default function AtpTestSetsPage() {
   const { user, initializing, hasPermission } = useAuth();
@@ -44,16 +45,8 @@ export default function AtpTestSetsPage() {
   }
 
   return (
-    <div className="modo-page-card">
-      <Tabs
-        items={[
-          {
-            key: "fl",
-            label: t("防雷测试"),
-            children: <FlTestSetTab />,
-          },
-        ]}
-      />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <FlTestSetTab />
     </div>
   );
 }
