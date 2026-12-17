@@ -10,11 +10,15 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import threading
+import time
 import zipfile
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from datetime import timezone
-from typing import Any
+from typing import Any, Callable
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -441,6 +445,92 @@ def _walk_storage_tree(driver: StorageDriver, root_path: str) -> StorageTree:
         dir_paths=dir_paths,
         max_depth=max_depth,
     )
+
+
+# ===== 存储目录列举保护（2026-12-17）=====
+# 存储挂载异常（对象存储连不通 / 网络盘掉线）时，list_tree 会一直挂在 socket 超时上，
+# 详情页「文件列表 / 版本历史」要等 10~30 秒才出结果，而且文件列表还是空。
+# 这里给只读列举统一加一层保护：
+# - 墙钟超时（默认 8s）：超时立即返回 504，前端展示明确错误与重试按钮；
+# - 失败负缓存（默认 30s）：同一目录超时/失败后短时间内直接失败，切 Tab、刷新
+#   不再重新挂一遍；
+# - 成功缓存（默认 10s）：/files 与 /versions（单版本模型共享同一根）及连续刷新
+#   复用同一次列举；上传/删除等写操作后主动失效，避免读到旧文件。
+_STORAGE_LIST_TIMEOUT_SECONDS = float(os.environ.get("ATP_STORAGE_LIST_TIMEOUT_SECONDS", "8"))
+_STORAGE_LIST_FAILURE_BACKOFF_SECONDS = float(os.environ.get("ATP_STORAGE_LIST_FAILURE_BACKOFF_SECONDS", "30"))
+_STORAGE_LIST_SUCCESS_TTL_SECONDS = float(os.environ.get("ATP_STORAGE_LIST_CACHE_TTL_SECONDS", "10"))
+_STORAGE_LIST_ERROR_MARKER = "__error__"
+_storage_list_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix="atp-storage-list")
+_storage_list_cache: dict[tuple[str, str], tuple[float, Any]] = {}
+_storage_list_cache_lock = threading.Lock()
+
+
+def invalidate_storage_list_cache() -> None:
+    """写操作（上传/覆盖/删除）后清空列举缓存，避免详情页读到旧文件清单。"""
+    with _storage_list_cache_lock:
+        _storage_list_cache.clear()
+
+
+def _remember_storage_list(key: tuple[str, str], value: Any, ttl: float) -> None:
+    with _storage_list_cache_lock:
+        _storage_list_cache[key] = (time.monotonic() + max(0.0, ttl), value)
+
+
+def _list_storage_tree_guarded(
+    build_driver: Callable[[], StorageDriver],
+    *,
+    mount_code: str,
+    root_path: str,
+) -> StorageTree:
+    """带超时/缓存的目录列举（只读路径统一入口）。
+
+    ``build_driver`` 放在超时线程里执行：存储挂载掉线时，VFS 的 mkdir/resolve
+    与 S3 客户端初始化同样可能长时间阻塞，不能只包住 list_tree。
+    """
+    key = (mount_code or "main", normalize_virtual_path(root_path))
+    with _storage_list_cache_lock:
+        cached = _storage_list_cache.get(key)
+    if cached and cached[0] > time.monotonic():
+        value = cached[1]
+        if isinstance(value, tuple) and value and value[0] == _STORAGE_LIST_ERROR_MARKER:
+            raise HTTPException(status_code=int(value[1]), detail=str(value[2]))
+        return value  # type: ignore[return-value]
+
+    def _task() -> StorageTree:
+        return _walk_storage_tree(build_driver(), root_path)
+
+    try:
+        tree = _storage_list_executor.submit(_task).result(
+            timeout=_STORAGE_LIST_TIMEOUT_SECONDS,
+        )
+    except FuturesTimeoutError:
+        logger.warning(
+            "[ATP] 存储目录列举超时（%.1fs） mount=%s root=%s",
+            _STORAGE_LIST_TIMEOUT_SECONDS,
+            mount_code,
+            root_path,
+        )
+        exc = HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="存储目录列举超时，请检查存储挂载（对象存储 / 网络盘）是否可用后重试",
+        )
+        _remember_storage_list(
+            key,
+            (_STORAGE_LIST_ERROR_MARKER, exc.status_code, exc.detail),
+            _STORAGE_LIST_FAILURE_BACKOFF_SECONDS,
+        )
+        raise exc
+    except HTTPException as exc:
+        # 5xx 属于存储故障，短时间内不再重试；404 等业务态只做很短的缓存
+        ttl = (
+            _STORAGE_LIST_FAILURE_BACKOFF_SECONDS
+            if exc.status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR
+            else _STORAGE_LIST_SUCCESS_TTL_SECONDS
+        )
+        _remember_storage_list(key, (_STORAGE_LIST_ERROR_MARKER, exc.status_code, exc.detail), ttl)
+        raise
+    _remember_storage_list(key, tree, _STORAGE_LIST_SUCCESS_TTL_SECONDS)
+    return tree
 
 
 def _parent_virtual_path(path: str) -> str:
@@ -2181,8 +2271,11 @@ def _version_storage_stats(db: Session, asset: AtpAssetVersion) -> tuple[int | N
         return (None, None)
     try:
         mount = _resolve_mount(db, asset.storage_mount_code or "main")
-        driver = _build_driver_or_400(mount)
-        tree = _walk_storage_tree(driver, asset.storage_root_path)
+        tree = _list_storage_tree_guarded(
+            lambda: _build_driver_or_400(mount),
+            mount_code=asset.storage_mount_code or "main",
+            root_path=asset.storage_root_path,
+        )
     except HTTPException:
         return (None, None)
     except Exception:  # noqa: BLE001 - 存储故障不阻断版本列表
@@ -2216,10 +2309,15 @@ def _shared_list_root(paths: list[str]) -> str | None:
     return candidate
 
 
-def _collect_tree_files(driver: StorageDriver, root_path: str) -> list[StorageObject] | None:
+def _collect_tree_files(
+    build_driver: Callable[[], StorageDriver],
+    root_path: str,
+    *,
+    mount_code: str,
+) -> list[StorageObject] | None:
     """列举失败返回 None（版本统计显示「-」，与旧版 _version_storage_stats 一致）。"""
     try:
-        tree = _walk_storage_tree(driver, root_path)
+        tree = _list_storage_tree_guarded(build_driver, mount_code=mount_code, root_path=root_path)
     except HTTPException:
         return None
     return tree.files
@@ -2243,11 +2341,22 @@ def _version_storage_stats_batch(
 
     for mount_code, group in by_mount.items():
         try:
-            driver = _build_driver_or_400(_resolve_mount(db, mount_code))
+            mount = _resolve_mount(db, mount_code)
         except HTTPException:
             for asset in group:
                 result[asset.id] = (None, None)
             continue
+
+        # 驱动按需构建并复用：构建动作也放进列举超时线程里（存储挂载掉线时
+        # VFS 的 mkdir/resolve 同样会长时间阻塞），但同一挂载内只构建一次。
+        driver_holder: dict[str, StorageDriver] = {}
+
+        def _driver_factory(_mount: FileStorageMount = mount, _holder: dict[str, StorageDriver] = driver_holder) -> StorageDriver:
+            driver = _holder.get("driver")
+            if driver is None:
+                driver = _build_driver_or_400(_mount)
+                _holder["driver"] = driver
+            return driver
 
         roots = {
             asset.id: normalize_virtual_path(asset.storage_root_path).rstrip("/")
@@ -2259,13 +2368,13 @@ def _version_storage_stats_batch(
 
         if shared_root is None:
             for asset in group:
-                files = _collect_tree_files(driver, roots[asset.id])
+                files = _collect_tree_files(_driver_factory, roots[asset.id], mount_code=mount_code)
                 if files is None:
                     failed.add(asset.id)
                 else:
                     counts[asset.id] = [len(files), int(sum(obj.size or 0 for obj in files))]
         else:
-            files = _collect_tree_files(driver, shared_root)
+            files = _collect_tree_files(_driver_factory, shared_root, mount_code=mount_code)
             if files is None:
                 failed.update(asset.id for asset in group)
             else:
@@ -2358,8 +2467,11 @@ def compare_asset_versions(db: Session, *, asset_id: str, other_id: str) -> AtpA
             return {}
         try:
             mount = _resolve_mount(db, asset.storage_mount_code or "main")
-            driver = _build_driver_or_400(mount)
-            tree = _walk_storage_tree(driver, asset.storage_root_path)
+            tree = _list_storage_tree_guarded(
+                lambda: _build_driver_or_400(mount),
+                mount_code=asset.storage_mount_code or "main",
+                root_path=asset.storage_root_path,
+            )
         except Exception:  # noqa: BLE001 - 单侧读不到时按空目录对比
             return {}
         return {_relative_from_root(asset.storage_root_path, obj.path): int(obj.size or 0) for obj in tree.files}
@@ -2662,6 +2774,9 @@ def update_asset(
     item.update_user = actor_user_id
     item.update_date = utcnow()
     db.commit()
+    if "storage_mount_code" in update_data or "storage_root_path" in update_data:
+        # 存储位置变了：旧路径的列举缓存不能继续复用
+        invalidate_storage_list_cache()
 
     saved = get_asset_by_id(db, asset_id)
     if not saved:
@@ -2696,6 +2811,8 @@ def delete_asset(db: Session, asset_id: str) -> bool:
 
     db.delete(item)
     db.commit()
+    # 目录已删除：清掉列举缓存，避免其他详情页继续命中旧清单
+    invalidate_storage_list_cache()
     _publish_change("asset.deleted", {"action": "deleted", "asset_id": asset_id})
     return True
 
@@ -2706,9 +2823,12 @@ def list_asset_files(db: Session, *, asset_id: str) -> AtpAssetFileListResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
     storage_mount_code, storage_root_path = _resolve_asset_file_location(db, asset)
     mount = _resolve_mount(db, storage_mount_code)
-    driver = _build_driver_or_400(mount)
     try:
-        tree = _walk_storage_tree(driver, storage_root_path)
+        tree = _list_storage_tree_guarded(
+            lambda: _build_driver_or_400(mount),
+            mount_code=storage_mount_code,
+            root_path=storage_root_path,
+        )
     except HTTPException as exc:
         if exc.status_code != status.HTTP_404_NOT_FOUND:
             raise
@@ -3574,6 +3694,8 @@ def upload_asset_files(
     saved = get_asset_by_id(db, asset_id)
     if not saved:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Asset load failed")
+    # 文件已变：清掉目录列举缓存，详情页下次打开立刻看到新文件清单
+    invalidate_storage_list_cache()
     # 上传后自动触发异步分析（2026-11-03）：形态预检已在内存里算过并落库（毫秒级），
     # 这里补「按存储真实文件复检 + 槽位扫描」——要读 OSS，放后台跑，别拖慢上传响应。
     return schedule_asset_analysis(db, asset_id=asset_id, actor_user_id=actor_user_id)

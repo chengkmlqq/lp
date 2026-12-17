@@ -209,3 +209,49 @@ def test_version_stats_falls_back_to_per_root_when_paths_diverge() -> None:
 
     assert driver.calls == roots
     assert stats == {"id0": (1, 7), "id1": (1, 7)}
+
+
+def test_listing_timeout_fails_fast_and_is_negatively_cached(monkeypatch) -> None:
+    """存储挂载挂死时：列举在墙钟超时内失败，且短时间内不再重复进存储。"""
+    import time
+
+    import pytest
+    from fastapi import HTTPException
+
+    class _SlowDriver:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def list_tree(self, path: str) -> list[StorageObject]:
+            self.calls += 1
+            time.sleep(0.3)
+            return []
+
+    driver = _SlowDriver()
+    monkeypatch.setattr(atp_asset_service, "_STORAGE_LIST_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(atp_asset_service, "_STORAGE_LIST_FAILURE_BACKOFF_SECONDS", 5.0)
+    atp_asset_service.invalidate_storage_list_cache()
+
+    started = time.monotonic()
+    with pytest.raises(HTTPException) as first:
+        atp_asset_service._list_storage_tree_guarded(
+            lambda: driver,
+            mount_code="main",
+            root_path="/atp-assets/500/timeout/case",
+        )
+    assert first.value.status_code == 504
+    assert time.monotonic() - started < 0.5
+    # 等超时线程真正进入 list_tree 后再取基线，避免线程启动时序导致断言抖动
+    time.sleep(0.1)
+    calls_after_first = driver.calls
+
+    # 负缓存命中：第二次直接失败，不再进入存储列举
+    with pytest.raises(HTTPException) as second:
+        atp_asset_service._list_storage_tree_guarded(
+            lambda: driver,
+            mount_code="main",
+            root_path="/atp-assets/500/timeout/case",
+        )
+    assert second.value.status_code == 504
+    assert driver.calls == calls_after_first
+

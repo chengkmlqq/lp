@@ -158,9 +158,13 @@ export function AtpModelDetailTab({
   const filesQuery = useQuery({
     queryKey: ["/api/v1/atp/assets", assetId, "files"],
     enabled: Boolean(user && canRead && assetId),
+    // 存储列举失败时不要静默显示「暂无文件」：404 视为目录不存在（正常空态），
+    // 其余错误抛给 UI 展示具体原因 + 重试入口。
+    // retry: 0 —— 存储挂载异常时每次重试都要等后端超时，连续重试只会让 Tab 一直转圈。
+    retry: 0,
     queryFn: async () => {
       const response = await fetchWithAuth(`/api/v1/atp/assets/${assetId}/files`);
-      if (!response.ok) {
+      if (response.status === 404) {
         return {
           asset_id: assetId,
           storage_mount_code: "",
@@ -168,6 +172,9 @@ export function AtpModelDetailTab({
           items: [],
           total: 0,
         } satisfies AtpAssetFileListResponse;
+      }
+      if (!response.ok) {
+        throw new Error(await readApiError(response));
       }
       return (await response.json()) as AtpAssetFileListResponse;
     },
@@ -180,6 +187,8 @@ export function AtpModelDetailTab({
   const versionsQuery = useQuery({
     queryKey: ["/api/v1/atp/assets", assetId, "versions"],
     enabled: Boolean(user && canRead && assetId),
+    // 与文件列表同理：存储异常时不做多轮重试，失败后由 Tab 内重试按钮触发
+    retry: 0,
     queryFn: async () => {
       const response = await fetchWithAuth(`/api/v1/atp/assets/${assetId}/versions`);
       if (!response.ok) {
@@ -847,6 +856,18 @@ export function AtpModelDetailTab({
                           <div style={{ height: 160 }} />
                         </Spin>
                       </div>
+                    ) : filesQuery.isError ? (
+                      <Alert
+                        type="error"
+                        showIcon
+                        message={t("文件列表加载失败")}
+                        description={filesQuery.error instanceof Error ? filesQuery.error.message : t("请稍后重试")}
+                        action={
+                          <Button size="small" onClick={() => void filesQuery.refetch()}>
+                            {t("重试")}
+                          </Button>
+                        }
+                      />
                     ) : filteredFiles.length === 0 ? (
                       <div style={{ padding: "24px 0" }}>
                         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无文件")} />
@@ -882,6 +903,18 @@ export function AtpModelDetailTab({
                           <div style={{ height: 160 }} />
                         </Spin>
                       </div>
+                    ) : versionsQuery.isError ? (
+                      <Alert
+                        type="error"
+                        showIcon
+                        message={t("版本历史加载失败")}
+                        description={versionsQuery.error instanceof Error ? versionsQuery.error.message : t("请稍后重试")}
+                        action={
+                          <Button size="small" onClick={() => void versionsQuery.refetch()}>
+                            {t("重试")}
+                          </Button>
+                        }
+                      />
                     ) : (
                       <Table
                         rowKey="id"
