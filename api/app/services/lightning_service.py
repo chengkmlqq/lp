@@ -522,6 +522,7 @@ def get_backfill_lines_for_amplitude(
                 peak_min=task.peak_min,
                 sampled_event_count=task.sampled_event_count or 0,
                 task_id=task.id,
+                celery_task_id=task.task_id,
                 status=task.status or "pending",
                 progress=int(task.progress or 0),
                 error_message=task.error_message,

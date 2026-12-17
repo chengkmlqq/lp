@@ -1446,8 +1446,10 @@ export type LightningAmplitudeBackfillLine = {
   peak_max: number | null;
   peak_min: number | null;
   sampled_event_count: number;
-  /** 回填任务态：一次回填 = 一条记录，行进中也会出现（逐行进度条用） */
+  /** 回填任务态：一次回填 = 一条记录，行进中也会出现（逐行进度条用）。此为数据库主键 id，删除/详情/进度轮询按此 id */
   task_id: string | null;
+  /** 真实 celery task id：日志查看按此 id（task_id 是数据库主键，查不到日志） */
+  celery_task_id: string | null;
   status: string;
   progress: number;
   error_message: string | null;
