@@ -7,6 +7,7 @@ import os
 import re
 import struct
 import subprocess
+import time
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -2974,6 +2975,34 @@ def _prepare_run_directory(
     return base_dir
 
 
+def _read_asset_file_with_retry(driver: Any, path: str, label: str, *, attempts: int = 4) -> bytes:
+    """读取资产文件，对 S3 节流/超时等瞬态错误做指数退避重试（LP-261）。
+
+    33.2 批量补跑时 7 个 worker 同时反复物化同一批资产，MinIO 返回
+    SlowDownRead / Read timeout；原实现只记 warning 就继续，导致引擎缺 .dat/.lib
+    后报「未找到 .dat」「无 work.lis」，或读到半套资产。这里重试失败后抛出，
+    让任务明确失败并可由重跑恢复。
+    """
+    delay = 0.5
+    last_exc: Exception | None = None
+    for attempt in range(1, max(1, attempts) + 1):
+        try:
+            result = driver.read_file(path)
+            return result.content if hasattr(result, "content") else result
+        except Exception as exc:  # noqa: BLE001 —— 存储驱动错误统一重试
+            last_exc = exc
+            if attempt >= attempts:
+                break
+            logger.warning(
+                "[ATP] 物化读取 %s 失败（%d/%d），%.1fs 后重试：%s",
+                label, attempt, attempts, delay, str(exc)[:200],
+            )
+            time.sleep(delay)
+            delay *= 2
+    assert last_exc is not None
+    raise last_exc
+
+
 def _materialize_asset_files(
     *,
     db: Session,
@@ -3020,12 +3049,34 @@ def _materialize_asset_files(
             rel_segments = rel_segments[1:]
         engine_dir = atp_root.joinpath(*rel_segments) if rel_segments else atp_root
     engine_dir.mkdir(parents=True, exist_ok=True)
+    rendered_atp = run_dir / resolved_job.entry_file
+    marker = engine_dir / ".assets_materialized"
+
+    def _copy_rendered_entry_and_startup() -> None:
+        # 渲染后的 work.atp 复制到引擎目录（覆盖模板占位符版）
+        if rendered_atp.is_file():
+            atomic_write_bytes(
+                engine_dir / resolved_job.entry_file,
+                _normalize_atp_text_bytes(rendered_atp.read_bytes()),
+            )
+        # startup 是 tpbig 运行必需（缺少时报 "Attempt to connect disk file startup has failed"）
+        startup_src = atp_root / "startup"
+        startup_dst = engine_dir / "startup"
+        if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
+            atomic_copy_file(startup_src, startup_dst)
+
+    # LP-261：任务级私有引擎目录在任务期间资产不变。首次物化成功后落 marker，
+    # 后续二分迭代/绕击阶段复用本地文件，不再每次重复 list+GET 整套资产（既慢
+    # 又会在批量补跑时触发 MinIO SlowDownRead）。每轮仍覆盖渲染后的 work.atp。
+    if private_engine_dir is not None and marker.is_file():
+        _copy_rendered_entry_and_startup()
+        return
 
     # 2026-11-08：判定本次任务的几何引用形态。旧版（$INCLUDE .lib）的 .pch 是派生件，
     # 物化进来只会变成「上一轮的旧件」，LCC 一旦失败就会被 ATP 当成新结果（旧几何）。
     # 新版（$INSERT）模型的几何只存在于 pch 里，必须照常物化。
     entry_is_insert = False
-    _rendered_entry = run_dir / resolved_job.entry_file
+    _rendered_entry = rendered_atp
     if _rendered_entry.is_file():
         try:
             entry_is_insert = "$INSERT" in _rendered_entry.read_bytes().decode("gbk", errors="replace").upper()
@@ -3043,27 +3094,15 @@ def _materialize_asset_files(
         target = engine_dir / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            read_result = driver.read_file(item.path)
-            content = read_result.content if hasattr(read_result, "content") else read_result
+            content = _read_asset_file_with_retry(driver, item.path, rel_path)
             atomic_write_bytes(target, _normalize_atp_text_bytes(content))
         except Exception as exc:
-            logger.warning("[ATP] 物化文件失败 %s：%s", rel_path, exc)
+            raise RuntimeError(f"[ATP] 物化资产文件失败 {rel_path}：{exc}") from exc
 
-    # 渲染后的 work.atp 复制到引擎目录（覆盖模板占位符版）
-    entry_target = engine_dir / resolved_job.entry_file
-    rendered_atp = run_dir / resolved_job.entry_file
-    if rendered_atp.is_file():
-        atomic_write_bytes(
-            entry_target, _normalize_atp_text_bytes(rendered_atp.read_bytes())
-        )
-        logger.info("[ATP] 资产文件已物化到引擎目录 %s，work.atp 渲染版已覆盖", engine_dir)
-
-    # startup 是 tpbig 运行必需（缺少时报 "Attempt to connect disk file startup has failed"）
-    startup_src = atp_root / "startup"
-    startup_dst = engine_dir / "startup"
-    if is_usable_engine_file(startup_src) and not is_usable_engine_file(startup_dst):
-        atomic_copy_file(startup_src, startup_dst)
-        logger.info("[ATP] startup 已复制到引擎目录 %s", engine_dir)
+    _copy_rendered_entry_and_startup()
+    if private_engine_dir is not None:
+        atomic_write_bytes(marker, b"1")
+    logger.info("[ATP] 资产文件已物化到引擎目录 %s，work.atp 渲染版已覆盖", engine_dir)
 
 
 def _build_command(*, adapter: str, input_path: Path, extra_args: list[str]) -> list[str]:

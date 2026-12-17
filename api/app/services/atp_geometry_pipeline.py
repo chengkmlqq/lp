@@ -608,6 +608,22 @@ def has_phase_geometry(profile: dict[str, Any], base_tower: dict[str, Any] | Non
     return False
 
 
+def _global_geo_lib_cache_dir(engine_dir: Path) -> Path:
+    """跨任务共享的几何 .lib 缓存目录（LP-261）。
+
+    .lib 完全由改写后的 .dat 文本决定（geo_key = sha1(rewritten)），同塔型/同几何
+    在批量回归中会重复出现；缓存到共享卷后后续任务无需再次跑 30~120s 的 LCC。
+    缓存键为 ``{name}_{geo_key}.lib``，原子写，跨容器并发读安全。
+    """
+    raw = os.environ.get("ATP_GEO_LIB_CACHE_DIR", "").strip()
+    if raw:
+        return Path(raw)
+    atp_root = Path("/app/data/wine/ATP")
+    if atp_root.is_dir():
+        return atp_root / ".geo_lib_cache"
+    return engine_dir.parent / ".geo_lib_cache"
+
+
 def regenerate_line_models(*args: object, **kwargs: object):
     """带全局线程锁的几何重生成（并行二分时多线程会同时改写同一批 .dat/.lib，必须串行化）。"""
     with GEOMETRY_LOCK:
@@ -684,6 +700,22 @@ def _regenerate_line_models_unlocked(
                   file=sys.stdout, flush=True)
             continue
 
+        # LP-261：同几何跨任务复用全局缓存（批量回归/重复测试集场景下免去重复 LCC）。
+        global_cache = _global_geo_lib_cache_dir(engine_dir) / f"{name}_{geo_key}.lib"
+        if global_cache.is_file():
+            try:
+                _cached_lib = global_cache.read_bytes()
+            except OSError:
+                _cached_lib = b""
+            if _cached_lib:
+                atomic_write_bytes(engine_dir / f"{name}.lib", _cached_lib)
+                atomic_write_bytes(gen_cache, _cached_lib)
+                atomic_write_bytes(marker, geo_key.encode("utf-8"))
+                done.append(name)
+                print(f"[ATP] {name} 几何命中全局缓存({geo_key})，跳过 LCC 重生成",
+                      file=sys.stdout, flush=True)
+                continue
+
         # ⚠️ 必须传**相对文件名**（cwd 已是 engine_dir）——2026-09-15 实测定位：
         # ATP 的 Fortran 代码会把命令行传入的文件名整串**小写化**后在（大小写敏感的）
         # Linux/Wine 上打开。绝对路径含大写段时（/app/data/wine/ATP/500/guxing/fanji/noM/…）
@@ -735,6 +767,10 @@ def _regenerate_line_models_unlocked(
         atomic_write_bytes(engine_dir / f"{name}.lib", lib_text.encode("gbk", errors="replace"))
         atomic_write_bytes(gen_cache, lib_text.encode("gbk", errors="replace"))
         atomic_write_bytes(marker, geo_key.encode("utf-8"))
+        try:
+            atomic_write_bytes(global_cache, lib_text.encode("gbk", errors="replace"))
+        except OSError:
+            logger.warning("[ATP] 写入全局几何缓存失败 %s", global_cache, exc_info=True)
         done.append(name)
         print(f"[ATP] 线路模型已重生成：{name}.lib（几何改写 + LCC）", file=sys.stdout, flush=True)
     if not done:

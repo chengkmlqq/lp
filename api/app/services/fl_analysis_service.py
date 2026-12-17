@@ -492,6 +492,10 @@ def reconcile_stale_jobs(db: Session, *, stall_timeout_seconds: int | None = Non
     for job in jobs:
         if job.status == "pending" and not job.task_id:
             continue  # 已创建但未开始，正常态
+        # LP-261：仍有存活执行者（持有任务执行锁）时，即使 Celery result 被重投副本
+        # 提前写成终态，也不能把正在跑的任务对账成失败。
+        if _is_job_execution_locked(job.id):
+            continue
 
         state = _fl_celery_task_state(job.task_id)
         status: str | None = None
@@ -1265,7 +1269,11 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                     _raoji_values: dict[str, float | None] = {}
                     _raoji_merged = dict(graded)
                     import concurrent.futures as _cf  # noqa: PLC0415
-                    _raoji_workers = max(1, int(execution_options.get("binary_search_parallel_workers") or 4))
+                    # LP-261：默认串行（1）。33.2 为 8 核 / 7.8G 无 swap，7 个 wine worker
+                    # 同时各跑 3 相绕击并行会瞬时拉起 21 个 wine/ATP 进程，触发全局 OOM
+                    # 杀掉 celery 子进程（Task 被重投后停在 running）。需要单机提并发时
+                    # 可显式传 execution_options.binary_search_parallel_workers 覆盖。
+                    _raoji_workers = max(1, int(execution_options.get("binary_search_parallel_workers") or 1))
                     _use_raoji_par = _raoji_workers > 1
                     # 预取标量，避免并行线程里触发 job.line 的 lazy load（并发共用 tower_db 连接）
                     _raoji_voltage_kv = job.line.voltage_kv if job.line else None
@@ -1506,7 +1514,11 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                         _raoji_values: dict[str, float | None] = {}
                         _raoji_merged = dict(graded)
                         import concurrent.futures as _cf  # noqa: PLC0415
-                        _raoji_workers = max(1, int(execution_options.get("binary_search_parallel_workers") or 4))
+                        # LP-261：默认串行（1）。33.2 为 8 核 / 7.8G 无 swap，7 个 wine worker
+                        # 同时各跑 3 相绕击并行会瞬时拉起 21 个 wine/ATP 进程，触发全局 OOM
+                        # 杀掉 celery 子进程（Task 被重投后停在 running）。需要单机提并发时
+                        # 可显式传 execution_options.binary_search_parallel_workers 覆盖。
+                        _raoji_workers = max(1, int(execution_options.get("binary_search_parallel_workers") or 1))
                         _use_raoji_par = _raoji_workers > 1
                         # 预取标量，避免并行线程里触发 job.line 的 lazy load
                         _raoji_voltage_kv = job.line.voltage_kv if job.line else None
@@ -1877,10 +1889,74 @@ def clean_job_run_artifacts(job_id: str) -> None:
             logger.warning("[fl-analysis] 清理任务 %s 运行结果目录失败 %s：%s", job_id, target, exc)
 
 
+def _job_exec_lock_dir() -> Path:
+    """任务执行锁目录（跨进程/跨容器共享，放在共享卷 /app/data 下）。
+
+    LP-261：worker 子进程被 OOM SIGKILL 后任务消息会被 reject 重投，但 DB 里
+    原 run 仍是 running；原实现看到 active run 就直接 return，导致 Celery 记为
+    SUCCESS 而任务实际无人执行、长期停在 running。这里用 flock 作为执行者租约：
+    持有锁的进程死亡时内核自动释放锁，重投消息能据此判断「原执行者已死」并接管。
+    """
+    raw = os.environ.get("FL_ANALYSIS_EXEC_LOCK_DIR", "").strip()
+    if raw:
+        return Path(raw)
+    shared = Path("/app/data")
+    if shared.is_dir():
+        return shared / "fl-analysis-exec-locks"
+    import tempfile
+
+    return Path(tempfile.gettempdir()) / "lp-fl-analysis-exec-locks"
+
+
+def _try_acquire_job_execution_lock(job_id: str) -> tuple[Any | None, bool]:
+    """非阻塞抢任务执行锁，返回 (文件句柄, 是否已被其他执行者占用)。"""
+    try:
+        import fcntl
+    except ImportError:  # pragma: no cover - 非 POSIX 开发环境
+        return None, False
+    try:
+        lock_dir = _job_exec_lock_dir()
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        handle = open(lock_dir / f"{job_id}.lock", "a+")
+    except OSError as exc:
+        logger.warning("[fl-analysis] 打开任务执行锁失败 job=%s：%s", job_id, exc)
+        return None, False
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None, True
+    return handle, False
+
+
+def _release_job_execution_lock(handle: Any | None) -> None:
+    if handle is None:
+        return
+    try:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        handle.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _is_job_execution_locked(job_id: str) -> bool:
+    handle, busy = _try_acquire_job_execution_lock(job_id)
+    if busy:
+        return True
+    _release_job_execution_lock(handle)
+    return False
+
+
 def execute_job(job_id: str) -> None:
     db = SessionLocal()
     started_perf = time.perf_counter()
     run_id: str | None = None
+    lock_handle: Any | None = None
     try:
         job = get_job_by_id(db, job_id)
         if not job:
@@ -1895,21 +1971,41 @@ def execute_job(job_id: str) -> None:
             logger.info("[fl-analysis] 任务 %s 已取消，跳过队列中的残留消息", job.id)
             return
 
-        # ⚠️ 幂等防重（2026-09-18 修复）：execute_job 可能被 Redis visibility_timeout
-        # 超时重投重复触发（同 task 双执行）。若 job 已有未结束的 active run（running/queued），
-        # 说明已有 worker 正在执行本任务，直接返回忽略重投，避免结果表翻倍。
-        active_run = db.execute(
+        # ⚠️ 幂等防重（LP-261 改用跨进程 flock 租约）：仍存活的执行者会持有任务锁，
+        # 重复派发/重投看到锁被占用才忽略；若原执行者已被 OOM SIGKILL / worker 丢失，
+        # 锁会随进程退出自动释放，此时重投消息应接管任务，而不是直接 return 让 Celery
+        # 把任务记为 SUCCESS、DB 却永远停在 running。
+        lock_handle, lock_busy = _try_acquire_job_execution_lock(job.id)
+        if lock_busy:
+            logger.warning(
+                "[fl-analysis] 任务 %s 正由其他执行进程运行（任务锁被占用），忽略重复派发/Redis 重投",
+                job.id,
+            )
+            return
+
+        # 任务锁归本进程所有，说明旧 run 的执行者已经不在了：把遗留 active run 标为失败，
+        # 再由本轮重新建 run 执行，避免同一任务出现两条 active run。
+        active_runs = db.execute(
             select(FlAnalysisRun).where(
                 FlAnalysisRun.job_id == job.id,
                 FlAnalysisRun.status.in_(["running", "queued"]),
             )
-        ).scalars().first()
-        if active_run is not None:
+        ).scalars().all()
+        if active_runs:
+            _stale_now = utcnow()
             logger.warning(
-                "[fl-analysis] 任务 %s 已有 active run %s（status=%s），忽略 Redis 重投/重复派发",
-                job.id, active_run.id, active_run.status,
+                "[fl-analysis] 任务 %s 发现 %d 条遗留 active run（原执行者已退出），"
+                "标记失败后接管重跑：%s",
+                job.id, len(active_runs), [r.id for r in active_runs],
             )
-            return
+            for _stale_run in active_runs:
+                _stale_run.status = "failed"
+                _stale_run.error_message = (
+                    "原执行进程异常退出（worker 丢失或被 OOM 终止），已由重投消息接管重跑"
+                )
+                _stale_run.finished_at = _stale_now
+                _stale_run.update_date = _stale_now
+            db.commit()
 
         now = utcnow()
         job.status = "running"
@@ -2283,6 +2379,7 @@ def execute_job(job_id: str) -> None:
         clean_job_run_artifacts(job_id)
     finally:
         db.close()
+        _release_job_execution_lock(lock_handle)
 
 
 def _commit_with_retry(
