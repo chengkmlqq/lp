@@ -407,20 +407,18 @@ export default function AdminLightningDistributionPage() {
         setActiveImportId(null);
         setError(payload?.error || t("分布导入失败，请查看记录详情后重试"));
         void refreshAll();
+      // LP-263：一次「提交回填」只给一条提示。handleBackfillSubmitted 里的
+      // messageApi.success 已是提交确认；下面这些 WS 完成/开始事件由后端逐任务发出，
+      // 再 setSuccess 会与提交 toast 叠加、批量时连续弹多条。故一律只刷新不弹提示，
+      // 结果到回填记录/详情中查看；失败仍通过 setError 提示。
       } else if (name === "distribution.lp_draw_completed") {
-        setError("");
-        setSuccess(t("LP 分区密度图绘制完成，可在详情弹窗查看。"));
         void refreshAll();
       } else if (name === "distribution.lp_draw_failed") {
         setError(payload?.error || t("LP 分区密度图绘制失败"));
         void refreshAll();
       } else if (name === "density_backfill.started") {
-        setError("");
-        setSuccess(t("地闪密度回填任务已开始，可在回填记录中查看进度。"));
         void refreshAll();
       } else if (name === "density_backfill.completed") {
-        setError("");
-        setSuccess(t("地闪密度回填完成，可在回填记录中查看 Ng 图。"));
         void refreshAll();
       } else if (name === "density_backfill.failed") {
         setError(payload?.error || t("地闪密度回填失败，请在回填记录中查看详情"));

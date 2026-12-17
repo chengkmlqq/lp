@@ -494,6 +494,8 @@ export function LightningCurrentBackfillHistoryTable({
     items: isAmplitudeMode ? amplitudeLinesQuery.data?.items ?? [] : [],
     enabled: !!user && canRead && isAmplitudeMode,
     fetchWithAuth,
+    // 进度轮询接口 /backfill-tasks/{id} 按数据库主键查，故这里保留 row.task_id（DB id），
+    // 与日志查看用的 row.celery_task_id 刻意区分。
     getTaskId: (row) => row.task_id,
     getStatus: (row) => row.status,
     taskPath: (taskId) => `/api/v1/lightning-currents/backfill-tasks/${taskId}`,
@@ -601,12 +603,13 @@ export function LightningCurrentBackfillHistoryTable({
         align: "right" as const,
         render: (_: unknown, row) => {
           const moreMenuItems: MenuProps["items"] = [
-            ...(canReadLogs && row.task_id
+            // 幅值模式日志按真实 celery id 查看（row.task_id 是数据库主键，查不到日志）
+            ...(canReadLogs && row.celery_task_id
               ? [
                   {
                     key: "log",
                     label: t("日志"),
-                    onClick: () => openLogViewer(row.task_id, row.line_name || row.line_code || t("未知线路")),
+                    onClick: () => openLogViewer(row.celery_task_id, row.line_name || row.line_code || t("未知线路")),
                   },
                 ]
               : []),

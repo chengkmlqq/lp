@@ -132,8 +132,10 @@ class LightningAmplitudeBackfillLine(BaseModel):
     peak_max: float | None = None
     peak_min: float | None = None
     sampled_event_count: int = 0
-    # 回填任务态（逐行进度条用）
+    # 回填任务态（逐行进度条用）：数据库主键 id，删除/详情/进度轮询仍按此 id
     task_id: str | None = None
+    # 真实 celery task id：日志查看按此 id（task_id 是数据库主键，查不到日志）
+    celery_task_id: str | None = None
     status: str = "completed"
     progress: int = 0
     error_message: str | None = None
