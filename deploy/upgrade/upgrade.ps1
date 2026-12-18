@@ -9,7 +9,7 @@ LP 防雷计算系统 —— 一键升级脚本（Windows PowerShell / Docker De
 
 流程：预检 → 确认无运行任务 → 备份(DB/data/app/data/minio/配置) →
       停应用服务 → 导入三个镜像 → 调用 migrate.ps1 执行数据库迁移 →
-      重建服务 → 健康检查。失败即停（$ErrorActionPreference='Stop'）；幂等可重复执行。
+      重建服务 → 健康检查。失败即停（每个原生命令均显式检查 $LASTEXITCODE）；幂等可重复执行。
 #>
 [CmdletBinding()]
 param(
@@ -18,7 +18,10 @@ param(
     [switch]$Force
 )
 
-$ErrorActionPreference = 'Stop'
+# 注意：Windows PowerShell 5.1 在 $ErrorActionPreference='Stop' 下会把原生命令写到
+# stderr 的内容（如 psql 的 NOTICE）包装成 NativeCommandError 并终止脚本，因此这里
+# 用 Continue，所有 docker/psql 调用均通过 $LASTEXITCODE 显式检查失败即 Fail。
+$ErrorActionPreference = 'Continue'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ImgDir = Join-Path $ScriptDir 'images'
 

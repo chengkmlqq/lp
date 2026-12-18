@@ -16,7 +16,9 @@ param(
     [switch]$SkipDbBackup
 )
 
-$ErrorActionPreference = 'Stop'
+# 注意：Windows PowerShell 5.1 在 $ErrorActionPreference='Stop' 下会把 psql 的 NOTICE
+# （stderr）当成 NativeCommandError 终止脚本，因此用 Continue + 显式检查 $LASTEXITCODE。
+$ErrorActionPreference = 'Continue'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $MigDir = Join-Path $ScriptDir 'migrations'
 
@@ -36,6 +38,7 @@ if ([string]::IsNullOrWhiteSpace($DeployDir) -or -not (Test-Path (Join-Path $Dep
 $DeployDir = (Resolve-Path $DeployDir).Path
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Fail "未找到 docker，请安装 Docker Desktop 并切换到 Linux 容器。" }
+if (-not (Test-Path (Join-Path $DeployDir '.env'))) { Fail "部署目录缺少 .env，请确认路径正确。" }
 & docker info 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "Docker 守护进程不可用，请先启动 Docker Desktop。" }
 
