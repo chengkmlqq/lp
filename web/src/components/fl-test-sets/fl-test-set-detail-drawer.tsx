@@ -149,20 +149,6 @@ function pickFilled(values: Record<string, unknown>, fields: readonly string[]):
   return result;
 }
 
-const METRIC_PRESET_115: FlTestMetric[] = [
-  { key: "counterstrike_withstand_ka", label: "反击耐雷水平", min: 60, max: 100, scope: "fanji" },
-  { key: "shielding_withstand_ka", label: "绕击耐雷水平", min: 30, max: 2000, scope: "raoji1" },
-  { key: "counterstrike_trip_rate", label: "反击跳闸率", min: 0.01, max: 1 },
-  { key: "shielding_trip_rate", label: "绕击跳闸率", min: 0.001, max: 1 },
-];
-
-const METRIC_PRESET_230: FlTestMetric[] = [
-  { key: "counterstrike_withstand_ka", label: "反击耐雷水平", min: 100, max: 160, scope: "fanji" },
-  { key: "shielding_withstand_ka", label: "绕击耐雷水平", min: 50, max: 2000, scope: "raoji1" },
-  { key: "counterstrike_trip_rate", label: "反击跳闸率", min: 0.005, max: 0.5 },
-  { key: "shielding_trip_rate", label: "绕击跳闸率", min: 0.001, max: 0.5 },
-];
-
 const MEASURE_OPTIONS = ["加长绝缘子串", "降接地电阻", "调整保护角", "装设避雷器", "调整避雷线间距"];
 
 export function FlTestSetDetailDrawer({
@@ -935,12 +921,6 @@ function FlTestCaseModal({
             <div style={{ marginTop: 12 }}>
               <Space size={8} style={{ marginBottom: 8 }}>
                 <Typography.Text strong>{t("结果评估标准")}</Typography.Text>
-                <Button size="small" onClick={() => setMetrics(METRIC_PRESET_115)}>
-                  {t("填入 115kV 模板")}
-                </Button>
-                <Button size="small" onClick={() => setMetrics(METRIC_PRESET_230)}>
-                  {t("填入 230kV 模板")}
-                </Button>
                 <Button size="small" icon={<PlusOutlined />} onClick={() => setMetrics((prev) => [...prev, { key: "", label: "", min: null, max: null }])}>
                   {t("加一条")}
                 </Button>
