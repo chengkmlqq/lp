@@ -141,7 +141,7 @@ cd "$PKG_DIR"
 .\migrate.ps1 -DeployDir "$DEPLOY_DIR"
 ```
 
-PowerShell 版使用 `tar.exe` 备份 `data/app` / `data/minio`（Windows 10 1803+ 自带），数据库备份通过容器临时文件 + `docker compose cp` 导出，避免 PowerShell 管道破坏 `pg_dump` 二进制流；迁移 SQL 以 UTF-8 无 BOM 写入容器后由 `psql -f` 执行，中文内容不会乱码。
+PowerShell 版使用容器内 Linux `tar` 备份 `data/app` / `data/minio`（Windows 自带 `tar.exe` 遇到 ATP 运行时生成的 `data/app/wine/ATP/ATP` 等非常规路径会报 `Cannot stat: Invalid argument`），数据库备份通过容器临时文件 + `docker compose cp` 导出，避免 PowerShell 管道破坏 `pg_dump` 二进制流；迁移 SQL 以 UTF-8 无 BOM 写入容器后由 `psql -f` 执行，中文内容不会乱码。两个 `.ps1` 均保存为 UTF-8 with BOM，避免 Windows PowerShell 5.1 解析中文出错。
 
 ### 第 4 步：验证
 

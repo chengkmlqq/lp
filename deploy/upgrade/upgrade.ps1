@@ -1,4 +1,4 @@
-<#
+﻿<#
 LP 防雷计算系统 —— 一键升级脚本（Windows PowerShell / Docker Desktop）
 适用：11-22 桌面包（源码 a921721）→ 当前 dev（82e01fb，2026-12-17）。
 
@@ -9,7 +9,7 @@ LP 防雷计算系统 —— 一键升级脚本（Windows PowerShell / Docker De
 
 流程：预检 → 确认无运行任务 → 备份(DB/data/app/data/minio/配置) →
       停应用服务 → 导入三个镜像 → 调用 migrate.ps1 执行数据库迁移 →
-      重建服务 → 健康检查。失败即停（$ErrorActionPreference='Stop'）；幂等可重复执行。
+      重建服务 → 健康检查。失败即停（每个原生命令均显式检查 $LASTEXITCODE）；幂等可重复执行。
 #>
 [CmdletBinding()]
 param(
@@ -18,7 +18,10 @@ param(
     [switch]$Force
 )
 
-$ErrorActionPreference = 'Stop'
+# 注意：Windows PowerShell 5.1 在 $ErrorActionPreference='Stop' 下会把原生命令写到
+# stderr 的内容（如 psql 的 NOTICE）包装成 NativeCommandError 并终止脚本，因此这里
+# 用 Continue，所有 docker/psql 调用均通过 $LASTEXITCODE 显式检查失败即 Fail。
+$ErrorActionPreference = 'Continue'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ImgDir = Join-Path $ScriptDir 'images'
 
@@ -106,7 +109,7 @@ try {
 
     # ---------- 2) 备份 ----------
     Write-Log "备份数据库（pg_dump -Fc）..."
-    & docker compose exec -T db sh -c 'mkdir -p /tmp && pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_upgrade_dump.dump'
+    & docker compose exec -T db sh -c 'mkdir -p /tmp; pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_upgrade_dump.dump'
     if ($LASTEXITCODE -ne 0) { Fail "pg_dump 执行失败。" }
     $dbDump = Join-Path $backupDir ("db_" + $stamp + ".dump")
     & docker compose cp 'db:/tmp/lp_upgrade_dump.dump' $dbDump
@@ -115,21 +118,37 @@ try {
     if (-not (Test-Path $dbDump) -or (Get-Item $dbDump).Length -eq 0) { Fail "数据库备份为空，中止升级。" }
 
     Write-Log "备份 data/app、data/minio 与配置 ..."
-    $tarCmd = Get-Command tar -ErrorAction SilentlyContinue
-    if ($null -eq $tarCmd) {
-        Write-Warn2 "未找到 tar.exe，跳过 data/app、data/minio 目录备份（请先手工备份）。"
-    } else {
-        foreach ($rel in @('data/app', 'data/minio')) {
-            if (Test-Path (Join-Path $DeployDir $rel)) {
-                $name = if ($rel -eq 'data/app') { 'data_app' } else { 'data_minio' }
-                & tar -czf (Join-Path $backupDir ($name + '_' + $stamp + '.tar.gz')) -C $DeployDir $rel
-                if ($LASTEXITCODE -ne 0) { Fail "备份 $rel 失败。" }
+    # 用容器内 Linux tar 打包 data 目录：Windows 自带 tar.exe(bsdtar) 遇到 ATP 运行时
+    # 生成的非常规文件名（如 data/app/wine/ATP/ATP）会报 "Cannot stat: Invalid argument"。
+    # 容器通过 Docker Desktop 的文件共享读取同一目录，不受 Windows 路径规则限制。
+    $backupImage = $null
+    foreach ($candImg in @('fquiz-api:latest', 'fquiz-worker:latest')) {
+        & docker image inspect $candImg 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $backupImage = $candImg; break }
+    }
+    $backupRel = "backup/upgrade_" + $stamp
+    foreach ($rel in @('data/app', 'data/minio')) {
+        if (Test-Path (Join-Path $DeployDir $rel)) {
+            $name = if ($rel -eq 'data/app') { 'data_app' } else { 'data_minio' }
+            $outName = $name + '_' + $stamp + '.tar.gz'
+            $outHost = Join-Path $backupDir $outName
+            if ($null -eq $backupImage) {
+                Write-Warn2 "未找到可用于备份的镜像（fquiz-api:latest / fquiz-worker:latest），跳过 $rel 备份（请先手工备份）。"
+                continue
             }
+            & docker run --rm --entrypoint /bin/sh -v "${DeployDir}:/work" $backupImage -c "tar czf /work/$backupRel/$outName -C /work $rel"
+            if ($LASTEXITCODE -ne 0) { Fail "备份 $rel 失败。" }
+            if (-not (Test-Path $outHost) -or (Get-Item $outHost).Length -eq 0) { Fail "备份 $rel 输出为空。" }
         }
-        $cfgFiles = @('compose.yml', '.env', '.env.prod', 'nginx.conf') | Where-Object { Test-Path (Join-Path $DeployDir $_) }
-        if ($cfgFiles.Count -gt 0) {
+    }
+    $cfgFiles = @('compose.yml', '.env', '.env.prod', 'nginx.conf') | Where-Object { Test-Path (Join-Path $DeployDir $_) }
+    if ($cfgFiles.Count -gt 0) {
+        $tarCmd = Get-Command tar -ErrorAction SilentlyContinue
+        if ($null -ne $tarCmd) {
             & tar -czf (Join-Path $backupDir ('config_' + $stamp + '.tar.gz')) -C $DeployDir @cfgFiles
             if ($LASTEXITCODE -ne 0) { Write-Warn2 "部分配置文件备份失败（不影响数据备份）。" }
+        } else {
+            foreach ($cf in $cfgFiles) { Copy-Item (Join-Path $DeployDir $cf) $backupDir -Force }
         }
     }
 

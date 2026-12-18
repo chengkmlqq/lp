@@ -1,4 +1,4 @@
-<#
+﻿<#
 LP 防雷计算系统 —— 数据库增量升级脚本（Windows PowerShell / Docker Desktop）
 适用：11-22 桌面包（a921721）→ 当前 dev（82e01fb，2026-12-17）。
 
@@ -16,7 +16,9 @@ param(
     [switch]$SkipDbBackup
 )
 
-$ErrorActionPreference = 'Stop'
+# 注意：Windows PowerShell 5.1 在 $ErrorActionPreference='Stop' 下会把 psql 的 NOTICE
+# （stderr）当成 NativeCommandError 终止脚本，因此用 Continue + 显式检查 $LASTEXITCODE。
+$ErrorActionPreference = 'Continue'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $MigDir = Join-Path $ScriptDir 'migrations'
 
@@ -36,6 +38,7 @@ if ([string]::IsNullOrWhiteSpace($DeployDir) -or -not (Test-Path (Join-Path $Dep
 $DeployDir = (Resolve-Path $DeployDir).Path
 
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { Fail "未找到 docker，请安装 Docker Desktop 并切换到 Linux 容器。" }
+if (-not (Test-Path (Join-Path $DeployDir '.env'))) { Fail "部署目录缺少 .env，请确认路径正确。" }
 & docker info 2>$null | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "Docker 守护进程不可用，请先启动 Docker Desktop。" }
 
@@ -73,7 +76,7 @@ try {
     # ---------- 备份（写入容器内临时文件再 docker compose cp 出来，避免 PowerShell 破坏二进制流）----------
     if (-not $SkipDbBackup) {
         Write-Log "备份数据库 -> $backupDir"
-        & docker compose exec -T db sh -c 'mkdir -p /tmp && pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_migrate_dump.dump'
+        & docker compose exec -T db sh -c 'mkdir -p /tmp; pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_migrate_dump.dump'
         if ($LASTEXITCODE -ne 0) { Fail "pg_dump 执行失败。" }
         $dump = Join-Path $backupDir ("db_pre_migrate_" + $stamp + ".dump")
         & docker compose cp 'db:/tmp/lp_migrate_dump.dump' $dump
