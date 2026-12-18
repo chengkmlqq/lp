@@ -34,7 +34,7 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined, RedoOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
@@ -405,9 +405,6 @@ export function FlTestSetDetailDrawer({
           onChange={setActiveTab}
           tabBarExtraContent={
             <Space size={8}>
-              <Button icon={<RedoOutlined />} onClick={invalidate}>
-                {t("刷新")}
-              </Button>
               {activeTab === "cases" && canManage ? (
                 <Button
                   type="primary"
