@@ -1,4 +1,4 @@
-<#
+﻿<#
 LP 防雷计算系统 —— 一键升级脚本（Windows PowerShell / Docker Desktop）
 适用：11-22 桌面包（源码 a921721）→ 当前 dev（82e01fb，2026-12-17）。
 
@@ -106,7 +106,7 @@ try {
 
     # ---------- 2) 备份 ----------
     Write-Log "备份数据库（pg_dump -Fc）..."
-    & docker compose exec -T db sh -c 'mkdir -p /tmp && pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_upgrade_dump.dump'
+    & docker compose exec -T db sh -c 'mkdir -p /tmp; pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_upgrade_dump.dump'
     if ($LASTEXITCODE -ne 0) { Fail "pg_dump 执行失败。" }
     $dbDump = Join-Path $backupDir ("db_" + $stamp + ".dump")
     & docker compose cp 'db:/tmp/lp_upgrade_dump.dump' $dbDump

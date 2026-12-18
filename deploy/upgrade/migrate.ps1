@@ -1,4 +1,4 @@
-<#
+﻿<#
 LP 防雷计算系统 —— 数据库增量升级脚本（Windows PowerShell / Docker Desktop）
 适用：11-22 桌面包（a921721）→ 当前 dev（82e01fb，2026-12-17）。
 
@@ -73,7 +73,7 @@ try {
     # ---------- 备份（写入容器内临时文件再 docker compose cp 出来，避免 PowerShell 破坏二进制流）----------
     if (-not $SkipDbBackup) {
         Write-Log "备份数据库 -> $backupDir"
-        & docker compose exec -T db sh -c 'mkdir -p /tmp && pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_migrate_dump.dump'
+        & docker compose exec -T db sh -c 'mkdir -p /tmp; pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/lp_migrate_dump.dump'
         if ($LASTEXITCODE -ne 0) { Fail "pg_dump 执行失败。" }
         $dump = Join-Path $backupDir ("db_pre_migrate_" + $stamp + ".dump")
         & docker compose cp 'db:/tmp/lp_migrate_dump.dump' $dump
