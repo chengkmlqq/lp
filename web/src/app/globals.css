@@ -6950,6 +6950,218 @@ body {
   min-height: var(--admin-atp-params-table-body-min-height, 180px);
 }
 
+/* ═══════════════════════════════════════════════════════════
+ * 参数模板管理：左侧层级树 + 右侧模板详情（2026-12-18 版式重做）
+ * 树卡/树行沿用 atp-models 的 sider 样式，保证同一产品区内观感一致。
+ * ═══════════════════════════════════════════════════════════ */
+.admin-tpl-sider {
+  width: 300px;
+  min-width: 240px;
+  max-width: 420px;
+  flex-shrink: 0;
+  display: flex;
+}
+
+@media (max-width: 1280px) {
+  .admin-tpl-sider {
+    width: 240px;
+  }
+}
+
+/* 右栏与左侧树之间留 16px 呼吸位 */
+.admin-tpl-main {
+  padding-left: 16px;
+}
+
+.admin-tpl-empty {
+  flex: 1;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.admin-tpl-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding-bottom: 8px;
+}
+
+.admin-tpl-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0 12px;
+  border-bottom: 1px solid #eff4f9;
+}
+
+.admin-tpl-detail-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-tpl-detail-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  font-size: 16px;
+  color: var(--ant-color-primary);
+  background: color-mix(in srgb, var(--ant-color-primary) 10%, transparent);
+}
+
+.admin-tpl-detail-heading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-tpl-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-tpl-detail-title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  color: #242e43;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-tpl-detail-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ant-color-text-tertiary);
+}
+
+.admin-tpl-detail-path .is-current {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+
+.admin-tpl-path-sep {
+  margin: 0 2px;
+  color: var(--ant-color-text-quaternary);
+}
+
+.admin-tpl-path-note {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--ant-color-border-secondary);
+  color: var(--ant-color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-tpl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-tpl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--ant-color-border-secondary);
+  background: var(--ant-color-fill-quaternary, rgba(0, 0, 0, 0.02));
+  font-size: 12px;
+  line-height: 1;
+}
+
+.admin-tpl-chip-label {
+  color: var(--ant-color-text-tertiary);
+}
+
+.admin-tpl-chip-value {
+  color: var(--ant-color-text);
+  font-weight: 500;
+}
+
+.admin-tpl-chip.is-muted .admin-tpl-chip-value {
+  color: var(--ant-color-text-quaternary, rgba(0, 0, 0, 0.25));
+  font-weight: 400;
+}
+
+.admin-tpl-chip.is-meta {
+  background: transparent;
+  border-style: dashed;
+}
+
+.admin-tpl-tree-state {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0.2px;
+}
+
+.admin-tpl-tree-state.is-own {
+  color: #3261ce;
+  background: #ebf2fc;
+}
+
+.admin-tpl-tree-state.is-global {
+  color: #4a9b6e;
+  background: #eff7f1;
+}
+
+.admin-tpl-tree-state.is-inherit {
+  color: #8a94a6;
+  background: #f2f5f9;
+}
+
+.admin-tpl-tabs > .ant-tabs-nav {
+  margin-bottom: 8px;
+}
+
+.admin-tpl-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-tpl-note {
+  font-size: 12px;
+}
+
+.admin-tpl-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-tpl-chain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12px;
+}
+
 /* LP-162: 测试线路管理页对齐线路管理 / atp 参数页布局（ModoTabs + list-pane + 分页钉底） */
 .admin-atp-test-lines-list-pane {
   display: flex;

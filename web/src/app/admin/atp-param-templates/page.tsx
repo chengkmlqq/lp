@@ -1,16 +1,22 @@
 "use client";
 
-// ATP 参数模板管理页。
-// 布局参照「ATP 计算参数管理」页：筛选栏 + 卡片/列表双视图 + 表格操作列。
-// 数据源仍为模板树接口（平铺成行），详情/试算/编辑弹窗保留原逻辑。
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+// ATP 参数模板管理页（2026-12-18 版式重做）。
+//
+// 业务模型是一棵继承树：全局参数模板 → 电压组 → 塔型节点 → 细分模板
+// （细分维度：回路数 / 场景 / 避雷器组合）。旧版把树拍平成卡片/表格，
+// 继承关系只能靠「覆盖路径」字符串辨认，详情与试算又分散在弹窗/抽屉里。
+//
+// 新版改为「左侧层级树 + 右侧模板详情」：
+// - 左树按真实层级展示，节点直接标注「本级 / 继承 / 分组」与槽位数（本级/生效）；
+// - 右栏就地展示模板维度、继承链、槽位定义（含参数来源）与试算，不再开弹窗看详情；
+// - 新建/编辑仍用弹窗（维度表单 + 槽位编辑器），交互保持不变。
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   App,
   Button,
   Card,
   Col,
-  Drawer,
   Dropdown,
   Empty,
   Form,
@@ -18,24 +24,27 @@ import {
   InputNumber,
   Modal,
   Row,
-  Segmented,
   Select,
   Space,
   Spin,
   Switch,
   Table,
+  Tabs,
   Tag,
   Tooltip,
+  Tree,
   Typography,
   type MenuProps,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import type { DataNode } from "antd/es/tree";
 import {
   DeleteOutlined,
   EditOutlined,
   ExperimentOutlined,
-  EyeOutlined,
+  FolderFilled,
   FunctionOutlined,
+  GlobalOutlined,
   MoreOutlined,
   PlusOutlined,
   SearchOutlined,
@@ -43,8 +52,6 @@ import {
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
-import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
-import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { readApiError } from "@/lib/api";
 
@@ -53,7 +60,7 @@ type TreeNodeData = {
   label: string;
   node_type: "global" | "group" | "rule";
   dimension: string | null;
-  // 匹配维度摘要（值 null = 通配）；卡片视图展示用
+  // 匹配维度摘要（值 null = 通配）；右栏维度 chips 展示用
   dimensions?: {
     tower_type?: string | null;
     voltage_level?: string | null;
@@ -114,43 +121,7 @@ type SlotRow = { key: string; slot: string; expr: string; fmt: number; enabled: 
 type SlotParamRef = { code: string; name: string; source_type: string; via: string };
 type ParamSourceMap = Record<string, SlotParamRef>;
 
-const { Text, Title } = Typography;
-
-// 右表高度自适应视口（严格照搬 power-lines 口径：可滚动容器 padding-box 底边推导）
-const TEMPLATE_TABLE_MIN_SCROLL_Y = 180;
-const TEMPLATE_TABLE_ESTIMATED_HEADER_HEIGHT = 56;
-const TEMPLATE_TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
-const TEMPLATE_TABLE_BOTTOM_GAP = 8;
-
-/** 树节点平铺成「模板行」(含祖先链,用于树点击过滤)。 */
-type TemplateRow = {
-  key: string;
-  node: TreeNodeData;
-  ancestors: string[]; // 祖先 key 链(不含自身)
-  pathLabel: string; // 祖先名 / 自身名
-};
-
-function flattenRules(node: TreeNodeData, ancestors: string[], path: string[]): TemplateRow[] {
-  const rows: TemplateRow[] = [];
-  const nextPath = [...path, node.label];
-  if (node.node_type === "rule" || node.has_template) {
-    rows.push({ key: node.key, node, ancestors, pathLabel: nextPath.join(" / ") });
-  }
-  for (const child of node.children ?? []) {
-    rows.push(...flattenRules(child, [...ancestors, node.key], nextPath));
-  }
-  return rows;
-}
-
-interface TemplateCardProps {
-  row: TemplateRow;
-  canManage: boolean;
-  onDetail: () => void;
-  onEdit: () => void;
-  onPreview: () => void;
-  onDerive: () => void;
-  onDelete: () => void;
-}
+const { Text } = Typography;
 
 const TOWER_TYPE_LABEL: Record<string, string> = {
   ganzi: "干字型",
@@ -162,100 +133,103 @@ const TOWER_TYPE_LABEL: Record<string, string> = {
   sihuita: "四回路型",
 };
 
-/** 参数模板卡片（参照 ATP 计算参数管理页 DefinitionCard 结构）。 */
-function TemplateCard({ row, canManage, onDetail, onEdit, onPreview, onDerive, onDelete }: TemplateCardProps) {
-  const { t } = useI18n();
-  const hasRule = Boolean(row.node.rule_id);
-  const dims = row.node.dimensions;
-  const towerText = dims?.tower_type
-    ? (TOWER_TYPE_LABEL[dims.tower_type] ? t(TOWER_TYPE_LABEL[dims.tower_type]) : dims.tower_type)
-    : t("全部");
-  const moreItems: MenuProps["items"] = [
-    { key: "preview", label: t("试算"), icon: <ExperimentOutlined />, disabled: !hasRule, onClick: onPreview },
-    ...(canManage
-      ? [
-          { key: "derive", label: t("细分"), icon: <PlusOutlined />, disabled: !hasRule, onClick: onDerive },
-          { key: "delete", label: t("删除"), icon: <DeleteOutlined />, danger: true, disabled: !hasRule, onClick: onDelete },
-        ]
-      : []),
-  ];
+/** 树节点状态文案：rule=本级模板，group=纯分组，其余=继承节点。 */
+function nodeStateMeta(node: TreeNodeData, t: (s: string) => string): { text: string; className: string } {
+  if (node.rule_id) return { text: t("本级"), className: "is-own" };
+  if (node.node_type === "global") return { text: t("全局"), className: "is-global" };
+  if (node.node_type === "group") return { text: t("分组"), className: "is-inherit" };
+  return { text: t("继承"), className: "is-inherit" };
+}
+
+/** 树行：状态点 + 名称 + 状态 + 槽位数（本级/生效）。 */
+function TreeNodeTitle({ node, t }: { node: TreeNodeData; t: (s: string) => string }) {
+  const state = nodeStateMeta(node, t);
+  const icon = node.node_type === "global"
+    ? <GlobalOutlined className="admin-atp-models-tree-node-icon" />
+    : node.rule_id
+      ? <FunctionOutlined className="admin-atp-models-tree-node-icon" />
+      : <FolderFilled className="admin-atp-models-tree-node-icon" />;
   return (
-    <Card
-      size="small"
-      hoverable
-      className="admin-atp-params-card admin-atp-models-card"
-      onClick={() => void onDetail()}
-    >
-      <div className="admin-atp-params-card-title admin-atp-models-card-title flex items-center gap-2 px-4 py-3">
-        <FunctionOutlined className="text-base text-gray-500" />
-        <Typography.Text strong className="truncate flex-1">{row.node.label}</Typography.Text>
-        {row.node.status === "inherit" ? (
-          <Tag style={{ marginInlineEnd: 0 }}>{t("继承")}</Tag>
-        ) : (
-          <Tag color="blue" style={{ marginInlineEnd: 0 }}>{t("本级")}</Tag>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2 px-4 py-3" style={{ minHeight: 120 }}>
-        <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("杆塔类型：")}</Typography.Text>
-          <Text style={{ fontSize: 12 }} ellipsis={{ tooltip: towerText }}>
-            {towerText}
-          </Text>
-        </div>
-        <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("电压等级：")}</Typography.Text>
-          <Text style={{ fontSize: 12 }} ellipsis={{ tooltip: dims?.voltage_level ?? t("全部") }}>
-            {dims?.voltage_level ? `${dims.voltage_level}kV` : t("全部")}
-          </Text>
-        </div>
-        <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("回路数量：")}</Typography.Text>
-          <Text style={{ fontSize: 12 }}>{dims?.circuit_count != null ? `${dims.circuit_count} ${t("回")}` : t("全部")}</Text>
-        </div>
-        <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("场景：")}</Typography.Text>
-          <Text style={{ fontSize: 12 }} ellipsis={{ tooltip: dims?.scene_type ?? t("全部") }}>
-            {dims?.scene_type ?? t("全部")}
-          </Text>
-        </div>
-        <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("避雷器组合：")}</Typography.Text>
-          <Text style={{ fontSize: 12 }} ellipsis={{ tooltip: dims?.arrester_config ?? t("全部") }}>
-            {dims?.arrester_config ?? t("全部")}
-          </Text>
-        </div>
-        <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("槽位数量：")}</Typography.Text>
-          {row.node.has_template ? (
-            <Typography.Text style={{ fontSize: 12 }}>
-              {row.node.defined_slots}/{row.node.effective_slots}
-            </Typography.Text>
-          ) : (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("继承")}</Typography.Text>
-          )}
-        </div>
-      </div>
-
-      <div className="admin-atp-params-card-actions admin-atp-models-card-actions flex items-center justify-end gap-1 px-4 py-2">
-        <Space size={4}>
-          <Tooltip title={t("详情")}>
-            <Button size="small" type="text" icon={<EyeOutlined />} disabled={!hasRule} onClick={(event) => { event.stopPropagation(); onDetail(); }} />
-          </Tooltip>
-          {canManage ? (
-            <Tooltip title={t("编辑")}>
-              <Button size="small" type="text" icon={<EditOutlined />} disabled={!hasRule} onClick={(event) => { event.stopPropagation(); onEdit(); }} />
-            </Tooltip>
-          ) : null}
-          <Dropdown menu={{ items: moreItems }} trigger={["click"]}>
-            <Tooltip title={t("更多")}>
-              <Button size="small" type="text" icon={<MoreOutlined />} onClick={(event) => { event.stopPropagation(); }} />
-            </Tooltip>
-          </Dropdown>
-        </Space>
-      </div>
-    </Card>
+    <span className="admin-atp-models-tree-node">
+      {icon}
+      <span className="admin-atp-models-tree-node-title">{node.label}</span>
+      <span className={`admin-tpl-tree-state ${state.className}`}>{state.text}</span>
+      {node.rule_id || node.node_type === "global" ? (
+        <span className="admin-atp-models-tree-node-count">
+          {node.defined_slots}/{node.effective_slots}
+        </span>
+      ) : null}
+    </span>
   );
+}
+
+function toTreeData(node: TreeNodeData, t: (s: string) => string): DataNode {
+  return {
+    key: node.key,
+    isLeaf: !(node.children?.length),
+    title: <TreeNodeTitle node={node} t={t} />,
+    children: node.children?.map((child) => toTreeData(child, t)),
+  };
+}
+
+/** 关键词过滤：命中自身或任一后代即保留（祖先链一并保留）。 */
+function filterTreeByKeyword(node: TreeNodeData, keyword: string): TreeNodeData | null {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return node;
+  const dims = node.dimensions ?? {};
+  const haystack = [
+    node.label,
+    dims.tower_type,
+    dims.voltage_level,
+    dims.circuit_count != null ? String(dims.circuit_count) : null,
+    dims.scene_type,
+    dims.arrester_config,
+  ].filter(Boolean).join(" ").toLowerCase();
+  const children = (node.children ?? [])
+    .map((child) => filterTreeByKeyword(child, keyword))
+    .filter((child): child is TreeNodeData => Boolean(child));
+  if (haystack.includes(kw) || children.length > 0) {
+    return { ...node, children };
+  }
+  return null;
+}
+
+function collectExpandableKeys(node: TreeNodeData, acc: string[] = []): string[] {
+  if (node.children?.length) {
+    acc.push(node.key);
+    node.children.forEach((child) => collectExpandableKeys(child, acc));
+  }
+  return acc;
+}
+
+function findFirstRule(node: TreeNodeData): TreeNodeData | null {
+  if (node.rule_id) return node;
+  for (const child of node.children ?? []) {
+    const found = findFirstRule(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** 模板 id → 树节点 key（塔型基模板的 key 是 tower:xxx，不是 rule:xxx）。 */
+function findNodeKeyByRuleId(node: TreeNodeData, ruleId: string): string | null {
+  if (node.rule_id === ruleId) return node.key;
+  for (const child of node.children ?? []) {
+    const found = findNodeKeyByRuleId(child, ruleId);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** 根 → 目标节点的链路（含自身），用于继承链展示。 */
+function findNodePath(node: TreeNodeData, key: string, acc: TreeNodeData[] = []): TreeNodeData[] {
+  const next = [...acc, node];
+  if (node.key === key) return next;
+  for (const child of node.children ?? []) {
+    const found = findNodePath(child, key, next);
+    if (found.length > 0) return found;
+  }
+  return [];
 }
 
 export default function AtpParamTemplatesPage() {
@@ -266,10 +240,13 @@ export default function AtpParamTemplatesPage() {
   const [tree, setTree] = useState<TreeResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [detail, setDetail] = useState<TemplateDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [meta, setMeta] = useState<MetaResponse | null>(null);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [previewCtx, setPreviewCtx] = useState<{ tower_type?: string; voltage_level?: string; circuit_count?: number; scene_type?: string; arrester_config?: string }>({});
   const [editing, setEditing] = useState(false);
+  // creatingNew：弹窗是「新建」而非编辑（避免用 detail 是否存在判断，右侧面板不受影响）
+  const [creatingNew, setCreatingNew] = useState(false);
   const [editingForChild, setEditingForChild] = useState(false);
   const [slotRows, setSlotRows] = useState<SlotRow[]>([]);
   const [form] = Form.useForm();
@@ -302,34 +279,28 @@ export default function AtpParamTemplatesPage() {
   const [slotParams, setSlotParams] = useState<Record<string, SlotParamRef[]>>({});
   const [paramSources, setParamSources] = useState<ParamSourceMap>({});
 
-  // 弹窗状态
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  // 左树选择 / 搜索 / 展开
+  const [treeKeyword, setTreeKeyword] = useState("");
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+  // 右栏分区：槽位定义 / 试算
+  const [detailTab, setDetailTab] = useState<"slots" | "preview">("slots");
 
-  // 视图模式：卡片 / 列表（参照 ATP 计算参数管理页）
-  const [viewMode, setViewMode] = useState<"card" | "list">("card");
-  // 表体高度随视口自适应
-  const [tableScrollY, setTableScrollY] = useState(TEMPLATE_TABLE_MIN_SCROLL_Y);
-  const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
-  // 本地筛选（关键词 + 层级 + 查询）
-  const [tableKeywordInput, setTableKeywordInput] = useState("");
-  const [tableKeyword, setTableKeyword] = useState("");
-  const [levelFilter, setLevelFilter] = useState<"own" | "inherit" | undefined>(undefined);
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
-
-  const loadTree = useCallback(async () => {
+  const loadTree = useCallback(async (): Promise<TreeResponse | null> => {
     setLoading(true);
     try {
       const response = await fetchWithAuth("/api/v1/atp/param-templates/tree");
       if (!response.ok) throw new Error(await readApiError(response));
       const data: TreeResponse = await response.json();
       setTree(data);
+      return data;
     } catch (error) {
       message.error(error instanceof Error ? error.message : t("加载模板树失败"));
+      return null;
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [fetchWithAuth, message, t]);
 
   const loadMeta = useCallback(async () => {
     try {
@@ -339,7 +310,7 @@ export default function AtpParamTemplatesPage() {
     } catch {
       // meta 加载失败不阻塞页面
     }
-  }, []);
+  }, [fetchWithAuth]);
 
   const loadParamCodes = useCallback(async () => {
     try {
@@ -350,7 +321,7 @@ export default function AtpParamTemplatesPage() {
     } catch {
       // 注册表加载失败不阻塞页面
     }
-  }, []);
+  }, [fetchWithAuth]);
 
   useEffect(() => {
     void loadTree();
@@ -370,6 +341,7 @@ export default function AtpParamTemplatesPage() {
 
   const loadDetail = useCallback(
     async (ruleId: string) => {
+      setDetailLoading(true);
       try {
         const response = await fetchWithAuth(`/api/v1/atp/param-templates/${ruleId}`);
         if (!response.ok) throw new Error(await readApiError(response));
@@ -382,9 +354,11 @@ export default function AtpParamTemplatesPage() {
         setParamSources(data.param_sources ?? {});
       } catch (error) {
         message.error(error instanceof Error ? error.message : t("加载模板失败"));
+      } finally {
+        setDetailLoading(false);
       }
     },
-    [message],
+    [fetchWithAuth, message, t],
   );
 
   const runPreview = useCallback(async () => {
@@ -399,43 +373,67 @@ export default function AtpParamTemplatesPage() {
     } catch (error) {
       message.error(error instanceof Error ? error.message : t("试算失败"));
     }
-  }, [previewCtx, detail?.id, message]);
+  }, [previewCtx, detail?.id, fetchWithAuth, message, t]);
 
-  // 右表「查询」:提交关键词(本地过滤);每次点击都强制触发一次接口请求
-  const handleTableSearch = () => {
-    setTableKeyword(tableKeywordInput);
-    setPagination((prev) => ({ ...prev, current: 1 }));
-    void loadTree();
-  };
-
-  // 清除筛选:清掉关键词与层级过滤
-  const clearFilters = () => {
-    setTableKeywordInput("");
-    setTableKeyword("");
-    setLevelFilter(undefined);
-    setPagination((prev) => ({ ...prev, current: 1 }));
-  };
-
-  // 打开详情弹窗:先加载模板数据再开
-  const openDetailDrawer = async (row: TemplateRow) => {
-    if (!row.node.rule_id) {
-      message.info(row.node.has_template ? t("该节点是继承节点,没有独立模板") : t("该层为分组节点"));
-      return;
-    }
-    await loadDetail(row.node.rule_id);
-    setDetailOpen(true);
-  };
-
-  // 打开试算抽屉:沿用当前选中模板上下文
-  const openPreviewDrawer = async (row: TemplateRow) => {
-    if (!row.node.rule_id) {
-      message.info(t("该节点没有独立模板,请选择一个有模板的节点试算"));
-      return;
-    }
-    await loadDetail(row.node.rule_id);
+  // 选中节点：有独立模板则加载详情；分组/继承节点清空详情
+  const selectNode = useCallback((key: string) => {
+    setSelectedKey(key);
     setPreview(null);
-    setPreviewOpen(true);
-  };
+    setDetailTab("slots");
+    const node = nodeMap.get(key);
+    if (node?.rule_id) {
+      void loadDetail(node.rule_id);
+    } else {
+      setDetail(null);
+    }
+  }, [nodeMap, loadDetail]);
+
+  // 树加载/搜索变化后：无关键词时全展开，搜索态展开全部命中层级
+  useEffect(() => {
+    if (!tree?.root) return;
+    if (!treeKeyword.trim()) {
+      setExpandedKeys(collectExpandableKeys(tree.root));
+      return;
+    }
+    const filtered = filterTreeByKeyword(tree.root, treeKeyword);
+    if (filtered) setExpandedKeys(collectExpandableKeys(filtered));
+  }, [tree, treeKeyword]);
+
+  // 当前选择失效（首次进入 / 节点被删）时自动选第一个模板
+  useEffect(() => {
+    if (!tree?.root) return;
+    const current = selectedKey ? nodeMap.get(selectedKey) : undefined;
+    if (current) return;
+    const first = findFirstRule(tree.root) ?? tree.root;
+    setSelectedKey(first.key);
+    setPreview(null);
+    if (first.rule_id) {
+      void loadDetail(first.rule_id);
+    } else {
+      setDetail(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tree, nodeMap, selectedKey]);
+
+  const selectedNode = selectedKey ? nodeMap.get(selectedKey) : undefined;
+  const detailReady = Boolean(detail && selectedNode?.rule_id === detail.id);
+  const pathNodes = useMemo(
+    () => (tree?.root && selectedKey ? findNodePath(tree.root, selectedKey) : []),
+    [tree, selectedKey],
+  );
+
+  const displayRoot = useMemo(
+    () => (tree?.root ? filterTreeByKeyword(tree.root, treeKeyword) : null),
+    [tree, treeKeyword],
+  );
+  const treeData = useMemo(
+    () => (displayRoot ? [toTreeData(displayRoot, t)] : []),
+    [displayRoot, t],
+  );
+
+  const openDetailForRule = useCallback((ruleId: string) => {
+    void loadDetail(ruleId);
+  }, [loadDetail]);
 
   const disableTemplate = async () => {
     if (!detail) return;
@@ -448,7 +446,7 @@ export default function AtpParamTemplatesPage() {
       if (!response.ok) throw new Error(await readApiError(response));
       message.success(detail.enabled ? t("已停用") : t("已启用"));
       await loadTree();
-      if (detail.id) void loadDetail(detail.id);
+      openDetailForRule(detail.id);
     } catch (error) {
       message.error(error instanceof Error ? error.message : t("操作失败"));
     }
@@ -468,8 +466,8 @@ export default function AtpParamTemplatesPage() {
           if (!response.ok) throw new Error(await readApiError(response));
           message.success(t("已删除"));
           setDetail(null);
-          setDetailOpen(false);
           setPreview(null);
+          setSelectedKey(null);
           await loadTree();
         } catch (error) {
           message.error(error instanceof Error ? error.message : t("删除失败"));
@@ -488,6 +486,8 @@ export default function AtpParamTemplatesPage() {
       });
       if (!response.ok) throw new Error(await readApiError(response));
       const derived = await response.json();
+      setCreatingNew(true);
+      setEditingForChild(true);
       form.setFieldsValue({
         name: derived.suggested_name,
         tower_type: derived.dimensions.tower_type ?? detail.tower_type,
@@ -505,7 +505,7 @@ export default function AtpParamTemplatesPage() {
 
   // 新建顶层模板（不带父级细分）
   const openCreate = () => {
-    setDetail(null);
+    setCreatingNew(true);
     setEditingForChild(false);
     form.resetFields();
     form.setFieldsValue({ priority: 100, mode: "merge", fallback_enabled: true });
@@ -515,6 +515,11 @@ export default function AtpParamTemplatesPage() {
   };
 
   const openEditor = (inherited?: Record<string, string>) => {
+    if (!inherited) {
+      // 编辑现有模板（细分入口会在调用前自行置 creatingNew/editingForChild）
+      setCreatingNew(false);
+      setEditingForChild(false);
+    }
     if (detail && !inherited) {
       form.setFieldsValue({
         name: detail.name,
@@ -569,40 +574,31 @@ export default function AtpParamTemplatesPage() {
       // 后端 update_template 是 `if "defaults" in payload` 才写入，故历史
       // defaults_json 原样保留，「无杆塔测试」路径仍可读取既有默认值。
       const payload = { ...values, slots };
-      const url = detail && !editingForChild ? `/api/v1/atp/param-templates/${detail.id}` : "/api/v1/atp/param-templates";
-      const method = detail && !editingForChild ? "PUT" : "POST";
+      const url = creatingNew || !detail
+        ? "/api/v1/atp/param-templates"
+        : `/api/v1/atp/param-templates/${detail.id}`;
+      const method = creatingNew || !detail ? "POST" : "PUT";
       const response = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       if (!response.ok) throw new Error(await readApiError(response));
       message.success(t("已保存（保存即生效）"));
       setEditing(false);
+      setCreatingNew(false);
       setEditingForChild(false);
-      await loadTree();
+      const nextTree = await loadTree();
       const saved: TemplateDetail = await response.json();
-      if (saved?.id) void loadDetail(saved.id);
+      if (saved?.id) {
+        // 塔型基模板的树 key 是 tower:xxx，细分模板是 rule:<id>；按 rule_id 反查最稳妥
+        const targetKey = nextTree ? findNodeKeyByRuleId(nextTree.root, saved.id) : null;
+        if (targetKey) setSelectedKey(targetKey);
+        void loadDetail(saved.id);
+      }
     } catch (error) {
       if (error instanceof Error && error.message) message.error(error.message);
     }
   };
 
-  // 表格数据:树节点平铺(rule/has_template 节点)
-  const templateRows = useMemo(() => (tree?.root ? flattenRules(tree.root, [], []) : []), [tree]);
-  const hasTableFilter = Boolean(tableKeyword.trim() || levelFilter);
-  const filteredRows = useMemo(() => {
-    let rows = templateRows;
-    const kw = tableKeyword.trim().toLowerCase();
-    if (kw) {
-      rows = rows.filter(
-        (row) => row.node.label.toLowerCase().includes(kw) || row.pathLabel.toLowerCase().includes(kw),
-      );
-    }
-    if (levelFilter) {
-      rows = rows.filter((row) => row.node.status === levelFilter);
-    }
-    return rows;
-  }, [templateRows, tableKeyword, levelFilter]);
-
   const slotColumns: ColumnsType<SlotRow> = [
-    { title: t("槽位"), dataIndex: "slot", width: 250, render: (v) => <Text code>{v}</Text> },
+    { title: t("槽位"), dataIndex: "slot", width: 210, render: (v) => <Text code>{v}</Text> },
     {
       title: t("表达式 / 值 / 参数"),
       dataIndex: "expr",
@@ -621,7 +617,7 @@ export default function AtpParamTemplatesPage() {
     {
       title: t("映射参数"),
       key: "ref_params",
-      width: 190,
+      width: 180,
       render: (_, row) => {
         const refs = slotParams[row.slot] ?? [];
         if (refs.length === 0) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
@@ -650,7 +646,7 @@ export default function AtpParamTemplatesPage() {
     {
       title: t("参数来源"),
       key: "param_source",
-      width: 240,
+      width: 220,
       render: (_, row) => {
         const refs = slotParams[row.slot] ?? [];
         if (refs.length === 0) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
@@ -676,19 +672,10 @@ export default function AtpParamTemplatesPage() {
     {
       title: t("缺值兜底"),
       dataIndex: "defaultValue",
-      width: 110,
+      width: 100,
       render: (v: string | undefined) => (v ? <Text code>{v}</Text> : <Text type="secondary">—</Text>),
     },
     { title: t("启用"), dataIndex: "enabled", width: 70, render: (v) => (v ? <Tag color="green">{t("启用")}</Tag> : <Tag>{t("关闭")}</Tag>) },
-    {
-      title: "",
-      width: 60,
-      render: (_, row) => (
-        <Button type="link" danger size="small" onClick={() => setSlotRows((rows) => rows.filter((item) => item.key !== row.key))}>
-          {t("删除")}
-        </Button>
-      ),
-    },
   ];
 
   const previewColumns: ColumnsType<ResolvedSlot> = [
@@ -706,173 +693,83 @@ export default function AtpParamTemplatesPage() {
     },
   ];
 
-  const tableColumns: ColumnsType<TemplateRow> = [
-    {
-      title: t("模板名称"),
-      dataIndex: ["node", "label"],
-      render: (_v, row) => (
-        <Space size={6}>
-          <span>{row.node.label}</span>
-          {row.node.status === "inherit" ? <Tag>{t("继承")}</Tag> : <Tag color="blue">{t("本级")}</Tag>}
-        </Space>
-      ),
+  // ── 右栏展示数据 ──
+  const towerLabel = useCallback(
+    (value: string | null | undefined) => {
+      if (!value) return t("全部");
+      return meta?.tower_types.find((item) => item.value === value)?.label
+        ?? TOWER_TYPE_LABEL[value]
+        ?? value;
     },
-    {
-      title: t("覆盖路径"),
-      dataIndex: "pathLabel",
-      width: 649,
-      render: (v: string) => <Text type="secondary" style={{ fontSize: 12 }}>{v}</Text>,
-    },
-    {
-      title: t("槽位"),
-      key: "slots",
-      width: 100,
-      render: (_v, row) =>
-        row.node.has_template ? (
-          <span>
-            {row.node.defined_slots}/{row.node.effective_slots}
-          </span>
-        ) : (
-          <Text type="secondary">{t("继承")}</Text>
-        ),
-    },
-    {
-      title: t("状态"),
-      key: "status",
-      width: 250,
-      render: (_v, row) => {
-        if (!row.node.has_template) return <Tag>{t("继承")}</Tag>;
-        // 模板启用状态以 detail 为准;表格里统一显示「本级/继承」+ 槽位
-        return row.node.status === "own" ? <Tag color="blue">{t("本级")}</Tag> : <Tag color="orange">{t("继承")}</Tag>;
-      },
-    },
-    {
-      title: t("操作"),
-      key: "actions",
-      fixed: "right",
-      width: 160,
-      render: (_v, row) => {
-        const hasRule = Boolean(row.node.rule_id);
-        const editTemplate = () => {
-          if (row.node.rule_id) void loadDetail(row.node.rule_id).then(() => openEditor());
-        };
-        const deleteTemplate = () => {
-          if (row.node.rule_id) void loadDetail(row.node.rule_id).then(() => void removeTemplate());
-        };
-        const deriveTemplate = () => {
-          const ruleId = row.node.rule_id;
-          if (ruleId) void loadDetail(ruleId).then(() => void deriveChild());
-        };
+    [meta, t],
+  );
+  const optionLabel = useCallback(
+    (options: { value: string; label: string }[] | undefined, value: string | null | undefined) =>
+      value ? (options?.find((item) => item.value === value)?.label ?? value) : t("全部"),
+    [t],
+  );
 
-        return (
-          <ModoActionGroup
-            actions={[
-              {
-                key: "detail",
-                label: t("详情"),
-                disabled: !hasRule,
-                onClick: () => void openDetailDrawer(row),
-              },
-              canManage
-                ? {
-                    key: "edit",
-                    label: t("编辑"),
-                    disabled: !hasRule,
-                    onClick: () => void editTemplate(),
-                  }
-                : {
-                    key: "preview",
-                    label: t("试算"),
-                    icon: <ExperimentOutlined />,
-                    disabled: !hasRule,
-                    onClick: () => void openPreviewDrawer(row),
-                  },
-              ...(canManage
-                ? [
-                    {
-                      key: "preview",
-                      label: t("试算"),
-                      icon: <ExperimentOutlined />,
-                      disabled: !hasRule,
-                      onClick: () => void openPreviewDrawer(row),
-                    },
-                    {
-                      key: "derive",
-                      label: t("细分"),
-                      icon: <PlusOutlined />,
-                      disabled: !hasRule,
-                      onClick: () => void deriveTemplate(),
-                    },
-                    {
-                      key: "delete",
-                      label: t("删除"),
-                      icon: <DeleteOutlined />,
-                      danger: true,
-                      disabled: !hasRule,
-                      onClick: () => void deleteTemplate(),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        );
-      },
-    },
+  const dims = detailReady && detail
+    ? {
+        tower_type: detail.tower_type,
+        voltage_level: detail.voltage_level,
+        circuit_count: detail.circuit_count,
+        scene_type: detail.scene_type,
+        arrester_config: detail.arrester_config,
+      }
+    : (selectedNode?.dimensions ?? {});
+
+  const dimensionChips = [
+    { key: "tower", label: t("杆塔类型"), value: towerLabel(dims.tower_type), muted: !dims.tower_type },
+    { key: "voltage", label: t("电压等级"), value: dims.voltage_level ? `${dims.voltage_level}kV` : t("全部"), muted: !dims.voltage_level },
+    { key: "circuit", label: t("回路数量"), value: dims.circuit_count != null ? `${dims.circuit_count} ${t("回")}` : t("全部"), muted: dims.circuit_count == null },
+    { key: "scene", label: t("场景"), value: optionLabel(meta?.scene_types, dims.scene_type), muted: !dims.scene_type },
+    { key: "arrester", label: t("避雷器组合"), value: optionLabel(meta?.arrester_configs, dims.arrester_config), muted: !dims.arrester_config },
   ];
 
-  // 列表视图动态表体高度（严格照搬 power-lines 口径：按列表面板 padding-box 底边推导，自适应窗口）
-  const updateTableScrollY = useCallback(() => {
-    if (typeof window === "undefined") {
-      return TEMPLATE_TABLE_MIN_SCROLL_Y;
-    }
-    const anchor = tableScrollAnchorRef.current;
-    if (!anchor) {
-      return TEMPLATE_TABLE_MIN_SCROLL_Y;
-    }
-    // 口径与 power-lines 一致：不用 anchor 自身高度反推（会被 min-height 撑大 → 正反馈），
-    // 不用 window.innerHeight（漏底部 padding → 多余纵向滚动条）。
-    const anchorTop = anchor.getBoundingClientRect().top;
-    const pane = anchor.closest<HTMLElement>(".admin-atp-params-list-pane");
-    const container = pane ?? document.documentElement;
-    const containerRect = container.getBoundingClientRect();
-    const containerPadBottom = Number.parseFloat(getComputedStyle(container).paddingBottom) || 0;
-    const header = anchor.querySelector<HTMLElement>(".ant-table-header");
-    const paginationEl = anchor.querySelector<HTMLElement>(".ant-table-pagination");
-    const headerHeight = header?.getBoundingClientRect().height ?? TEMPLATE_TABLE_ESTIMATED_HEADER_HEIGHT;
-    const paginationHeight =
-      paginationEl?.getBoundingClientRect().height ?? TEMPLATE_TABLE_ESTIMATED_PAGINATION_HEIGHT;
-    const available = containerRect.bottom - containerPadBottom - anchorTop - TEMPLATE_TABLE_BOTTOM_GAP;
-    const nextHeight = Math.floor(available - headerHeight - paginationHeight - 16 - 4);
-    return Math.max(TEMPLATE_TABLE_MIN_SCROLL_Y, nextHeight);
-  }, []);
+  const moreActions: MenuProps["items"] = detailReady && detail && canManage
+    ? [
+        { key: "derive", label: t("新建细分"), icon: <PlusOutlined />, onClick: () => { setEditingForChild(true); void deriveChild(); } },
+        { key: "toggle", label: detail.enabled ? t("停用") : t("启用"), onClick: () => void disableTemplate() },
+        { key: "delete", label: t("删除"), icon: <DeleteOutlined />, danger: true, onClick: () => void removeTemplate() },
+      ]
+    : undefined;
 
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
+  const switchDetailTab = (key: string) => {
+    const next = key as "slots" | "preview";
+    setDetailTab(next);
+    if (next === "preview" && detail) {
+      // 首次进入试算：用当前模板维度预填上下文，少点几次
+      setPreviewCtx((ctx) => ({
+        tower_type: ctx.tower_type ?? detail.tower_type ?? undefined,
+        voltage_level: ctx.voltage_level ?? detail.voltage_level ?? undefined,
+        circuit_count: ctx.circuit_count ?? detail.circuit_count ?? undefined,
+        scene_type: ctx.scene_type ?? detail.scene_type ?? undefined,
+        arrester_config: ctx.arrester_config ?? detail.arrester_config ?? undefined,
+      }));
     }
-    const onViewportChange = () => {
-      window.requestAnimationFrame(() => {
-        setTableScrollY(updateTableScrollY());
-      });
-    };
-    window.addEventListener("resize", onViewportChange);
-    return () => {
-      window.removeEventListener("resize", onViewportChange);
-    };
-  }, [updateTableScrollY]);
+  };
 
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => {
-      setTableScrollY(updateTableScrollY());
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
+  // 非模板节点（全局 / 电压分组 / 继承塔型）的说明文案
+  const nonRuleHint = (() => {
+    if (!selectedNode || selectedNode.rule_id) return null;
+    const isGlobal = selectedNode.node_type === "global";
+    const hasChildren = Boolean(selectedNode.children?.length);
+    return {
+      message: isGlobal
+        ? t("全局参数模板")
+        : hasChildren
+          ? t("该节点没有独立模板")
+          : t("该电压下还没有任何模板"),
+      description: isGlobal
+        ? t("全局槽位由「ATP 计算参数管理」维护；下级模板默认继承这里的参数。")
+        : selectedNode.inherited_from
+          ? t("当前节点继承自「{name}」，可在其下新建细分模板或新建独立模板。").replace("{name}", selectedNode.inherited_from)
+          : hasChildren
+            ? t("该层是维度分组节点，请选择其下的模板节点查看槽位定义。")
+            : t("可在其下新建模板，或选择其他节点查看槽位定义。"),
     };
-    // 列表视图挂载（viewMode 切换）与数据/分页变化时重算
-  }, [updateTableScrollY, viewMode, filteredRows.length, loading, pagination.current, pagination.pageSize]);
+  })();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -897,284 +794,309 @@ export default function AtpParamTemplatesPage() {
             closable: false,
             children: (
               <div className="modo-page-card admin-atp-params-list-pane">
-                <div className="admin-filter-bar">
-                  <Form layout="inline">
-                    <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                      <Input
-                        allowClear
-                        value={tableKeywordInput}
-                        onChange={(event) => setTableKeywordInput(event.currentTarget.value)}
-                        placeholder={t("按模板名称/覆盖路径搜索")}
-                        onPressEnter={() => handleTableSearch()}
-                      />
-                    </Form.Item>
-
-                    <Form.Item label={t("层级")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                      <Select<"own" | "inherit">
-                        value={levelFilter}
-                        allowClear
-                        placeholder={t("全部")}
-                        onChange={(value) => {
-                          setLevelFilter(value);
-                          setPagination((prev) => ({ ...prev, current: 1 }));
-                        }}
-                        options={[
-                          { value: "own", label: t("本级模板") },
-                          { value: "inherit", label: t("继承节点") },
-                        ]}
-                      />
-                    </Form.Item>
-
-                    <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                      <Button htmlType="button" icon={<SearchOutlined />} onClick={() => handleTableSearch()}  loading={loading}className="admin-search-btn">
-                        {t("查询")}
-                      </Button>
-                    </Form.Item>
-
-                    {hasTableFilter ? (
-                      <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                        <Button htmlType="button" onClick={() => clearFilters()}>
-                          {t("清除筛选")}
-                        </Button>
-                      </Form.Item>
-                    ) : null}
-
-                    <Form.Item style={{ marginBottom: 0, marginInlineStart: "auto" }}>
-                      <Segmented
-                        value={viewMode}
-                        onChange={(value) => {
-                          setViewMode(value as "card" | "list");
-                          setPagination((prev) => ({ ...prev, current: 1 }));
-                        }}
-                        options={[
-                          { label: t("卡片视图"), value: "card" },
-                          { label: t("列表视图"), value: "list" },
-                        ]}
-                      />
-                    </Form.Item>
-                  </Form>
-                </div>
-
-                {filteredRows.length === 0 && !loading ? (
-                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("未找到符合筛选条件的模板节点。")} style={{ padding: 40 }} />
-                ) : viewMode === "card" ? (
-                  <div className="relative flex min-h-0 flex-1 flex-col">
-                    <div className="admin-atp-params-card-scroll">
-                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                        {filteredRows
-                          .slice((pagination.current - 1) * pagination.pageSize, pagination.current * pagination.pageSize)
-                          .map((row) => (
-                            <TemplateCard
-                              key={row.key}
-                              row={row}
-                              canManage={canManage}
-                              onDetail={() => void openDetailDrawer(row)}
-                              onEdit={() => {
-                                if (row.node.rule_id) void loadDetail(row.node.rule_id).then(() => openEditor());
-                              }}
-                              onPreview={() => void openPreviewDrawer(row)}
-                              onDerive={() => {
-                                const ruleId = row.node.rule_id;
-                                if (ruleId) void loadDetail(ruleId).then(() => void deriveChild());
-                              }}
-                              onDelete={() => {
-                                if (row.node.rule_id) void loadDetail(row.node.rule_id).then(() => void removeTemplate());
-                              }}
-                            />
-                          ))}
-                      </div>
-                    </div>
-                    {loading ? (
-                      <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color-mix(in_srgb,var(--ant-color-bg-layout)_60%,transparent)]">
-                        <Spin />
-                      </div>
-                    ) : null}
-                    {filteredRows.length > 0 ? (
-                      <div className="admin-power-lines-pagination">
-                        <ModoPagination
-                          current={pagination.current}
-                          pageSize={pagination.pageSize}
-                          total={filteredRows.length}
-                          onChange={(page, pageSize) => setPagination({ current: page, pageSize })}
+                <div className="admin-atp-models-page-body">
+                  {/* 左：模板层级树 */}
+                  <div className="admin-tpl-sider">
+                    <Card
+                      className="admin-atp-models-sider-card"
+                      style={{ height: "100%", width: "100%", display: "flex", flexDirection: "column" }}
+                      styles={{ body: { flex: 1, padding: 0, display: "flex", flexDirection: "column", minHeight: 0 } }}
+                    >
+                      <div className="admin-atp-models-sider-card-search">
+                        <Input
+                          className="admin-atp-models-search-input"
+                          placeholder={t("搜索模板名称/塔型/电压/场景")}
+                          prefix={<SearchOutlined />}
+                          value={treeKeyword}
+                          onChange={(event) => setTreeKeyword(event.target.value)}
+                          allowClear
                         />
                       </div>
-                    ) : null}
+                      <div className="admin-atp-models-sider-menu">
+                        {loading && !tree ? (
+                          <div style={{ textAlign: "center", padding: 24 }}>
+                            <Spin />
+                          </div>
+                        ) : treeData.length > 0 ? (
+                          <Tree
+                            blockNode
+                            showLine={false}
+                            treeData={treeData}
+                            expandedKeys={expandedKeys}
+                            selectedKeys={selectedKey ? [selectedKey] : []}
+                            onExpand={(keys) => setExpandedKeys(keys.map(String))}
+                            onSelect={(keys) => {
+                              if (keys.length > 0) selectNode(String(keys[0]));
+                            }}
+                          />
+                        ) : (
+                          <Empty
+                            image={Empty.PRESENTED_IMAGE_SIMPLE}
+                            description={treeKeyword.trim() ? t("未找到匹配的模板节点") : t("暂无模板数据")}
+                          />
+                        )}
+                      </div>
+                    </Card>
                   </div>
-                ) : (
-                  <div
-                    ref={tableScrollAnchorRef}
-                    className="admin-atp-models-table-view"
-                    style={{ "--admin-atp-models-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
-                  >
-                    <Table<TemplateRow>
-                      rowKey="key"
-                      size="small"
-                      dataSource={filteredRows}
-                      loading={loading}
-                      columns={tableColumns}
-                      tableLayout="fixed"
-                      scroll={{ x: 900, y: tableScrollY }}
-                      pagination={modoTablePagination({
-                        current: pagination.current,
-                        pageSize: pagination.pageSize,
-                        total: Math.max(filteredRows.length, 1),
-                        onChange: (page, pageSize) => {
-                          setPagination({ current: page, pageSize });
-                        },
-                      })}
-                      locale={{
-                        emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("未找到符合筛选条件的模板节点。")} />,
-                      }}
-                    />
+
+                  {/* 右：模板详情 */}
+                  <div className="admin-atp-models-main admin-tpl-main">
+                    {!selectedNode ? (
+                      <div className="admin-tpl-empty">
+                        <Empty
+                          image={Empty.PRESENTED_IMAGE_SIMPLE}
+                          description={t("从左侧选择一个模板节点查看槽位定义")}
+                        >
+                          {canManage ? (
+                            <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+                              {t("新建模板")}
+                            </Button>
+                          ) : null}
+                        </Empty>
+                      </div>
+                    ) : (
+                      <div className="admin-tpl-detail">
+                        <div className="admin-tpl-detail-head">
+                          <div className="admin-tpl-detail-identity">
+                            <span className="admin-tpl-detail-icon" aria-hidden>
+                              {selectedNode.rule_id ? <FunctionOutlined /> : <FolderFilled />}
+                            </span>
+                            <div className="admin-tpl-detail-heading">
+                              <div className="admin-tpl-detail-title-row">
+                                <span className="admin-tpl-detail-title" title={selectedNode.label}>{selectedNode.label}</span>
+                                <Tag
+                                  color={selectedNode.rule_id ? "blue" : undefined}
+                                  className="shrink-0"
+                                  style={{ marginInlineEnd: 0 }}
+                                >
+                                  {nodeStateMeta(selectedNode, t).text}
+                                </Tag>
+                                {detailReady && detail && !detail.enabled ? <Tag color="red" className="shrink-0">{t("已停用")}</Tag> : null}
+                              </div>
+                              <div className="admin-tpl-detail-path">
+                                {pathNodes.map((node, index) => (
+                                  <span key={node.key}>
+                                    {index > 0 ? <span className="admin-tpl-path-sep">/</span> : null}
+                                    <span className={index === pathNodes.length - 1 ? "is-current" : undefined}>{node.label}</span>
+                                  </span>
+                                ))}
+                                <span className="admin-tpl-path-note">
+                                  {t("槽位")} {selectedNode.defined_slots}/{selectedNode.effective_slots}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <Space size={8} className="shrink-0">
+                            {detailReady ? (
+                              <>
+                                {canManage ? (
+                                  <Button icon={<EditOutlined />} onClick={() => openEditor()}>
+                                    {t("编辑")}
+                                  </Button>
+                                ) : null}
+                                <Button icon={<ExperimentOutlined />} onClick={() => switchDetailTab("preview")}>
+                                  {t("试算")}
+                                </Button>
+                                {canManage && moreActions?.length ? (
+                                  <Dropdown menu={{ items: moreActions }} trigger={["click"]}>
+                                    <Button icon={<MoreOutlined />} aria-label={t("更多操作")} />
+                                  </Dropdown>
+                                ) : null}
+                              </>
+                            ) : canManage && !selectedNode.rule_id ? (
+                              <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+                                {t("新建模板")}
+                              </Button>
+                            ) : null}
+                          </Space>
+                        </div>
+
+                        <div className="admin-tpl-chips">
+                          {dimensionChips.map((chip) => (
+                            <span key={chip.key} className={`admin-tpl-chip${chip.muted ? " is-muted" : ""}`}>
+                              <span className="admin-tpl-chip-label">{chip.label}</span>
+                              <span className="admin-tpl-chip-value">{chip.value}</span>
+                            </span>
+                          ))}
+                          {detailReady && detail ? (
+                            <>
+                              <span className="admin-tpl-chip is-meta">
+                                <span className="admin-tpl-chip-label">{t("优先级")}</span>
+                                <span className="admin-tpl-chip-value">{detail.priority}</span>
+                              </span>
+                              <span className="admin-tpl-chip is-meta">
+                                <span className="admin-tpl-chip-label">{t("特异性")}</span>
+                                <span className="admin-tpl-chip-value">{detail.specificity}</span>
+                              </span>
+                              <span className="admin-tpl-chip is-meta">
+                                <span className="admin-tpl-chip-label">{t("合并方式")}</span>
+                                <span className="admin-tpl-chip-value">{detail.mode === "replace" ? t("整块替换") : t("逐槽位合并")}</span>
+                              </span>
+                              {detail.fallback_to ? (
+                                <span className="admin-tpl-chip is-meta">
+                                  <span className="admin-tpl-chip-label">{t("wine 回退")}</span>
+                                  <span className="admin-tpl-chip-value">{towerLabel(detail.fallback_to)}</span>
+                                </span>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </div>
+
+                        {nonRuleHint ? (
+                          <Alert
+                            type="info"
+                            showIcon
+                            message={nonRuleHint.message}
+                            description={nonRuleHint.description}
+                          />
+                        ) : detailLoading && !detailReady ? (
+                          <div style={{ textAlign: "center", padding: "48px 0" }}>
+                            <Spin />
+                          </div>
+                        ) : detailReady && detail ? (
+                          <Tabs
+                            className="admin-tpl-tabs"
+                            activeKey={detailTab}
+                            onChange={switchDetailTab}
+                            items={[
+                              {
+                                key: "slots",
+                                label: `${t("槽位定义")} (${detail.defined_slots})`,
+                                children: (
+                                  <div className="admin-tpl-section">
+                                    <Table
+                                      size="small"
+                                      rowKey="slot"
+                                      pagination={false}
+                                      scroll={{ y: 420 }}
+                                      columns={slotColumns}
+                                      dataSource={Object.entries(detail.slots ?? {}).map(([slot, spec]) => ({
+                                        key: slot,
+                                        slot,
+                                        expr: spec.expr ?? "",
+                                        fmt: spec.fmt ?? 2,
+                                        enabled: spec.enabled !== false,
+                                        value: spec.value ?? undefined,
+                                        when: spec.when ?? undefined,
+                                        param: spec.param ?? undefined,
+                                        defaultValue: spec.default !== undefined ? String(spec.default) : undefined,
+                                      }))}
+                                      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("该模板没有定义槽位")} /> }}
+                                    />
+                                    <Text type="secondary" className="admin-tpl-note">
+                                      {t("更新于")} {detail.updated_at ? new Date(detail.updated_at).toLocaleString() : "-"}
+                                      {detail.updated_by ? ` · ${detail.updated_by}` : ""}
+                                    </Text>
+                                  </div>
+                                ),
+                              },
+                              {
+                                key: "preview",
+                                label: t("试算"),
+                                children: (
+                                  <div className="admin-tpl-section">
+                                    <div className="admin-tpl-preview-bar">
+                                      <Space wrap size={8}>
+                                        <Select
+                                          style={{ width: 170 }}
+                                          placeholder={t("杆塔类型")}
+                                          allowClear
+                                          value={previewCtx.tower_type}
+                                          options={(meta?.tower_types ?? []).map((item) => ({ value: item.value, label: t(item.label) }))}
+                                          onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, tower_type: value }))}
+                                        />
+                                        <Select
+                                          style={{ width: 120 }}
+                                          placeholder={t("电压等级")}
+                                          allowClear
+                                          value={previewCtx.voltage_level}
+                                          options={(meta?.voltages ?? []).map((item) => ({ value: item, label: `${item}kV` }))}
+                                          onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, voltage_level: value }))}
+                                        />
+                                        <Select
+                                          style={{ width: 120 }}
+                                          placeholder={t("回路数量")}
+                                          allowClear
+                                          value={previewCtx.circuit_count}
+                                          options={[1, 2, 4].map((item) => ({ value: item, label: `${item} ${t("回")}` }))}
+                                          onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, circuit_count: value }))}
+                                        />
+                                        <Select
+                                          style={{ width: 140 }}
+                                          placeholder={t("场景")}
+                                          allowClear
+                                          value={previewCtx.scene_type}
+                                          options={(meta?.scene_types ?? []).map((item) => ({ value: item.value, label: t(item.label) }))}
+                                          onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, scene_type: value }))}
+                                        />
+                                        <Select
+                                          style={{ width: 160 }}
+                                          placeholder={t("避雷器组合")}
+                                          allowClear
+                                          value={previewCtx.arrester_config}
+                                          options={(meta?.arrester_configs ?? []).map((item) => ({ value: item.value, label: t(item.label) }))}
+                                          onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, arrester_config: value }))}
+                                        />
+                                      </Space>
+                                      <Button type="primary" ghost icon={<ExperimentOutlined />} onClick={() => void runPreview()}>
+                                        {t("试算")}
+                                      </Button>
+                                    </div>
+                                    {preview ? (
+                                      <>
+                                        <div className="admin-tpl-chain">
+                                          <Text type="secondary">{t("命中链（粗 → 细）：")}</Text>{" "}
+                                          {preview.chain.map((item, index) => (
+                                            <Tag key={item} color={index === preview.chain.length - 1 ? "blue" : "default"}>
+                                              {item}
+                                            </Tag>
+                                          ))}
+                                          {preview.diff.length ? <Tag color="red">{t("本层定义/覆盖")} {preview.diff.length} {t("个槽位")}</Tag> : null}
+                                        </div>
+                                        <Table
+                                          size="small"
+                                          rowKey="slot"
+                                          pagination={false}
+                                          scroll={{ y: 360 }}
+                                          columns={previewColumns}
+                                          dataSource={preview.slots}
+                                        />
+                                      </>
+                                    ) : (
+                                      <Text type="secondary" className="admin-tpl-note">
+                                        {t("选择上下文后点击「试算」，会显示命中链、每个槽位的最终值与来源、以及被本层覆盖的槽位。")}
+                                      </Text>
+                                    )}
+                                  </div>
+                                ),
+                              },
+                            ]}
+                          />
+                        ) : (
+                          <div className="admin-tpl-empty">
+                            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("模板数据加载失败，请重新选择该节点")} />
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
               </div>
             ),
           },
         ]}
       />
 
-      {/* ── 详情弹窗（原抽屉） ── */}
-      <Modal
-        open={detailOpen}
-        title={detail ? `${t("模板详情")}：${detail.name}` : t("模板详情")}
-        width={720}
-        footer={
-          detail && canManage ? (
-            <Space>
-              <Button icon={<PlusOutlined />} onClick={() => { setEditingForChild(true); void deriveChild(); }}>
-                {t("新建细分")}
-              </Button>
-              <Button onClick={() => void disableTemplate()}>{detail.enabled ? t("停用") : t("启用")}</Button>
-              <Button danger icon={<DeleteOutlined />} onClick={() => void removeTemplate()}>
-                {t("删除")}
-              </Button>
-            </Space>
-          ) : null
-        }
-        onCancel={() => setDetailOpen(false)}
-        destroyOnHidden
-      >
-        {!detail ? (
-          <div style={{ textAlign: "center", padding: "40px 0" }}>
-            <Spin />
-          </div>
-        ) : (
-          <Space direction="vertical" size={12} style={{ width: "100%" }}>
-            <Alert
-              type="info"
-              showIcon
-              message={`${detail.name}${detail.enabled ? "" : t("（已停用）")} · ${t("特异性")} ${detail.specificity} · ${t("优先级")} ${detail.priority} · ${
-                detail.mode === "replace" ? t("整块替换") : t("逐槽位合并")
-              }${detail.fallback_to ? ` · ${t("wine 回退")} → ${detail.fallback_to}` : ""}`}
-            />
-            <Card size="small" title={`${t("槽位定义")}（${detail.defined_slots} ${t("个")}）`}>
-              <Table
-                size="small"
-                rowKey="slot"
-                pagination={false}
-                scroll={{ y: 300 }}
-                columns={slotColumns}
-                dataSource={Object.entries(detail.slots ?? {}).map(([slot, spec]) => ({
-                  key: slot,
-                  slot,
-                  expr: spec.expr ?? "",
-                  fmt: spec.fmt ?? 2,
-                  enabled: spec.enabled !== false,
-                  value: spec.value ?? undefined,
-                  when: spec.when ?? undefined,
-                  param: spec.param ?? undefined,
-                  defaultValue: spec.default !== undefined ? String(spec.default) : undefined,
-                }))}
-              />
-              <Text type="secondary" style={{ display: "block", marginTop: 8 }}>
-                {t("更新于")} {detail.updated_at ? new Date(detail.updated_at).toLocaleString() : "-"}
-                {detail.updated_by ? ` · ${detail.updated_by}` : ""}
-              </Text>
-            </Card>
-          </Space>
-        )}
-      </Modal>
-
-      {/* ── 试算抽屉 ── */}
-      <Drawer
-        open={previewOpen}
-        title={detail ? `${t("试算预览")}：${detail.name}` : t("试算预览")}
-        width={720}
-        onClose={() => setPreviewOpen(false)}
-        destroyOnClose
-        extra={
-          <Button type="primary" ghost onClick={() => void runPreview()}>
-            {t("试算")}
-          </Button>
-        }
-      >
-        <Space direction="vertical" size={12} style={{ width: "100%" }}>
-          <Space wrap>
-            <Select
-              style={{ width: 190 }}
-              placeholder={t("杆塔类型")}
-              allowClear
-              value={previewCtx.tower_type}
-              options={(meta?.tower_types ?? []).map((item) => ({ value: item.value, label: t(item.label) }))}
-              onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, tower_type: value }))}
-            />
-            <Select
-              style={{ width: 130 }}
-              placeholder={t("电压等级")}
-              allowClear
-              value={previewCtx.voltage_level}
-              options={(meta?.voltages ?? []).map((item) => ({ value: item, label: `${item}kV` }))}
-              onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, voltage_level: value }))}
-            />
-            <Select
-              style={{ width: 130 }}
-              placeholder={t("回路数量")}
-              allowClear
-              value={previewCtx.circuit_count}
-              options={[1, 2, 4].map((item) => ({ value: item, label: `${item} ${t("回")}` }))}
-              onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, circuit_count: value }))}
-            />
-            <Select
-              style={{ width: 150 }}
-              placeholder={t("场景")}
-              allowClear
-              value={previewCtx.scene_type}
-              options={(meta?.scene_types ?? []).map((item) => ({ value: item.value, label: t(item.label) }))}
-              onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, scene_type: value }))}
-            />
-            <Select
-              style={{ width: 170 }}
-              placeholder={t("避雷器组合")}
-              allowClear
-              value={previewCtx.arrester_config}
-              options={(meta?.arrester_configs ?? []).map((item) => ({ value: item.value, label: t(item.label) }))}
-              onChange={(value) => setPreviewCtx((ctx) => ({ ...ctx, arrester_config: value }))}
-            />
-          </Space>
-          {preview ? (
-            <>
-              <div>
-                <Text type="secondary">{t("命中链（粗 → 细）：")}</Text>{" "}
-                {preview.chain.map((item, index) => (
-                  <Tag key={item} color={index === preview.chain.length - 1 ? "blue" : "default"}>
-                    {item}
-                  </Tag>
-                ))}
-                {preview.diff.length ? <Tag color="red">{t("本层定义/覆盖")} {preview.diff.length} {t("个槽位")}</Tag> : null}
-              </div>
-              <Table size="small" rowKey="slot" pagination={false} scroll={{ y: 300 }} columns={previewColumns} dataSource={preview.slots} />
-            </>
-          ) : (
-            <Text type="secondary">{t("选择上下文后点击「试算」，会显示命中链、每个槽位的最终值与来源、以及被本层覆盖的槽位。")}</Text>
-          )}
-        </Space>
-      </Drawer>
-
-      {/* ── 编辑 / 新建 / 新建细分弹窗 ── */}
+      {/* ── 编辑 / 新建 / 新建细分弹窗（逻辑不变） ── */}
       <Modal
         open={editing}
-        title={editingForChild ? t("新建细分模板") : detail ? `${t("编辑")}：${detail.name}` : t("新建模板")}
+        title={
+          creatingNew
+            ? (editingForChild ? t("新建细分模板") : t("新建模板"))
+            : detail
+              ? `${t("编辑")}：${detail.name}`
+              : t("新建模板")
+        }
         width={880}
         onCancel={() => setEditing(false)}
         onOk={() => void saveEditor()}
@@ -1388,7 +1310,6 @@ export default function AtpParamTemplatesPage() {
             </Space>
           )}
         />
-
       </Modal>
     </div>
   );
