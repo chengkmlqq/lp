@@ -1876,6 +1876,35 @@ def _resolve_asset_worktree(
     }
 
 
+# LP-267 测试集版本组：四场景的 asset_id 由用例 adapter_config_json.model_version_group 指定。
+MODEL_VERSION_GROUP_SCENES: tuple[str, ...] = ("fanji", "raoji1", "raoji2", "raoji3")
+
+
+def version_group_asset_id(
+    config: Mapping[str, Any] | None, scene_type: str | None
+) -> str | None:
+    """按场景从 ATP 模型版本组取 asset_id；未配置版本组时返回 None。
+
+    版本组只在测试集用例保存时写入 adapter_config_json，正常防雷计算页不带该字段，
+    行为完全不变。取出的 asset_id 复用下面的「显式资产」链路：get_asset_by_id 不检查
+    is_active/is_published，因此未发布/未生效的历史版本同样可执行。若版本组已配置但
+    当前场景缺资产，必须报错，绝不静默回退到自动选模（自动选模只会认生效版本）。
+    """
+    group = _read_object((config or {}).get("model_version_group"))
+    if not group:
+        return None
+    scene = str(scene_type or (config or {}).get("scene_type") or "").strip().lower() or "fanji"
+    if scene not in MODEL_VERSION_GROUP_SCENES:
+        return None
+    asset_id = str(group.get(scene) or "").strip()
+    if not asset_id:
+        raise RuntimeError(
+            f"ATP 模型版本组缺少场景 {scene} 的资产，请配齐 "
+            f"{'/'.join(MODEL_VERSION_GROUP_SCENES)}（绕击需三相齐全）"
+        )
+    return asset_id
+
+
 def resolve_external_waveform_job(
     db: Session,
     *,
@@ -1893,7 +1922,11 @@ def resolve_external_waveform_job(
     config = dict(adapter_config_json or {})
     # 避雷器配置分级：显式 adapter_config > 当前塔 A/B/C 相推导 > noM
     effective_arrester, arrester_source = resolve_arrester_config(config, tower_profile)
-    asset_id = str(config.get("asset_id") or config.get("model_id") or "").strip()
+    # LP-267：版本组优先于普通 asset_id —— 测试集用例可为四场景分别钉死任意版本，
+    # 反击主场景与绕击三相都经由本函数解析，无需改动选模引擎与调用方。
+    asset_id = version_group_asset_id(config, scene_type) or str(
+        config.get("asset_id") or config.get("model_id") or ""
+    ).strip()
     if asset_id:
         asset = get_asset_by_id(db, asset_id)
         if asset is None:

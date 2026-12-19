@@ -39,6 +39,7 @@ from ..schemas.fl_test_set import (
     FlTestSetUpdateRequest,
     FlTestVerdictRequest,
 )
+from .fl_analysis_external import MODEL_VERSION_GROUP_SCENES, get_asset_by_id
 from .fl_analysis_service import cancel_job, create_job, get_job_by_id, start_job
 from .fl_analysis_service import list_tower_results  # noqa: F401  (re-export convenience)
 from .fl_test_case_tower import ensure_case_tower, is_managed_line
@@ -426,10 +427,38 @@ def _resolve_mitigation_tower_ids(db: Session, source_job: FlAnalysisJob, case: 
     return [r.tower_id for r in rows if r.tower_id]
 
 
+def _validate_model_version_group(db: Session, params: dict[str, Any]) -> None:
+    """执行前校验版本组：四场景齐全、资产存在，缺项明确报错（不静默回退自动选模）。"""
+    config = params.get("adapter_config_json") or {}
+    group = config.get("model_version_group") if isinstance(config, dict) else None
+    if not isinstance(group, dict) or not group:
+        return
+    missing = [scene for scene in MODEL_VERSION_GROUP_SCENES if not str(group.get(scene) or "").strip()]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"ATP 模型版本组缺少场景资产：{', '.join(missing)}；"
+                f"请配齐 {'/'.join(MODEL_VERSION_GROUP_SCENES)}（绕击需三相齐全）"
+            ),
+        )
+    missing_assets = []
+    for scene in MODEL_VERSION_GROUP_SCENES:
+        asset_id = str(group.get(scene) or "").strip()
+        if get_asset_by_id(db, asset_id) is None:
+            missing_assets.append(f"{scene}={asset_id}")
+    if missing_assets:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"ATP 模型版本组指定的资产不存在：{', '.join(missing_assets)}",
+        )
+
+
 def _build_job_request(db: Session, test_set: FlTestSet, case: FlTestSetCase) -> FlAnalysisJobCreateRequest:
     case_name = case.name or "未命名用例"
     if test_set.category == "fl_calc":
         params = dict(case.params_json or {})
+        _validate_model_version_group(db, params)
         execution_options = dict(params.get("execution_options_json") or {})
         if case.tower_id and not execution_options.get("selected_tower_ids"):
             # 单塔语义：只分析绑定的目标杆塔
