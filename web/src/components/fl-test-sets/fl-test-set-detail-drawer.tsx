@@ -4,9 +4,9 @@
  * 防雷测试集详情抽屉：用例管理 + 批量执行 + 执行历史。
  *
  * 表单按集合类别切换：
- * - fl_calc  Tabs 分页：基本信息 / 杆塔参数（照搬「编辑杆塔」表单）/ 计算参数
- *            （照搬「防雷计算 → 新建任务」表单）/ 评估标准。用例自包含，
- *            不再选择测试线路与测试塔，后端按快照托管一基计算塔；
+ * - fl_calc  Tabs 分页：杆塔参数（照搬「编辑杆塔」表单）/ 计算参数
+ *            （照搬「防雷计算 → 新建任务」表单，顶部含计算方式与适配器）/ 评估标准。
+ *            用例自包含，不再选择测试线路与测试塔，后端按快照托管一基计算塔；
  * - retrofit 改造口径（建线/非建线）+ 前置防雷计算任务 + 目标塔 + 参考评估方案。
  * 发起执行：勾选用例（默认全选启用用例）→ POST /fl-test-sets/{id}/runs。
  */
@@ -148,20 +148,6 @@ function pickFilled(values: Record<string, unknown>, fields: readonly string[]):
   }
   return result;
 }
-
-const METRIC_PRESET_115: FlTestMetric[] = [
-  { key: "counterstrike_withstand_ka", label: "反击耐雷水平", min: 60, max: 100, scope: "fanji" },
-  { key: "shielding_withstand_ka", label: "绕击耐雷水平", min: 30, max: 2000, scope: "raoji1" },
-  { key: "counterstrike_trip_rate", label: "反击跳闸率", min: 0.01, max: 1 },
-  { key: "shielding_trip_rate", label: "绕击跳闸率", min: 0.001, max: 1 },
-];
-
-const METRIC_PRESET_230: FlTestMetric[] = [
-  { key: "counterstrike_withstand_ka", label: "反击耐雷水平", min: 100, max: 160, scope: "fanji" },
-  { key: "shielding_withstand_ka", label: "绕击耐雷水平", min: 50, max: 2000, scope: "raoji1" },
-  { key: "counterstrike_trip_rate", label: "反击跳闸率", min: 0.005, max: 0.5 },
-  { key: "shielding_trip_rate", label: "绕击跳闸率", min: 0.001, max: 0.5 },
-];
 
 const MEASURE_OPTIONS = ["加长绝缘子串", "降接地电阻", "调整保护角", "装设避雷器", "调整避雷线间距"];
 
@@ -705,43 +691,6 @@ function FlTestCaseModal({
             size="small"
             items={[
               {
-                key: "basic",
-                forceRender: true,
-                label: t("基本信息"),
-                children: (
-                  <>
-                    <Row gutter={12}>
-                      <Col span={12}>
-                        <Form.Item name="calc_kind" label={t("计算方式")} required>
-                          <Select
-                            options={[
-                              { value: "normal", label: t("普通计算") },
-                              { value: "tongtiao", label: t("同跳计算") },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col span={12}>
-                        <Form.Item name="external_adapter" label={t("适配器")}>
-                          <Select
-                            options={[
-                              { value: "atp", label: "atp" },
-                              { value: "wine", label: "wine" },
-                              { value: "placeholder", label: "placeholder" },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                    <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                      {boundRealLine
-                        ? `此用例由历史任务转换，绑定真实线路 ${editingCase?.line_code ?? ""}；杆塔参数取自该线路，仅供查看，保存不会改变计算载体。`
-                        : t("用例自带杆塔参数与计算参数，无需再准备测试线路和测试塔；保存后系统按表单快照托管一基计算塔。")}
-                    </Typography.Paragraph>
-                  </>
-                ),
-              },
-              {
                 key: "tower",
                 forceRender: true,
                 label: t("杆塔参数"),
@@ -841,6 +790,34 @@ function FlTestCaseModal({
                 label: t("计算参数"),
                 children: (
                   <>
+                    <Row gutter={12}>
+                      <Col span={12}>
+                        <Form.Item name="calc_kind" label={t("计算方式")} required>
+                          <Select
+                            options={[
+                              { value: "normal", label: t("普通计算") },
+                              { value: "tongtiao", label: t("同跳计算") },
+                            ]}
+                          />
+                        </Form.Item>
+                      </Col>
+                      <Col span={12}>
+                        <Form.Item name="external_adapter" label={t("适配器")}>
+                          <Select
+                            options={[
+                              { value: "atp", label: "atp" },
+                              { value: "wine", label: "wine" },
+                              { value: "placeholder", label: "placeholder" },
+                            ]}
+                          />
+                        </Form.Item>
+                      </Col>
+                    </Row>
+                    <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+                      {boundRealLine
+                        ? `此用例由历史任务转换，绑定真实线路 ${editingCase?.line_code ?? ""}；杆塔参数取自该线路，仅供查看，保存不会改变计算载体。`
+                        : t("用例自带杆塔参数与计算参数，无需再准备测试线路和测试塔；保存后系统按表单快照托管一基计算塔。")}
+                    </Typography.Paragraph>
                     {isTongtiao ? (
                       <Typography.Paragraph type="secondary">
                         {t("同跳计算的耐雷水平固定为 ATP、反击跳闸率=规程、绕击跳闸率=EGM，无需选择计算方法。")}
@@ -935,12 +912,6 @@ function FlTestCaseModal({
             <div style={{ marginTop: 12 }}>
               <Space size={8} style={{ marginBottom: 8 }}>
                 <Typography.Text strong>{t("结果评估标准")}</Typography.Text>
-                <Button size="small" onClick={() => setMetrics(METRIC_PRESET_115)}>
-                  {t("填入 115kV 模板")}
-                </Button>
-                <Button size="small" onClick={() => setMetrics(METRIC_PRESET_230)}>
-                  {t("填入 230kV 模板")}
-                </Button>
                 <Button size="small" icon={<PlusOutlined />} onClick={() => setMetrics((prev) => [...prev, { key: "", label: "", min: null, max: null }])}>
                   {t("加一条")}
                 </Button>

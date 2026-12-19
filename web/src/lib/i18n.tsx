@@ -1420,8 +1420,6 @@ export const EN_DICT: Record<string, string> = {
   "感应过电压": "Induced Voltage",
   "二分求耐雷": "Binary Search Withstand",
   "结果评估标准": "Evaluation Criteria",
-  "填入 115kV 模板": "Fill 115kV template",
-  "填入 230kV 模板": "Fill 230kV template",
   "加一条": "Add Row",
   "未配置指标时执行结果将标记为「待人工判定」。": "Without metrics, results are marked as pending manual review.",
   "指标键": "Metric Key",
