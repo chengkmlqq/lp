@@ -140,6 +140,166 @@ function TowerNumberField({ name, label }: { name: string; label: string }) {
   );
 }
 
+/** LP-267：版本组四场景。asset_id 取自 ATP 模型管理，含未发布/未生效的历史版本。 */
+const VERSION_GROUP_SCENES: Array<[string, string]> = [
+  ["fanji", "反击 fanji"],
+  ["raoji1", "绕击 A 相 raoji1"],
+  ["raoji2", "绕击 B 相 raoji2"],
+  ["raoji3", "绕击 C 相 raoji3"],
+];
+
+interface AtpVersionAsset {
+  id: string;
+  code: string;
+  name: string;
+  version: string;
+  is_active: boolean;
+  is_published: boolean;
+  publish_state?: string;
+}
+
+function versionAssetState(asset: AtpVersionAsset, t: (key: string) => string): string {
+  const stateMap: Record<string, string> = {
+    published: t("已发布"),
+    changed: t("变更"),
+    offline: t("下线"),
+    new: t("新建"),
+  };
+  const state = stateMap[asset.publish_state ?? ""] ?? t("新建");
+  return `${state}·${asset.is_active ? t("生效") : t("未生效")}`;
+}
+
+/**
+ * ATP 模型版本组选择器：按电压/塔型筛选，列出四场景各模型的全部历史版本
+ * （不做 is_published / is_active 过滤），分别为四场景指定 asset_id。
+ */
+function ModelVersionGroupSelector({
+  value,
+  onChange,
+  voltageLevel,
+  towerType,
+}: {
+  value?: Record<string, string>;
+  /** 由 Form.Item 注入；单独渲染时也要能安全调用。 */
+  onChange?: (value: Record<string, string> | undefined) => void;
+  voltageLevel?: string | number | null;
+  towerType?: string | null;
+}) {
+  const { t } = useI18n();
+  const group = (value ?? {}) as Record<string, string>;
+  const [enabled, setEnabled] = useState(Object.values(group).some(Boolean));
+
+  const assetsQuery = useQuery({
+    queryKey: ["/api/v1/atp/assets", "version-group", voltageLevel ?? "", towerType ?? ""],
+    enabled,
+    queryFn: async () => {
+      const lists = await Promise.all(
+        VERSION_GROUP_SCENES.map(async ([scene]) => {
+          const params = new URLSearchParams({ scene_type: scene, limit: "200" });
+          if (voltageLevel !== undefined && voltageLevel !== null && voltageLevel !== "") {
+            params.set("voltage_level", String(voltageLevel));
+          }
+          if (towerType) params.set("tower_type", String(towerType));
+          const response = await fetchWithAuth(`/api/v1/atp/assets?${params.toString()}`);
+          if (!response.ok) throw new Error(await readApiError(response));
+          const data = (await response.json()) as { items: AtpVersionAsset[] };
+          return data.items;
+        }),
+      );
+      return Object.fromEntries(
+        VERSION_GROUP_SCENES.map(([scene], index) => [scene, lists[index]]),
+      ) as Record<string, AtpVersionAsset[]>;
+    },
+  });
+
+  const byScene = assetsQuery.data ?? {};
+  const sceneOptions = (items: AtpVersionAsset[]) => {
+    // 同模型的多版本归为一组：版本 code 末尾的 -vN 去掉即模型 code。
+    const groups = new Map<string, AtpVersionAsset[]>();
+    for (const item of items) {
+      const key = item.code.replace(/-v\d+$/i, "") || item.code;
+      groups.set(key, [...(groups.get(key) ?? []), item]);
+    }
+    return [...groups.entries()].map(([label, list]) => ({
+      label,
+      options: [...list]
+        .sort((a, b) => b.version.localeCompare(a.version))
+        .map((item) => ({
+          value: item.id,
+          label: `${item.version} · ${item.code} · ${versionAssetState(item, t)}`,
+        })),
+    }));
+  };
+
+  const toggle = (checked: boolean) => {
+    setEnabled(checked);
+    if (!checked) {
+      onChange?.(undefined);
+      return;
+    }
+    onChange?.(Object.fromEntries(VERSION_GROUP_SCENES.map(([scene]) => [scene, group[scene] ?? ""])));
+  };
+
+  const selectedText = (scene: string) => {
+    const id = group[scene];
+    if (!id) return t("未选择");
+    const asset = (byScene[scene] ?? []).find((item) => item.id === id);
+    return asset ? `${asset.code} ${asset.version}` : id.slice(0, 8);
+  };
+
+  return (
+    <div>
+      <Space size={8} style={{ marginBottom: 8 }}>
+        <Switch checked={enabled} onChange={toggle} />
+        <Typography.Text>{t("启用版本组（覆盖当前生效版本）")}</Typography.Text>
+      </Space>
+      {enabled ? (
+        <>
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 8 }}
+            message={t("仅用于测试，可指定任意版本（含未发布/未生效），不受当前生效版本影响。")}
+            description={t("按用例杆塔的电压/塔型筛选；同一模型的全部历史版本按模型分组，绕击需三相齐全。")}
+          />
+          {assetsQuery.isError ? (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 8 }}
+              message={t("加载 ATP 资产版本失败")}
+              description={assetsQuery.error?.message}
+            />
+          ) : null}
+          {VERSION_GROUP_SCENES.map(([scene, label]) => (
+            <Row gutter={8} key={scene} align="middle" style={{ marginBottom: 6 }}>
+              <Col span={6}>
+                <Typography.Text>{t(label)}</Typography.Text>
+              </Col>
+              <Col span={18}>
+                <Select
+                  style={{ width: "100%" }}
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  loading={assetsQuery.isFetching}
+                  placeholder={t("选择 ATP 资产版本")}
+                  value={group[scene] || undefined}
+                  options={sceneOptions(byScene[scene] ?? [])}
+                  onChange={(id: string | undefined) => onChange?.({ ...group, [scene]: id ?? "" })}
+                />
+              </Col>
+            </Row>
+          ))}
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+            {t("已选版本组")}：{VERSION_GROUP_SCENES.map(([scene, label]) => `${label}=${selectedText(scene)}`).join("；")}
+          </Typography.Paragraph>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function pickFilled(values: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const key of fields) {
@@ -537,6 +697,8 @@ function FlTestCaseModal({
 
   const category = testSet?.category ?? "fl_calc";
   const isTongtiao = (Form.useWatch("calc_kind", form) ?? "normal") === "tongtiao";
+  const watchedVoltage = Form.useWatch("voltage_kv", form);
+  const watchedTowerType = Form.useWatch("tower_type", form);
   // 由历史任务转换的回归用例绑定真实线路（非 FLTC- 托管线路），杆塔快照仅供展示
   const boundRealLine =
     !!editingCase?.line_code && !editingCase.line_code.startsWith("FLTC-");
@@ -574,6 +736,8 @@ function FlTestCaseModal({
     for (const key of EXEC_OPTION_FIELDS) {
       if (exec[key] !== undefined && exec[key] !== null) initial[key] = exec[key];
     }
+    const adapterConfig = (params.adapter_config_json ?? {}) as Record<string, unknown>;
+    initial.model_version_group = adapterConfig.model_version_group ?? undefined;
     form.setFieldsValue(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingCase]);
@@ -617,6 +781,18 @@ function FlTestCaseModal({
           ...pickFilled(values, EXEC_OPTION_FIELDS),
         },
       };
+      // LP-267：版本组落到 adapter_config_json，执行层按四场景取对应 asset_id。
+      // 关闭版本组或四场景全空时移除该键，保证普通用例行为不变。
+      const adapterConfig = { ...((prevParams.adapter_config_json ?? {}) as Record<string, unknown>) };
+      const versionGroup = values.model_version_group as Record<string, string> | undefined;
+      if (versionGroup && Object.values(versionGroup).some(Boolean)) {
+        adapterConfig.model_version_group = Object.fromEntries(
+          VERSION_GROUP_SCENES.map(([scene]) => [scene, String(versionGroup[scene] ?? "")]),
+        );
+      } else {
+        delete adapterConfig.model_version_group;
+      }
+      params.adapter_config_json = adapterConfig;
       const expected: Record<string, unknown> = { ...(editingCase?.expected_json ?? {}) };
       if (category === "fl_calc") {
         expected.metrics = metrics;
@@ -810,6 +986,25 @@ function FlTestCaseModal({
                               { value: "placeholder", label: "placeholder" },
                             ]}
                           />
+                        </Form.Item>
+                      </Col>
+                      <Col span={24}>
+                        <Form.Item
+                          name="model_version_group"
+                          label={t("ATP 模型版本组")}
+                          rules={[
+                            {
+                              validator: (_rule, groupValue: Record<string, string> | undefined) => {
+                                if (!groupValue || !Object.values(groupValue).some(Boolean)) return Promise.resolve();
+                                const missing = VERSION_GROUP_SCENES.filter(([scene]) => !groupValue[scene]).map(([, label]) => label);
+                                return missing.length
+                                  ? Promise.reject(new Error(`${t("请为四个场景全部选择版本")}：${missing.join("、")}`))
+                                  : Promise.resolve();
+                              },
+                            },
+                          ]}
+                        >
+                          <ModelVersionGroupSelector voltageLevel={watchedVoltage} towerType={watchedTowerType} />
                         </Form.Item>
                       </Col>
                     </Row>
