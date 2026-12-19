@@ -12,8 +12,8 @@
 //   不再用抽屉堆叠宽表。
 import Link from "next/link";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ComponentType, ReactNode, RefAttributes } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ComponentType, CSSProperties, ReactNode, RefAttributes } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -24,12 +24,12 @@ import {
   Input,
   Segmented,
   Select,
+  Skeleton,
   Space,
   Spin,
   Table,
   Tabs,
   Tag,
-  Tooltip,
   Typography,
   type CardProps,
   type TableColumnsType,
@@ -62,6 +62,12 @@ const AntCard = Card as unknown as ComponentType<CardProps & RefAttributes<HTMLD
 const DEFAULT_RECENT_LIMIT = 100;
 const WORKERS_CARD_LIMIT = 12;
 const LIST_TAB_KEY = "list";
+
+// 列表视图表体高度：由面板 padding-box 底边推导，分页钉底（对齐线路管理页）
+const WORKERS_TABLE_MIN_SCROLL_Y = 180;
+const WORKERS_TABLE_ESTIMATED_HEADER_HEIGHT = 48;
+const WORKERS_TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
+const WORKERS_TABLE_BOTTOM_GAP = 8;
 
 type WorkerMonitorWorkerItem = {
   worker: string;
@@ -133,6 +139,29 @@ function formatDateTime(value: string | null | undefined): string {
 
 function isOnlineStatus(status: string | null | undefined): boolean {
   return (status || "").toUpperCase() === "ONLINE";
+}
+
+// 首载/筛选查询期间的骨架，保持列表形状，避免只转圈导致页面闪跳（对齐线路管理页）
+function WorkersListSkeleton({ viewMode }: { viewMode: "card" | "list" }) {
+  if (viewMode === "card") {
+    return (
+      <div className="grid w-full gap-3 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
+          <div
+            key={index}
+            className="rounded-md border border-solid border-[var(--ant-color-border-secondary)] p-4"
+          >
+            <Skeleton active title paragraph={{ rows: 3 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="w-full px-2 py-1" aria-busy="true">
+      <Skeleton active title={false} paragraph={{ rows: 8 }} />
+    </div>
+  );
 }
 
 function renderTaskStateTag(state: string, t: (s: string) => string) {
@@ -409,6 +438,9 @@ export default function AdminWorkersPage() {
   // 动态 Tab：每个执行节点一个「任务明细」标签页
   const [detailTabs, setDetailTabs] = useState<{ key: string; label: ReactNode }[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 列表视图表体高度（对齐线路管理页：分页钉底、表体内部滚动）
+  const [tableScrollY, setTableScrollY] = useState(WORKERS_TABLE_MIN_SCROLL_Y);
+  const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
 
   // 筛选条件变化时回到第 1 页，避免停留在越界页
   useEffect(() => {
@@ -486,6 +518,84 @@ export default function AdminWorkersPage() {
       ),
     [allFilteredWorkers, workerPage],
   );
+
+  // 与线路管理页一致：用列表面板 padding-box 底边推导表体高度，
+  // 分页器钉在面板底部，表体内部滚动，避免整页出现多余纵向滚动条
+  const updateTableScrollHeight = useCallback(() => {
+    if (typeof window === "undefined") {
+      return WORKERS_TABLE_MIN_SCROLL_Y;
+    }
+    const anchor = tableScrollAnchorRef.current;
+    if (!anchor) {
+      return WORKERS_TABLE_MIN_SCROLL_Y;
+    }
+    const anchorTop = anchor.getBoundingClientRect().top;
+    const pane = anchor.closest<HTMLElement>(".admin-workers-list-pane");
+    const container = pane ?? document.documentElement;
+    const containerRect = container.getBoundingClientRect();
+    const containerPadBottom = Number.parseFloat(getComputedStyle(container).paddingBottom) || 0;
+    const header = anchor.querySelector<HTMLElement>(".ant-table-header");
+    const pagination = pane?.querySelector<HTMLElement>(".admin-list-view-pagination")
+      ?? anchor.querySelector<HTMLElement>(".ant-table-pagination");
+    const headerHeight = header?.getBoundingClientRect().height ?? WORKERS_TABLE_ESTIMATED_HEADER_HEIGHT;
+    const paginationHeight = pagination?.getBoundingClientRect().height ?? WORKERS_TABLE_ESTIMATED_PAGINATION_HEIGHT;
+    const available = containerRect.bottom - containerPadBottom - anchorTop - WORKERS_TABLE_BOTTOM_GAP;
+    const nextHeight = Math.floor(available - headerHeight - paginationHeight + WORKERS_TABLE_BOTTOM_GAP - 20);
+    return Math.max(WORKERS_TABLE_MIN_SCROLL_Y, nextHeight);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const frameId = window.requestAnimationFrame(() => {
+      setTableScrollY(updateTableScrollHeight());
+    });
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [updateTableScrollHeight, viewMode, filteredWorkers.length]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const onViewportChange = () => {
+      window.requestAnimationFrame(() => {
+        setTableScrollY(updateTableScrollHeight());
+      });
+    };
+    window.addEventListener("resize", onViewportChange);
+    return () => {
+      window.removeEventListener("resize", onViewportChange);
+    };
+  }, [updateTableScrollHeight]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const anchor = tableScrollAnchorRef.current;
+    if (!anchor) {
+      return;
+    }
+    const resizeObserver = new ResizeObserver(() => {
+      window.requestAnimationFrame(() => {
+        setTableScrollY(updateTableScrollHeight());
+      });
+    });
+    resizeObserver.observe(anchor);
+    return () => {
+      resizeObserver.disconnect();
+    };
+  }, [updateTableScrollHeight, viewMode, filteredWorkers.length]);
+
+  const handleResetFilters = useCallback(() => {
+    setPendingWorkerKeyword("");
+    setWorkerKeyword("");
+    setStatusFilter(undefined);
+    setWorkerPage(1);
+  }, []);
 
   const overviewErrorMessage = overviewQuery.error instanceof Error
     ? formatTaskMonitorErrorMessage(overviewQuery.error.message, t("Worker监控数据加载失败，请稍后重试。"), t)
@@ -623,6 +733,7 @@ export default function AdminWorkersPage() {
         key={workerItem.worker}
         className={`admin-workers-worker-card${online ? "" : " admin-workers-worker-card--offline"}`}
         size="small"
+        hoverable
         role="button"
         tabIndex={0}
         aria-label={`${t("查看任务明细")}：${workerItem.worker}`}
@@ -635,17 +746,21 @@ export default function AdminWorkersPage() {
           }
         }}
         title={
-          <Space className="admin-workers-worker-card-title" size={8}>
+          <div className="admin-workers-worker-card-title">
             <span className={`admin-workers-worker-card-icon${online ? "" : " is-offline"}`}>
               <ClusterOutlined />
             </span>
-            <Typography.Text strong ellipsis={{ tooltip: workerItem.worker }}>
+            <Typography.Text
+              strong
+              className="admin-workers-worker-card-name"
+              ellipsis={{ tooltip: workerItem.worker }}
+            >
               {workerItem.worker}
             </Typography.Text>
             <span className={`admin-workers-worker-card-status${online ? " is-online" : ""}`}>
               {online ? t("在线") : t("离线")}
             </span>
-          </Space>
+          </div>
         }
       >
         <div className="admin-workers-worker-card-queue">
@@ -719,10 +834,10 @@ export default function AdminWorkersPage() {
             label: <>{t("Worker监控")}</>,
             closable: false,
             children: (
-              <div className="modo-page-card admin_workers_list_pane">
+              <div className="modo-page-card admin-workers-list-pane">
                 <div className="admin-filter-bar">
                   <Form layout="inline">
-                    <Form.Item label={t("执行节点")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                    <Form.Item label={t("执行节点")} colon={false} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
                       <Input
                         allowClear
                         placeholder={t("按节点名称筛选")}
@@ -732,7 +847,7 @@ export default function AdminWorkersPage() {
                       />
                     </Form.Item>
 
-                    <Form.Item label={t("状态")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                    <Form.Item label={t("状态")} colon={false} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
                       <Select
                         allowClear
                         value={statusFilter}
@@ -746,25 +861,14 @@ export default function AdminWorkersPage() {
 
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                       <Button
+                        type="primary"
                         htmlType="button"
                         icon={<SearchOutlined />}
                         onClick={handleWorkerSearch}
-                        className="admin-search-btn"
                         loading={overviewQuery.isFetching}
                       >
                         {t("查询")}
                       </Button>
-                    </Form.Item>
-
-                    <Form.Item style={{ marginBottom: 0 }}>
-                      <Tooltip title={t("重新采集 Worker 状态")}>
-                        <Button
-                          htmlType="button"
-                          icon={<ReloadOutlined />}
-                          onClick={() => void overviewQuery.refetch()}
-                          loading={overviewQuery.isFetching}
-                        />
-                      </Tooltip>
                     </Form.Item>
                   </Form>
                   <Segmented
@@ -787,69 +891,79 @@ export default function AdminWorkersPage() {
                   />
                 ) : null}
 
-                {viewMode === "card" ? (
-                  <div className="admin-workers-card-view">
-                    {overviewQuery.isLoading && allFilteredWorkers.length === 0 ? (
-                      <div className="admin-workers-card-view-state">
-                        <Spin />
-                      </div>
-                    ) : allFilteredWorkers.length === 0 ? (
-                      <div className="admin-workers-card-view-state">
-                        <Empty
-                          image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description={t("未找到符合筛选条件的执行节点。")}
+                {overview ? (
+                  <div className="admin-workers-card-summary">
+                    <Text type="secondary">
+                      {t("共")} {allFilteredWorkers.length} {t("个 Worker（筛选后）")} · {overview.summary.total} {t("总")} · {overview.summary.online} {t("在线")}
+                    </Text>
+                  </div>
+                ) : null}
+
+                {allFilteredWorkers.length === 0 ? (
+                  overviewQuery.isFetching ? (
+                    // 首载/空结果且请求进行中：展示骨架保持页面形状（对齐线路管理页）
+                    <WorkersListSkeleton viewMode={viewMode} />
+                  ) : (
+                    <div className="flex w-full flex-1 flex-col items-center justify-center gap-3 py-10">
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description={t("未找到符合筛选条件的执行节点。")}
+                      />
+                      <Button type="link" onClick={handleResetFilters}>
+                        {t("清除筛选")}
+                      </Button>
+                    </div>
+                  )
+                ) : (
+                  // 卡片 / 列表两视图共用同一个外置分页器（对齐线路管理页布局）
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    {viewMode === "card" ? (
+                      <>
+                        <div className="admin-workers-card-scroll">
+                          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                            {filteredWorkers.map((workerItem) => (
+                              <div key={workerItem.worker} className="min-w-0">
+                                {renderWorkerCard(workerItem)}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        {overviewQuery.isFetching ? (
+                          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color-mix(in_srgb,var(--ant-color-bg-layout)_60%,transparent)]">
+                            <Spin />
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <div
+                        ref={tableScrollAnchorRef}
+                        className="admin-workers-table-view"
+                        style={{ "--admin-workers-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
+                      >
+                        <Table<WorkerMonitorWorkerItem>
+                          rowKey="worker"
+                          size="small"
+                          columns={workerColumns}
+                          dataSource={filteredWorkers}
+                          loading={overviewQuery.isFetching}
+                          pagination={false}
+                          tableLayout="fixed"
+                          scroll={{ x: 1360, y: tableScrollY }}
+                          locale={{ emptyText: t("未找到符合筛选条件的执行节点。") }}
                         />
                       </div>
-                    ) : (
-                      <div className="admin-workers-card-view-content">
-                        <div className="admin-workers-card-grid">
-                          {filteredWorkers.map((workerItem) => (
-                            <div key={workerItem.worker} className="admin-workers-card-grid-item">
-                              {renderWorkerCard(workerItem)}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
                     )}
-                  </div>
-                ) : (
-                  <div className="admin-workers-table-view">
-                    <Table<WorkerMonitorWorkerItem>
-                      rowKey="worker"
-                      size="small"
-                      columns={workerColumns}
-                      dataSource={filteredWorkers}
-                      loading={overviewQuery.isFetching}
-                      pagination={false}
-                      tableLayout="fixed"
-                      scroll={{ x: 1360 }}
-                      locale={{
-                        emptyText: (
-                          <Empty
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={t("未找到符合筛选条件的执行节点。")}
-                          />
-                        ),
-                      }}
-                    />
-                  </div>
-                )}
-
-                <div className="admin-workers-card-summary flex items-center justify-between">
-                  <Text type="secondary">
-                    {t("共")} {allFilteredWorkers.length} {t("个 Worker（筛选后）")} · {overview?.summary.total ?? 0} {t("总")} · {overview?.summary.online ?? 0} {t("在线")}
-                  </Text>
-                  {allFilteredWorkers.length > WORKERS_CARD_LIMIT ? (
                     <ModoPagination
                       current={workerPage}
                       pageSize={WORKERS_CARD_LIMIT}
                       total={allFilteredWorkers.length}
                       showSizeChanger={false}
                       showQuickJumper={false}
-                      onChange={setWorkerPage}
+                      onChange={(page) => setWorkerPage(page)}
+                      containerClassName="admin-list-view-pagination"
                     />
-                  ) : null}
-                </div>
+                  </div>
+                )}
               </div>
             ),
           },

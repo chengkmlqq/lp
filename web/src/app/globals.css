@@ -2008,17 +2008,21 @@ body {
 
 
 
-.admin-workers-card-view {
+/* 卡片视图滚动容器（对齐线路管理页：卡片多时面板内滚动，不溢出页面） */
+.admin-workers-card-scroll {
   display: flex;
   min-height: 0;
   flex: 1;
   flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  gap: 12px;
 }
 
-.admin-workers-card-view-content {
-  min-height: 0;
-  flex: 1;
-  padding: 2px 2px 4px;
+/* 悬浮阴影留白：上下各留 12px，避免首末行卡片阴影被滚动容器裁切 */
+.admin-workers-card-scroll > .grid {
+  flex: 0 0 auto;
+  padding: 12px 0;
 }
 
 .admin-workers-card-view-state {
@@ -2027,17 +2031,6 @@ body {
   flex: 1;
   align-items: center;
   justify-content: center;
-}
-
-.admin-workers-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
-  align-content: start;
-}
-
-.admin-workers-card-grid-item {
-  min-width: 0;
 }
 
 .admin-workers-worker-card {
@@ -2067,8 +2060,18 @@ body {
 }
 
 .admin-workers-worker-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
   min-width: 0;
   flex: 1;
+}
+
+/* 节点名可收缩省略；状态标签固定宽度，避免右上角「在线/离线」被挤压截断 */
+.admin-workers-worker-card-name {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .admin-workers-worker-card-icon {
@@ -2092,6 +2095,7 @@ body {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  white-space: nowrap;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 12px;
@@ -2128,7 +2132,7 @@ body {
 
 .admin-workers-card-summary {
   flex-shrink: 0;
-  padding: 4px 2px 0;
+  padding: 4px 2px 8px;
 }
 
 /* 2026-12-18：Worker 监控优化（卡片补全监控字段 + 列表视图 + 任务明细动态 Tab） */
@@ -2200,6 +2204,11 @@ body {
   overflow: auto;
 }
 
+/* 表体最小高度由组件按面板 padding-box 底边推导后写入 CSS 变量（对齐线路管理页） */
+.admin-workers-table-view .ant-table-body {
+  min-height: var(--admin-workers-table-body-min-height, 180px);
+}
+
 /* 任务明细动态 Tab：概览 + 四个任务分区 */
 .admin-workers-detail-pane {
   display: flex;
@@ -2231,7 +2240,7 @@ body {
 }
 
 /* LP-251: 移除主列表外层 Card 后，用 list-pane 容器替代 ant-card-body 职责（padding/滚动/flex 布局） */
-.admin_workers_list_pane {
+.admin-workers-list-pane {
   display: flex;
   min-height: 0;
   flex: 1;

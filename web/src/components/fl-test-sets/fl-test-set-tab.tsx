@@ -36,7 +36,6 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
   PlusOutlined,
-  RedoOutlined,
   SearchOutlined,
   SettingOutlined,
   UnorderedListOutlined,
@@ -412,11 +411,6 @@ export function FlTestSetTab() {
                         loading={setsQuery.isFetching}
                       >
                         {t("查询")}
-                      </Button>
-                    </Form.Item>
-                    <Form.Item style={{ marginBottom: 0 }}>
-                      <Button icon={<RedoOutlined />} onClick={() => invalidate()}>
-                        {t("刷新")}
                       </Button>
                     </Form.Item>
                   </Form>

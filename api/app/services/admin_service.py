@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..models.audit_log import AuditLog
@@ -70,6 +70,20 @@ def _audit_log_stmt():
     return select(AuditLog).options(*AUDIT_LOG_LOAD_OPTIONS)
 
 
+# 系统日志只记录人工操作：定时任务由调度器自动触发时 actor 为 system（user_id 为空），
+# 这类执行记录不再进入列表与动作筛选项；用户在页面上「立即执行」产生的记录带有 user_id，仍然保留。
+SYSTEM_AUTO_AUDIT_ACTIONS = ("scheduled_task.run", "scheduled_task.run_failed")
+
+
+def _exclude_system_auto_audit_logs(stmt):
+    return stmt.where(
+        or_(
+            AuditLog.action.notin_(SYSTEM_AUTO_AUDIT_ACTIONS),
+            AuditLog.user_id.isnot(None),
+        )
+    )
+
+
 def serialize_audit_log(log: AuditLog) -> AuditLogPublic:
     return AuditLogPublic(
         id=log.id,
@@ -90,13 +104,13 @@ def list_audit_logs(
     action: str | None,
     user_id: str | None,
 ) -> AuditLogListResponse:
-    stmt = _audit_log_stmt()
+    stmt = _exclude_system_auto_audit_logs(_audit_log_stmt())
     if action:
         stmt = stmt.where(AuditLog.action == action)
     if user_id:
         stmt = stmt.where(AuditLog.user_id == user_id)
 
-    total_stmt = select(func.count()).select_from(AuditLog)
+    total_stmt = _exclude_system_auto_audit_logs(select(func.count()).select_from(AuditLog))
     if action:
         total_stmt = total_stmt.where(AuditLog.action == action)
     if user_id:
@@ -117,7 +131,9 @@ def list_audit_logs(
 
 def list_audit_log_actions(db: Session) -> list[str]:
     """Return distinct action values from audit_logs, sorted alphabetically."""
-    stmt = select(AuditLog.action).distinct().order_by(AuditLog.action.asc())
+    stmt = _exclude_system_auto_audit_logs(
+        select(AuditLog.action).distinct().order_by(AuditLog.action.asc())
+    )
     return list(db.execute(stmt).scalars().all())
 
 
