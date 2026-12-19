@@ -52,7 +52,9 @@ test("LP-265: 说明文字与计算方式联动、默认值、提交映射保持
     block.includes("用例自带杆塔参数与计算参数，无需再准备测试线路和测试塔"),
     "自包含用例的说明段落不应丢失",
   );
-  assert.ok(block.includes("此用例由历史任务转换，绑定真实线路"), "绑定真实线路的说明不应丢失");
+  assert.ok(!drawerSource.includes("此用例由历史任务转换，绑定真实线路"), "LP-268: 不应残留绑定真实线路的只读说明");
+  assert.ok(!drawerSource.includes("boundRealLine"), "LP-268: 不应残留 boundRealLine 只读分支");
+  assert.ok(!drawerSource.includes("杆塔参数为绑定线路的只读展示"), "LP-268: 不应残留只读展示 Alert");
   assert.ok(drawerSource.includes('Form.useWatch("calc_kind", form)'), "同跳联动 useWatch 应保留");
   assert.ok(drawerSource.includes('calc_kind: editingCase?.calc_kind ?? "normal"'), "默认值应保留");
   assert.ok(drawerSource.includes("calc_kind: values.calc_kind,"), "提交映射应保留");

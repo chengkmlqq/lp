@@ -252,22 +252,10 @@ def _validate_case_fields(db: Session, category: str, data: dict[str, Any], *, c
         calc_kind = data.get("calc_kind")
         if (creating or calc_kind is not None) and calc_kind not in FL_TEST_CALC_KINDS:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="防雷计算用例必须选择计算方式（normal/tongtiao）")
-        # 新版用例表单直接填「编辑杆塔」+「防雷计算」两套字段，不再绑定测试线路：
-        # line_id 由 ensure_case_tower 按表单快照自动托管。旧用例若显式传了
-        # line_id，仍按原语义校验（兼容历史数据）。
-        line_id = (data.get("line_id") or "").strip()
-        if not line_id:
-            return
-        line = db.execute(select(Line).where(Line.id == line_id)).scalar_one_or_none()
-        if not line:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="绑定的测试线路不存在")
-        tower_id = (data.get("tower_id") or "").strip() or None
-        if tower_id:
-            tower = db.execute(
-                select(LineTower).where(LineTower.id == tower_id, LineTower.line_id == line_id)
-            ).scalar_one_or_none()
-            if not tower:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="目标杆塔不属于绑定的测试线路")
+        # LP-268：用例统一为表单自包含，计算载体由 ensure_case_tower 按表单快照
+        # 自动托管。line_id/tower_id 不再是用户提交字段，也不再校验真实线路；
+        # 即使调用方误传也直接忽略，彻底关闭「绑定真实线路」路径。
+        return
     else:
         mode = data.get("mode")
         if (creating or mode is not None) and mode not in FL_TEST_RETROFIT_MODES:
@@ -288,18 +276,13 @@ def _validate_case_fields(db: Session, category: str, data: dict[str, Any], *, c
 
 
 def _apply_managed_tower(
-    db: Session, row: FlTestSetCase, actor_user_id: str | None, *, force: bool = False
+    db: Session, row: FlTestSetCase, actor_user_id: str | None
 ) -> None:
     """fl_calc 用例：按 params_json.tower 快照创建 / 刷新托管线路 + 单塔。
 
-    默认只有「未绑定线路」或「绑定的是系统托管线路」的用例走这里；仍绑定
-    真实测试线路的旧用例保持原样。新表单提交（带 tower 快照）时 ``force=True``，
-    旧用例改用新表单也会被切到托管塔，保证「填什么就按什么算」。
+    LP-268：所有用例统一表单自包含，不再存在「绑定真实线路」的用例；本函数
+    无条件执行，把用例的 line_id/tower_id 切到按表单参数托管的 FLTC- 线路+塔。
     """
-    if not force and row.line_id:
-        line = db.execute(select(Line).where(Line.id == row.line_id)).scalar_one_or_none()
-        if line is not None and not is_managed_line(line):
-            return
     params = dict(row.params_json or {})
     tower_params = params.get("tower")
     if not isinstance(tower_params, dict):
@@ -329,8 +312,10 @@ def create_case(
         name=(payload.name or "").strip(),
         description=payload.description or "",
         calc_kind=payload.calc_kind,
-        line_id=payload.line_id,
-        tower_id=payload.tower_id,
+        # LP-268：line_id/tower_id 不再作为用户提交的计算载体；fl_calc 用例
+        # 统一由 ensure_case_tower 按表单快照托管，retrofit 用例也不绑定测试线路。
+        line_id=None,
+        tower_id=None,
         params_json=dict(payload.params_json or {}),
         mode=payload.mode,
         source_job_id=payload.source_job_id,
@@ -344,12 +329,7 @@ def create_case(
     db.add(row)
     db.flush()
     if test_set.category == "fl_calc":
-        # 新表单不传 line_id；若调用方显式绑定了真实线路（旧接口），保持原语义
-        bound_line = None
-        if payload.line_id:
-            bound_line = db.execute(select(Line).where(Line.id == payload.line_id)).scalar_one_or_none()
-        force = bound_line is None or is_managed_line(bound_line)
-        _apply_managed_tower(db, row, actor_user_id, force=force)
+        _apply_managed_tower(db, row, actor_user_id)
     db.commit()
     return serialize_case(db, row)
 
@@ -361,7 +341,9 @@ def update_case(
     test_set = _get_set(db, row.set_id)
     data = payload.model_dump(exclude_unset=True)
     _validate_case_fields(db, test_set.category, data, creating=False)
-    for field in ("name", "description", "calc_kind", "line_id", "tower_id", "mode", "source_job_id", "enabled"):
+    # LP-268：line_id/tower_id 不再由用户提交决定计算载体，fl_calc 用例始终按
+    # 表单快照托管；retrofit 用例也不绑定测试线路。
+    for field in ("name", "description", "calc_kind", "mode", "source_job_id", "enabled"):
         if field in data:
             setattr(row, field, data[field])
     if "params_json" in data and data["params_json"] is not None:
@@ -371,18 +353,7 @@ def update_case(
     if "selected_tower_ids" in data and data["selected_tower_ids"] is not None:
         row.selected_tower_ids_json = list(data["selected_tower_ids"])
     if test_set.category == "fl_calc":
-        submitted_params = data.get("params_json")
-        has_tower_snapshot = isinstance(submitted_params, dict) and "tower" in submitted_params
-        # 绑定真实线路（非 FLTC- 托管线路）的用例，例如由历史任务转换的回归用例：
-        # 杆塔快照只是表单展示用的历史值，不能据此把计算载体切到托管塔，
-        # 否则几何会变、expected_json 里的历史基准也随之失效。
-        bound_line = (
-            db.execute(select(Line).where(Line.id == row.line_id)).scalar_one_or_none()
-            if row.line_id
-            else None
-        )
-        force = has_tower_snapshot and (bound_line is None or is_managed_line(bound_line))
-        _apply_managed_tower(db, row, actor_user_id, force=force)
+        _apply_managed_tower(db, row, actor_user_id)
     row.update_user = actor_user_id
     db.commit()
     return serialize_case(db, row)

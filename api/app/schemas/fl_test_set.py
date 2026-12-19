@@ -103,10 +103,8 @@ class FlTestCaseListResponse(BaseModel):
 class FlTestCaseCreateRequest(BaseModel):
     name: str = Field(default="", max_length=255)
     description: str = Field(default="", max_length=8000)
-    # fl_calc
+    # fl_calc：LP-268 起不再接受 line_id/tower_id（计算载体由表单快照托管）
     calc_kind: FlTestCalcKind | None = None
-    line_id: str | None = Field(default=None, max_length=32)
-    tower_id: str | None = Field(default=None, max_length=32)
     params_json: dict[str, Any] = Field(default_factory=dict)
     # retrofit
     mode: FlTestRetrofitMode | None = None
@@ -121,8 +119,6 @@ class FlTestCaseUpdateRequest(BaseModel):
     name: str | None = Field(default=None, max_length=255)
     description: str | None = Field(default=None, max_length=8000)
     calc_kind: FlTestCalcKind | None = None
-    line_id: str | None = Field(default=None, max_length=32)
-    tower_id: str | None = Field(default=None, max_length=32)
     params_json: dict[str, Any] | None = None
     mode: FlTestRetrofitMode | None = None
     source_job_id: str | None = Field(default=None, max_length=32)
