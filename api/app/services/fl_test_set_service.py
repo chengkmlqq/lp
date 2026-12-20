@@ -459,14 +459,19 @@ def _build_job_request(db: Session, test_set: FlTestSet, case: FlTestSetCase) ->
     )
 
 
+def _select_run_cases(test_set: FlTestSet, payload_case_ids: list[str] | None) -> list[FlTestSetCase]:
+    """按提交选择筛出可执行用例；case_ids 缺省 = 全部 enabled 用例。"""
+    wanted = {c for c in (payload_case_ids or []) if c}
+    return [c for c in (test_set.cases or []) if c.enabled and (not wanted or c.id in wanted)]
+
+
 def start_run(
     db: Session, *, set_id: str, payload_case_ids: list[str] | None, actor_user_id: str | None
 ) -> dict[str, Any]:
     test_set = _get_set(db, set_id)
     if test_set.status != "enabled":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="测试集已停用，无法发起执行")
-    wanted = {c for c in (payload_case_ids or []) if c}
-    cases = [c for c in (test_set.cases or []) if c.enabled and (not wanted or c.id in wanted)]
+    cases = _select_run_cases(test_set, payload_case_ids)
     if not cases:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="没有可执行的启用用例")
 
@@ -508,6 +513,62 @@ def start_run(
     db.refresh(run)
     sync_run(db, run)
     return serialize_run(db, run)
+
+
+def start_batch_runs(
+    db: Session, *, sets: list[dict[str, Any]], actor_user_id: str | None
+) -> dict[str, Any]:
+    """跨测试集批量执行：逐集复用 start_run，单集失败不影响其它集。
+
+    逐集校验存在/启用/有可执行用例；无用例记为 skipped（明确说明），
+    停用/不存在/异常记为 failed（汇总错误原因），成功集返回独立 run 摘要。
+    """
+    results: list[dict[str, Any]] = []
+    for selection in sets:
+        set_id = str(selection.get("set_id") or "").strip()
+        case_ids = selection.get("case_ids")
+        item: dict[str, Any] = {
+            "set_id": set_id,
+            "set_name": "",
+            "status": "failed",
+            "run_id": None,
+            "error_message": None,
+            "run": None,
+        }
+        try:
+            if not set_id:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="测试集 ID 不能为空")
+            test_set = _get_set(db, set_id)
+            item["set_name"] = test_set.name or ""
+            if test_set.status != "enabled":
+                item["error_message"] = "测试集已停用，无法发起执行"
+                results.append(item)
+                continue
+            if not _select_run_cases(test_set, case_ids):
+                item["status"] = "skipped"
+                item["error_message"] = "没有可执行的启用用例"
+                results.append(item)
+                continue
+            run_data = start_run(
+                db, set_id=set_id, payload_case_ids=case_ids, actor_user_id=actor_user_id
+            )
+            item["status"] = "success"
+            item["run_id"] = run_data["id"]
+            item["run"] = run_data
+        except HTTPException as exc:
+            item["error_message"] = str(exc.detail)
+        except Exception as exc:  # noqa: BLE001 — 单集失败不阻断其余集
+            db.rollback()
+            item["error_message"] = str(exc)[:500]
+        results.append(item)
+
+    return {
+        "items": results,
+        "total": len(results),
+        "succeeded": sum(1 for r in results if r["status"] == "success"),
+        "skipped": sum(1 for r in results if r["status"] == "skipped"),
+        "failed": sum(1 for r in results if r["status"] == "failed"),
+    }
 
 
 def sync_run(db: Session, run: FlTestSetRun) -> None:

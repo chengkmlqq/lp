@@ -136,6 +136,22 @@ class FlTestRunCreateRequest(BaseModel):
     case_ids: list[str] | None = None
 
 
+FlTestBatchRunItemStatus = Literal["success", "skipped", "failed"]
+
+
+class FlTestBatchRunSetItem(BaseModel):
+    """跨测试集批量执行：单个测试集的选择（case_ids 缺省 = 全部 enabled 用例）。"""
+
+    set_id: str = Field(min_length=1)
+    case_ids: list[str] | None = None
+
+
+class FlTestBatchRunCreateRequest(BaseModel):
+    """跨测试集批量执行请求：一次提交多个测试集，逐个生成独立 run。"""
+
+    sets: list[FlTestBatchRunSetItem] = Field(default_factory=list)
+
+
 class FlTestRunCaseSummary(BaseModel):
     id: str
     run_id: str
@@ -175,6 +191,25 @@ class FlTestRunSummary(BaseModel):
 class FlTestRunListResponse(BaseModel):
     items: list[FlTestRunSummary]
     total: int
+
+
+class FlTestBatchRunItem(BaseModel):
+    """单个测试集的批量执行结果：成功返回 run 摘要，跳过/失败给出原因。"""
+
+    set_id: str
+    set_name: str = ""
+    status: FlTestBatchRunItemStatus
+    run_id: str | None = None
+    error_message: str | None = None
+    run: FlTestRunSummary | None = None
+
+
+class FlTestBatchRunResponse(BaseModel):
+    items: list[FlTestBatchRunItem] = Field(default_factory=list)
+    total: int = 0
+    succeeded: int = 0
+    skipped: int = 0
+    failed: int = 0
 
 
 class FlTestVerdictRequest(BaseModel):

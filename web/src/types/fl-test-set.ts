@@ -114,3 +114,28 @@ export interface FlTestRunListResponse {
   items: FlTestRunSummary[];
   total: number;
 }
+
+/** 跨测试集批量执行（POST /fl-test-sets/runs/batch）。 */
+export type FlTestBatchRunItemStatus = "success" | "skipped" | "failed";
+
+export interface FlTestBatchRunSetItem {
+  set_id: string;
+  case_ids?: string[] | null;
+}
+
+export interface FlTestBatchRunItem {
+  set_id: string;
+  set_name: string;
+  status: FlTestBatchRunItemStatus;
+  run_id: string | null;
+  error_message: string | null;
+  run?: FlTestRunSummary | null;
+}
+
+export interface FlTestBatchRunResponse {
+  items: FlTestBatchRunItem[];
+  total: number;
+  succeeded: number;
+  skipped: number;
+  failed: number;
+}

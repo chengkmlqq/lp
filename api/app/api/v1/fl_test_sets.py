@@ -19,6 +19,8 @@ from ...schemas.fl_test_set import (
     FlTestCaseCreateRequest,
     FlTestCaseListResponse,
     FlTestCaseUpdateRequest,
+    FlTestBatchRunCreateRequest,
+    FlTestBatchRunResponse,
     FlTestRunCreateRequest,
     FlTestRunListResponse,
     FlTestRunSummary,
@@ -41,6 +43,7 @@ from ...services.fl_test_set_service import (
     list_sets,
     rerun_run_case,
     set_verdict,
+    start_batch_runs,
     start_run,
     update_case,
     update_set,
@@ -173,6 +176,21 @@ def start_fl_test_set_run_endpoint(
     """批量发起：逐用例创建并启动防雷计算/改造任务（打测试标记）。"""
     data = start_run(db, set_id=set_id, payload_case_ids=payload.case_ids, actor_user_id=current_user.user.id)
     return FlTestRunSummary(**data)
+
+
+@router.post("/runs/batch", response_model=FlTestBatchRunResponse)
+def batch_fl_test_set_runs_endpoint(
+    payload: FlTestBatchRunCreateRequest,
+    current_user: CurrentUser = Depends(require_any_permission(*_RUN_PERMS)),
+    db: Session = Depends(get_db),
+) -> FlTestBatchRunResponse:
+    """跨测试集批量执行：一次提交多个测试集，逐集生成独立 run 并汇总结果。
+
+    单集不存在/停用/无可执行用例/异常均不影响其它集，结果逐项给出原因。
+    """
+    sets = [item.model_dump() for item in payload.sets]
+    data = start_batch_runs(db, sets=sets, actor_user_id=current_user.user.id)
+    return FlTestBatchRunResponse(**data)
 
 
 @router.get("/{set_id}/runs", response_model=FlTestRunListResponse)
