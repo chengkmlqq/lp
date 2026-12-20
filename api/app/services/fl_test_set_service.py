@@ -933,3 +933,264 @@ def _auto_evaluate(db: Session, case: FlTestSetCase | None, job: FlAnalysisJob) 
     if all(r is True for r in results):
         return "auto_pass", eval_json
     return "pending_manual", eval_json
+
+
+# ─────────────────────────── 测试报告聚合 ───────────────────────────
+
+
+def _report_number(value: Any) -> float | None:
+    """把结果里的数值（含数字字符串）规整为 float，空值返回 None。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            return None
+    return None
+
+
+def _split_case_name(name: str) -> tuple[str, str]:
+    """用例命名 ``{避雷器配置}-{版本}`` → (配置, 版本)；无 ``-`` 时版本留空。"""
+    text = str(name or "").strip()
+    idx = text.rfind("-")
+    if idx <= 0:
+        return text, ""
+    return text[:idx], text[idx + 1 :]
+
+
+def _scene_versions_for_case(
+    db: Session, params: dict[str, Any], job: FlAnalysisJob | None
+) -> dict[str, str]:
+    """四场景资产版本展示串。
+
+    版本组用例：按 asset_id 反查 atp_asset_version.version（钉死版本，与当前生效无关）。
+    生效对照用例：不设版本组，按任务实际命中的资产（result_summary_json）回填并标注 active。
+    """
+    result: dict[str, str] = {}
+    adapter_config = (params or {}).get("adapter_config_json") or {}
+    group = adapter_config.get("model_version_group") if isinstance(adapter_config, dict) else None
+    if isinstance(group, dict) and group:
+        for scene in MODEL_VERSION_GROUP_SCENES:
+            asset_id = str(group.get(scene) or "").strip()
+            asset = get_asset_by_id(db, asset_id) if asset_id else None
+            if asset is None:
+                result[scene] = "—"
+                continue
+            version = str(getattr(asset, "version", "") or "").strip()
+            result[scene] = version or str(getattr(asset, "code", "") or "—")
+        return result
+
+    summary = (job.result_summary_json or {}) if job is not None else {}
+    by_scene: dict[str, str] = {}
+    for model in summary.get("shielding_external_models") or []:
+        if not isinstance(model, dict):
+            continue
+        scene = str(model.get("scene_type") or "").strip().lower()
+        if scene not in MODEL_VERSION_GROUP_SCENES:
+            continue
+        version = str(model.get("version") or "").strip()
+        by_scene[scene] = f"{version}(active)" if version else "active"
+    fanji_version = str(summary.get("external_model_version") or "").strip()
+    if fanji_version:
+        by_scene["fanji"] = f"{fanji_version}(active)"
+    for scene in MODEL_VERSION_GROUP_SCENES:
+        result[scene] = by_scene.get(scene, "—")
+    return result
+
+
+def _case_result_metrics(
+    db: Session, job_id: str | None
+) -> tuple[dict[str, float | None], float | None]:
+    """取用例单塔结果的 A/B/C 相耐雷水平 (kA) 与跳闸率。"""
+    withstand: dict[str, float | None] = {"A": None, "B": None, "C": None}
+    trip_rate: float | None = None
+    if not job_id:
+        return withstand, trip_rate
+    try:
+        # 不按 run_id 过滤：一次 job 即一次运行，重跑会新建 job；
+        # 避免个别历史结果 run_id 缺失时整条用例的指标取不到。
+        rows = list_tower_results(db, job_id=job_id).items
+    except Exception:  # noqa: BLE001  单条用例结果不可读不应中断整份报告
+        return withstand, trip_rate
+    if not rows:
+        return withstand, trip_rate
+    result_json = next(
+        (
+            (row.result_json or {})
+            for row in rows
+            if (row.result_json or {}).get("shielding_phase_withstand_ka")
+            or (row.result_json or {}).get("counterstrike_withstand_ka") is not None
+        ),
+        rows[0].result_json or {},
+    )
+    phases = result_json.get("shielding_phase_withstand_ka") or {}
+    if isinstance(phases, dict):
+        for phase in ("A", "B", "C"):
+            withstand[phase] = _report_number(phases.get(phase) or phases.get(f"{phase}相"))
+    trip_rate = _report_number(result_json.get("shielding_trip_rate"))
+    if trip_rate is None:
+        trip_rate = _report_number(result_json.get("counterstrike_trip_rate"))
+    return withstand, trip_rate
+
+
+def _failure_reason(eval_json: dict[str, Any], error_message: str | None, verdict: str | None) -> str:
+    """失败/待人工原因摘要：评估说明 → 未达标指标 → 任务错误 → 兜底文案。"""
+    comment = str((eval_json or {}).get("comment") or "").strip()
+    if comment:
+        return comment
+    failed_checks = [
+        check
+        for check in ((eval_json or {}).get("checks") or [])
+        if isinstance(check, dict) and check.get("pass") is False
+    ]
+    if failed_checks:
+        parts = []
+        for check in failed_checks[:3]:
+            label = check.get("label") or check.get("key") or "指标"
+            parts.append(f"{label}：期望 {check.get('expect')}，实际 {check.get('actual')}")
+        return "；".join(parts)
+    if error_message and str(error_message).strip():
+        return str(error_message).strip()
+    if verdict == "pending_manual":
+        return "结果与评估标准接近边界或未配置自动判定指标，需人工判定，请查看日志/详情"
+    return "任务执行失败，请查看日志定位"
+
+
+def build_run_report(db: Session, *, run_id: str) -> dict[str, Any]:
+    """聚合一次执行的报告数据：概览 + 元信息 + 用例明细 + 失败/待人工项。
+
+    复用 get_run 的 sync-on-read 与计数口径，逐条用例补充避雷器配置/版本、
+    四场景资产版本、耐雷水平 A/B/C、跳闸率及失败原因。单条用例结果缺失时
+    以「—」展示，不影响其余用例与整份报告生成。
+    """
+    run_data = get_run(db, run_id=run_id)
+    run = _get_run(db, run_id)
+    test_set = run.test_set
+
+    run_cases = {rc.id: rc for rc in (run.run_cases or [])}
+    job_ids = [item["job_id"] for item in run_data["cases"] if item.get("job_id")]
+    jobs: dict[str, FlAnalysisJob] = {}
+    if job_ids:
+        jobs = {
+            job.id: job
+            for job in db.execute(
+                select(FlAnalysisJob).where(FlAnalysisJob.id.in_(job_ids))
+            ).scalars().all()
+        }
+
+    cases: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    voltage_kv: int | None = None
+    tower_type: str | None = None
+    calc_kind: str | None = None
+
+    for index, item in enumerate(run_data["cases"], start=1):
+        run_case = run_cases.get(item["id"])
+        case = run_case.case if run_case is not None else None
+        params = (case.params_json or {}) if case is not None else {}
+        tower = params.get("tower") or {}
+        if voltage_kv is None and tower.get("voltage_kv") is not None:
+            value = _report_number(tower.get("voltage_kv"))
+            voltage_kv = int(value) if value is not None else None
+        if tower_type is None and (tower.get("tower_type") or tower.get("tower_model")):
+            tower_type = str(tower.get("tower_type") or tower.get("tower_model"))
+        if calc_kind is None and case is not None and case.calc_kind:
+            calc_kind = str(case.calc_kind)
+
+        adapter_config = params.get("adapter_config_json") or {}
+        name_config, name_version = _split_case_name(item.get("case_name") or "")
+        explicit_config = (
+            str(adapter_config.get("arrester_config") or "").strip()
+            if isinstance(adapter_config, dict)
+            else ""
+        )
+
+        job = jobs.get(item.get("job_id") or "")
+        withstand, trip_rate = _case_result_metrics(db, item.get("job_id"))
+        verdict = item.get("verdict")
+        status = item.get("status") or "pending"
+        error_message = item.get("error_message")
+        eval_json = item.get("eval_json") or {}
+
+        reason: str | None = None
+        if verdict in _FAIL_VERDICTS or status == "failed":
+            reason = _failure_reason(eval_json, error_message, verdict)
+            failures.append(
+                {
+                    "run_case_id": item["id"],
+                    "case_name": item.get("case_name") or "",
+                    "kind": "failed",
+                    "reason": reason,
+                    "job_id": item.get("job_id"),
+                }
+            )
+        elif verdict == "pending_manual":
+            reason = _failure_reason(eval_json, error_message, verdict)
+            failures.append(
+                {
+                    "run_case_id": item["id"],
+                    "case_name": item.get("case_name") or "",
+                    "kind": "pending_manual",
+                    "reason": reason,
+                    "job_id": item.get("job_id"),
+                }
+            )
+
+        cases.append(
+            {
+                "index": index,
+                "case_id": item.get("case_id") or "",
+                "run_case_id": item["id"],
+                "case_name": item.get("case_name") or "",
+                "job_id": item.get("job_id"),
+                "arrester_config": explicit_config or name_config,
+                "version": name_version,
+                "scene_asset_versions": _scene_versions_for_case(db, params, job),
+                "withstand_ka": withstand,
+                "trip_rate": trip_rate,
+                "verdict": verdict,
+                "status": status,
+                "error_message": error_message,
+                "failure_reason": reason,
+            }
+        )
+
+    total = run_data.get("total_cases") or 0
+    passed = run_data.get("passed_cases") or 0
+    overview = {
+        "total": total,
+        "passed": passed,
+        "failed": run_data.get("failed_cases") or 0,
+        "pending_manual": run_data.get("pending_manual_cases") or 0,
+        "pass_rate": round(passed * 100 / total, 1) if total else 0.0,
+    }
+    generated_at = utcnow()
+    meta = {
+        "set_id": run.set_id,
+        "set_name": (test_set.name if test_set is not None else "") or "",
+        "category": (test_set.category if test_set is not None else "") or "fl_calc",
+        "calc_kind": calc_kind,
+        "voltage_kv": voltage_kv,
+        "tower_type": tower_type,
+        "scenarios": list(MODEL_VERSION_GROUP_SCENES),
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "duration_ms": run.duration_ms,
+        "generated_at": generated_at,
+        "note": "版本组用例指定四场景资产版本，无视当前生效版本；生效对照用例不设版本组，按系统自动选模。",
+    }
+    return {
+        "run_id": run_id,
+        "report_id": f"RPT-{generated_at.strftime('%Y%m%d')}-{run_id[:6].upper()}",
+        "status": run.status,
+        "overview": overview,
+        "meta": meta,
+        "cases": cases,
+        "failures": failures,
+    }

@@ -110,6 +110,11 @@ export function FlTestSetTab() {
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
   const [batchResult, setBatchResult] = useState<FlTestBatchRunResponse | null>(null);
   const [runDrawerId, setRunDrawerId] = useState<string | null>(null);
+  // 测试报告导出 HTML 的「日志/详情」链接通过 ?runId= 定位到具体执行，打开详情抽屉。
+  useEffect(() => {
+    const runId = new URLSearchParams(window.location.search).get("runId");
+    if (runId) setRunDrawerId(runId);
+  }, []);
   const [form] = Form.useForm();
   const [tableScrollY, setTableScrollY] = useState(TABLE_MIN_SCROLL_Y);
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);

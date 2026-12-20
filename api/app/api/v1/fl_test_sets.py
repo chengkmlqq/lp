@@ -23,6 +23,7 @@ from ...schemas.fl_test_set import (
     FlTestBatchRunResponse,
     FlTestRunCreateRequest,
     FlTestRunListResponse,
+    FlTestRunReportResponse,
     FlTestRunSummary,
     FlTestSetCreateRequest,
     FlTestSetListResponse,
@@ -32,6 +33,7 @@ from ...schemas.fl_test_set import (
 )
 from ...services.fl_test_set_service import (
     _get_case,
+    build_run_report,
     cancel_run,
     create_case,
     create_set,
@@ -215,6 +217,20 @@ def get_fl_test_set_run_endpoint(
     """执行批次详情：用例级任务状态 + 评估结论。"""
     data = get_run(db, run_id=run_id)
     return FlTestRunSummary(**data)
+
+
+@router.get("/runs/{run_id}/report", response_model=FlTestRunReportResponse)
+def get_fl_test_set_run_report_endpoint(
+    run_id: str,
+    _: CurrentUser = Depends(require_any_permission(*_READ_PERMS)),
+    db: Session = Depends(get_db),
+) -> FlTestRunReportResponse:
+    """测试报告数据：聚合 run + case + 逐塔结果 + 资产版本，输出统一 JSON。
+
+    在线报告视图与「导出 HTML」共用本接口，保证两处数据口径一致。
+    """
+    data = build_run_report(db, run_id=run_id)
+    return FlTestRunReportResponse(**data)
 
 
 @router.post("/runs/{run_id}/cancel", response_model=FlTestRunSummary)

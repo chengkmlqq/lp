@@ -23,6 +23,7 @@ import {
   Space,
   Spin,
   Table,
+  Tabs,
   Typography,
 } from "antd";
 import { CheckOutlined, CloseOutlined, FileTextOutlined, RedoOutlined, StopOutlined } from "@ant-design/icons";
@@ -34,7 +35,8 @@ import { fetchWithAuth, readApiError } from "@/lib/api";
 import { JobDetailTabView } from "@/components/fl-analysis/job-detail-tab-view";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import type { FlAnalysisJobDetail } from "@/types/auth";
-import type { FlTestRunCaseSummary, FlTestRunSummary } from "@/types/fl-test-set";
+import type { FlTestReportCase, FlTestRunCaseSummary, FlTestRunSummary } from "@/types/fl-test-set";
+import { FlTestRunReportView } from "@/components/fl-test-sets/fl-test-run-report";
 import { formatDateTime } from "@/lib/datetime";
 import { FlTestJobStatusTag, FlTestRunStatusTag, FlTestVerdictTag } from "@/components/fl-test-sets/fl-test-set-tab";
 
@@ -72,6 +74,7 @@ export function FlTestRunDrawer({
   const { modal: modalApi, message: messageApi } = App.useApp();
   const queryClient = useQueryClient();
   const [expandedRowKey, setExpandedRowKey] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState("cases");
 
   const canRun = hasPermission("fl.start") || hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
   const canJudge = hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
@@ -90,7 +93,7 @@ export function FlTestRunDrawer({
 
   /** 用例行「日志」：先由 job_id 取详情拿到 celery task_id，再打开统一日志抽屉。 */
   const openCaseLog = useCallback(
-    async (row: FlTestRunCaseSummary) => {
+    async (row: Pick<FlTestReportCase, "case_name" | "job_id">) => {
       if (!row.job_id) return;
       try {
         const job = await queryClient.fetchQuery({
@@ -110,6 +113,12 @@ export function FlTestRunDrawer({
     },
     [queryClient, modalApi, t],
   );
+
+  /** 测试报告「详情」：切回用例明细页签并展开对应用例的防雷计算结果。 */
+  const openReportDetail = useCallback((row: Pick<FlTestReportCase, "run_case_id">) => {
+    setActiveTab("cases");
+    setExpandedRowKey(row.run_case_id);
+  }, []);
 
   const runQuery = useQuery({
     queryKey: ["/api/v1/fl-test-sets/runs", runId],
@@ -267,40 +276,63 @@ export function FlTestRunDrawer({
         {!run ? (
           <Spin />
         ) : (
-          <>
-            <Descriptions size="small" column={4} style={{ marginBottom: 12 }}>
-              <Descriptions.Item label={t("状态")}>
-                <FlTestRunStatusTag status={run.status} />
-              </Descriptions.Item>
-              <Descriptions.Item label={t("进度")}>
-                {run.finished_cases}/{run.total_cases}
-              </Descriptions.Item>
-              <Descriptions.Item label={t("通过")}>{run.passed_cases}</Descriptions.Item>
-              <Descriptions.Item label={t("失败")}>{run.failed_cases}</Descriptions.Item>
-              <Descriptions.Item label={t("待人工")}>{run.pending_manual_cases}</Descriptions.Item>
-              <Descriptions.Item label={t("发起时间")}>{formatDateTime(run.create_date)}</Descriptions.Item>
-              <Descriptions.Item label={t("耗时")}>{formatDuration(run.duration_ms)}</Descriptions.Item>
-            </Descriptions>
-            <Table<FlTestRunCaseSummary>
-              rowKey="id"
-              size="small"
-              columns={columns}
-              dataSource={cases}
-              loading={runQuery.isLoading}
-              pagination={false}
-              expandable={{
-                expandedRowKeys: expandedRowKey ? [expandedRowKey] : [],
-                onExpandedRowsChange: (keys: readonly Key[]) =>
-                  setExpandedRowKey(keys.length ? String(keys[keys.length - 1]) : null),
-                expandedRowRender: (row) =>
-                  row.job_id ? (
-                    <CaseJobDetail jobId={row.job_id} canReadLogs={canReadLogs} onOpenLog={openLogViewer} />
-                  ) : null,
-                rowExpandable: (row) => !!row.job_id,
-              }}
-              locale={{ emptyText: <Empty description={t("没有用例执行记录")} /> }}
-            />
-          </>
+          <Tabs
+            activeKey={activeTab}
+            onChange={setActiveTab}
+            items={[
+              {
+                key: "cases",
+                label: t("用例明细"),
+                children: (
+                  <>
+                    <Descriptions size="small" column={4} style={{ marginBottom: 12 }}>
+                      <Descriptions.Item label={t("状态")}>
+                        <FlTestRunStatusTag status={run.status} />
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t("进度")}>
+                        {run.finished_cases}/{run.total_cases}
+                      </Descriptions.Item>
+                      <Descriptions.Item label={t("通过")}>{run.passed_cases}</Descriptions.Item>
+                      <Descriptions.Item label={t("失败")}>{run.failed_cases}</Descriptions.Item>
+                      <Descriptions.Item label={t("待人工")}>{run.pending_manual_cases}</Descriptions.Item>
+                      <Descriptions.Item label={t("发起时间")}>{formatDateTime(run.create_date)}</Descriptions.Item>
+                      <Descriptions.Item label={t("耗时")}>{formatDuration(run.duration_ms)}</Descriptions.Item>
+                    </Descriptions>
+                    <Table<FlTestRunCaseSummary>
+                      rowKey="id"
+                      size="small"
+                      columns={columns}
+                      dataSource={cases}
+                      loading={runQuery.isLoading}
+                      pagination={false}
+                      expandable={{
+                        expandedRowKeys: expandedRowKey ? [expandedRowKey] : [],
+                        onExpandedRowsChange: (keys: readonly Key[]) =>
+                          setExpandedRowKey(keys.length ? String(keys[keys.length - 1]) : null),
+                        expandedRowRender: (row) =>
+                          row.job_id ? (
+                            <CaseJobDetail jobId={row.job_id} canReadLogs={canReadLogs} onOpenLog={openLogViewer} />
+                          ) : null,
+                        rowExpandable: (row) => !!row.job_id,
+                      }}
+                      locale={{ emptyText: <Empty description={t("没有用例执行记录")} /> }}
+                    />
+                  </>
+                ),
+              },
+              {
+                key: "report",
+                label: t("测试报告"),
+                children: runId ? (
+                  <FlTestRunReportView
+                    runId={runId}
+                    onOpenLog={openCaseLog}
+                    onOpenDetail={openReportDetail}
+                  />
+                ) : null,
+              },
+            ]}
+          />
         )}
       </Drawer>
       <TaskLogViewerDrawer
