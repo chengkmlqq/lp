@@ -114,3 +114,88 @@ export interface FlTestRunListResponse {
   items: FlTestRunSummary[];
   total: number;
 }
+
+/** 跨测试集批量执行（POST /fl-test-sets/runs/batch）。 */
+export type FlTestBatchRunItemStatus = "success" | "skipped" | "failed";
+
+export interface FlTestBatchRunSetItem {
+  set_id: string;
+  case_ids?: string[] | null;
+}
+
+export interface FlTestBatchRunItem {
+  set_id: string;
+  set_name: string;
+  status: FlTestBatchRunItemStatus;
+  run_id: string | null;
+  error_message: string | null;
+  run?: FlTestRunSummary | null;
+}
+
+export interface FlTestBatchRunResponse {
+  items: FlTestBatchRunItem[];
+  total: number;
+  succeeded: number;
+  skipped: number;
+  failed: number;
+}
+
+/** 测试报告（GET /fl-test-sets/runs/{run_id}/report）。 */
+
+export interface FlTestReportOverview {
+  total: number;
+  passed: number;
+  failed: number;
+  pending_manual: number;
+  pass_rate: number;
+}
+
+export interface FlTestReportMeta {
+  set_id: string;
+  set_name: string;
+  category: string;
+  calc_kind: string | null;
+  voltage_kv: number | null;
+  tower_type: string | null;
+  scenarios: string[];
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+  generated_at: string;
+  note: string | null;
+}
+
+export interface FlTestReportCase {
+  index: number;
+  case_id: string;
+  run_case_id: string;
+  case_name: string;
+  job_id: string | null;
+  arrester_config: string;
+  version: string;
+  scene_asset_versions: Record<string, string>;
+  withstand_ka: Record<string, number | null>;
+  trip_rate: number | null;
+  verdict: string | null;
+  status: string;
+  error_message: string | null;
+  failure_reason: string | null;
+}
+
+export interface FlTestReportFailure {
+  run_case_id: string;
+  case_name: string;
+  kind: "failed" | "pending_manual";
+  reason: string;
+  job_id: string | null;
+}
+
+export interface FlTestRunReport {
+  run_id: string;
+  report_id: string;
+  status: string;
+  overview: FlTestReportOverview;
+  meta: FlTestReportMeta;
+  cases: FlTestReportCase[];
+  failures: FlTestReportFailure[];
+}

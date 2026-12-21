@@ -19,8 +19,11 @@ from ...schemas.fl_test_set import (
     FlTestCaseCreateRequest,
     FlTestCaseListResponse,
     FlTestCaseUpdateRequest,
+    FlTestBatchRunCreateRequest,
+    FlTestBatchRunResponse,
     FlTestRunCreateRequest,
     FlTestRunListResponse,
+    FlTestRunReportResponse,
     FlTestRunSummary,
     FlTestSetCreateRequest,
     FlTestSetListResponse,
@@ -30,6 +33,7 @@ from ...schemas.fl_test_set import (
 )
 from ...services.fl_test_set_service import (
     _get_case,
+    build_run_report,
     cancel_run,
     create_case,
     create_set,
@@ -41,6 +45,7 @@ from ...services.fl_test_set_service import (
     list_sets,
     rerun_run_case,
     set_verdict,
+    start_batch_runs,
     start_run,
     update_case,
     update_set,
@@ -175,6 +180,21 @@ def start_fl_test_set_run_endpoint(
     return FlTestRunSummary(**data)
 
 
+@router.post("/runs/batch", response_model=FlTestBatchRunResponse)
+def batch_fl_test_set_runs_endpoint(
+    payload: FlTestBatchRunCreateRequest,
+    current_user: CurrentUser = Depends(require_any_permission(*_RUN_PERMS)),
+    db: Session = Depends(get_db),
+) -> FlTestBatchRunResponse:
+    """跨测试集批量执行：一次提交多个测试集，逐集生成独立 run 并汇总结果。
+
+    单集不存在/停用/无可执行用例/异常均不影响其它集，结果逐项给出原因。
+    """
+    sets = [item.model_dump() for item in payload.sets]
+    data = start_batch_runs(db, sets=sets, actor_user_id=current_user.user.id)
+    return FlTestBatchRunResponse(**data)
+
+
 @router.get("/{set_id}/runs", response_model=FlTestRunListResponse)
 def list_fl_test_set_runs_endpoint(
     set_id: str,
@@ -197,6 +217,20 @@ def get_fl_test_set_run_endpoint(
     """执行批次详情：用例级任务状态 + 评估结论。"""
     data = get_run(db, run_id=run_id)
     return FlTestRunSummary(**data)
+
+
+@router.get("/runs/{run_id}/report", response_model=FlTestRunReportResponse)
+def get_fl_test_set_run_report_endpoint(
+    run_id: str,
+    _: CurrentUser = Depends(require_any_permission(*_READ_PERMS)),
+    db: Session = Depends(get_db),
+) -> FlTestRunReportResponse:
+    """测试报告数据：聚合 run + case + 逐塔结果 + 资产版本，输出统一 JSON。
+
+    在线报告视图与「导出 HTML」共用本接口，保证两处数据口径一致。
+    """
+    data = build_run_report(db, run_id=run_id)
+    return FlTestRunReportResponse(**data)
 
 
 @router.post("/runs/{run_id}/cancel", response_model=FlTestRunSummary)

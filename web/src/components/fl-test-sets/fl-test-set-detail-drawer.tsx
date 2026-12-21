@@ -699,9 +699,6 @@ function FlTestCaseModal({
   const isTongtiao = (Form.useWatch("calc_kind", form) ?? "normal") === "tongtiao";
   const watchedVoltage = Form.useWatch("voltage_kv", form);
   const watchedTowerType = Form.useWatch("tower_type", form);
-  // 由历史任务转换的回归用例绑定真实线路（非 FLTC- 托管线路），杆塔快照仅供展示
-  const boundRealLine =
-    !!editingCase?.line_code && !editingCase.line_code.startsWith("FLTC-");
 
   useEffect(() => {
     if (!open) return;
@@ -771,10 +768,8 @@ function FlTestCaseModal({
       const params: Record<string, unknown> = {
         ...prevParams,
         external_adapter: values.external_adapter ?? prevParams.external_adapter ?? "wine",
-        // 绑定真实线路的用例：杆塔参数只读，保存时原样保留快照，不按表单值覆盖
-        tower: boundRealLine
-          ? (prevParams.tower ?? {})
-          : pickFilled(values, [...TOWER_FORM_FIELDS, ...SIM_OVERRIDE_FIELDS]),
+        // LP-268：所有用例统一按表单塔参数保存，保存即生效（无只读分支）
+        tower: pickFilled(values, [...TOWER_FORM_FIELDS, ...SIM_OVERRIDE_FIELDS]),
         execution_options_json: {
           ...(editingCase ? {} : EXEC_DEFAULTS),
           ...prevExec,
@@ -872,15 +867,6 @@ function FlTestCaseModal({
                 label: t("杆塔参数"),
                 children: (
                   <>
-                    {boundRealLine && (
-                      <Alert
-                        type="info"
-                        showIcon
-                        style={{ marginBottom: 12 }}
-                        message={t("杆塔参数为绑定线路的只读展示")}
-                        description={t("该用例由历史任务转换，绑定真实线路与杆塔；此处修改不会改变计算载体，回归仍按原线路执行。")}
-                      />
-                    )}
                     <Typography.Text strong>{t("基本信息")}</Typography.Text>
                     <Row gutter={12} className="mt-2">
                       <Col span={12}>
@@ -1009,9 +995,7 @@ function FlTestCaseModal({
                       </Col>
                     </Row>
                     <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-                      {boundRealLine
-                        ? `此用例由历史任务转换，绑定真实线路 ${editingCase?.line_code ?? ""}；杆塔参数取自该线路，仅供查看，保存不会改变计算载体。`
-                        : t("用例自带杆塔参数与计算参数，无需再准备测试线路和测试塔；保存后系统按表单快照托管一基计算塔。")}
+                      {t("用例自带杆塔参数与计算参数，无需再准备测试线路和测试塔；保存后系统按表单快照托管一基计算塔。")}
                     </Typography.Paragraph>
                     {isTongtiao ? (
                       <Typography.Paragraph type="secondary">

@@ -14,6 +14,7 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   Empty,
   Form,
   Input,
@@ -35,6 +36,7 @@ import {
   EditOutlined,
   ExperimentOutlined,
   FileTextOutlined,
+  PlayCircleOutlined,
   PlusOutlined,
   SearchOutlined,
   SettingOutlined,
@@ -48,9 +50,16 @@ import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { useAuth } from "@/components/auth-provider";
 import { fetchWithAuth, readApiError } from "@/lib/api";
-import type { FlTestSetCategory, FlTestSetListResponse, FlTestSetSummary } from "@/types/fl-test-set";
+import type {
+  FlTestBatchRunItem,
+  FlTestBatchRunResponse,
+  FlTestSetCategory,
+  FlTestSetListResponse,
+  FlTestSetSummary,
+} from "@/types/fl-test-set";
 import { formatDateTime } from "@/lib/datetime";
 import { FlTestSetDetailDrawer } from "@/components/fl-test-sets/fl-test-set-detail-drawer";
+import { FlTestRunDrawer } from "@/components/fl-test-sets/fl-test-run-drawer";
 
 const LIST_TAB_KEY = "list";
 const TABLE_MIN_SCROLL_Y = 180;
@@ -97,6 +106,15 @@ export function FlTestSetTab() {
   const [editingSet, setEditingSet] = useState<FlTestSetSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailSet, setDetailSet] = useState<FlTestSetSummary | null>(null);
+  // 跨测试集批量执行：列表页多选 + 结果摘要 + run 详情入口
+  const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
+  const [batchResult, setBatchResult] = useState<FlTestBatchRunResponse | null>(null);
+  const [runDrawerId, setRunDrawerId] = useState<string | null>(null);
+  // 测试报告导出 HTML 的「日志/详情」链接通过 ?runId= 定位到具体执行，打开详情抽屉。
+  useEffect(() => {
+    const runId = new URLSearchParams(window.location.search).get("runId");
+    if (runId) setRunDrawerId(runId);
+  }, []);
   const [form] = Form.useForm();
   const [tableScrollY, setTableScrollY] = useState(TABLE_MIN_SCROLL_Y);
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -105,6 +123,7 @@ export function FlTestSetTab() {
     hasPermission("line.read") || hasPermission("line.manage") || hasPermission("atp.read") || hasPermission("atp.run") || hasPermission("atp.manage");
   const canManage = hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
   const canDelete = hasPermission("fl.delete") || hasPermission("line.manage") || hasPermission("atp.manage");
+  const canRun = hasPermission("fl.start") || hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
 
   const listPath = useMemo(() => {
     const params = new URLSearchParams();
@@ -169,6 +188,33 @@ export function FlTestSetTab() {
     },
     onError: (error: Error) => modalApi.error({ title: t("删除测试集失败"), content: error.message }),
   });
+
+  const batchRunMutation = useMutation({
+    mutationFn: async () => {
+      const response = await fetchWithAuth("/api/v1/fl-test-sets/runs/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          // 列表页不按用例筛选：case_ids 缺省 = 各集全部 enabled 用例
+          sets: selectedSetIds.map((setId) => ({ set_id: setId, case_ids: null })),
+        }),
+      });
+      if (!response.ok) throw new Error(await readApiError(response));
+      return (await response.json()) as FlTestBatchRunResponse;
+    },
+    onSuccess: (result) => {
+      setBatchResult(result);
+      setSelectedSetIds([]);
+      invalidate();
+    },
+    onError: (error: Error) => modalApi.error({ title: t("批量执行失败"), content: error.message }),
+  });
+
+  const toggleSetSelection = (setId: string, checked: boolean) => {
+    setSelectedSetIds((prev) =>
+      checked ? Array.from(new Set([...prev, setId])) : prev.filter((id) => id !== setId),
+    );
+  };
 
   const openCreate = () => {
     setEditingSet(null);
@@ -358,11 +404,24 @@ export function FlTestSetTab() {
         className="modo-page-tabs"
         activeKey={LIST_TAB_KEY}
         tabBarExtraContent={
-          canManage ? (
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              {t("新建测试集")}
-            </Button>
-          ) : null
+          <Space size={8}>
+            {canRun ? (
+              <Button
+                icon={<PlayCircleOutlined />}
+                disabled={selectedSetIds.length === 0 || batchRunMutation.isPending}
+                loading={batchRunMutation.isPending}
+                title={selectedSetIds.length === 0 ? t("请先勾选要执行的测试集") : undefined}
+                onClick={() => batchRunMutation.mutate()}
+              >
+                {t("批量执行")}{selectedSetIds.length ? ` (${selectedSetIds.length})` : ""}
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                {t("新建测试集")}
+              </Button>
+            ) : null}
+          </Space>
         }
         items={[
           {
@@ -463,6 +522,9 @@ export function FlTestSetTab() {
                                 set={item}
                                 canManage={canManage}
                                 canDelete={canDelete}
+                                selectable={canRun && item.status === "enabled"}
+                                selected={selectedSetIds.includes(item.id)}
+                                onSelect={(checked) => toggleSetSelection(item.id, checked)}
                                 onOpen={(row) => setDetailSet(row)}
                                 onEdit={openEdit}
                                 onDelete={confirmDelete}
@@ -488,6 +550,11 @@ export function FlTestSetTab() {
                           columns={columns}
                           dataSource={items}
                           loading={setsQuery.isFetching}
+                          rowSelection={{
+                            selectedRowKeys: selectedSetIds,
+                            getCheckboxProps: (row) => ({ disabled: row.status === "disabled" }),
+                            onChange: (keys) => setSelectedSetIds(keys.map(String)),
+                          }}
                           sticky
                           pagination={false}
                           scroll={{ y: tableScrollY, x: 1080 }}
@@ -556,6 +623,88 @@ export function FlTestSetTab() {
         open={!!detailSet}
         onClose={() => setDetailSet(null)}
       />
+
+      <Modal
+        title={t("批量执行结果")}
+        open={!!batchResult}
+        onCancel={() => setBatchResult(null)}
+        width={760}
+        footer={<Button type="primary" onClick={() => setBatchResult(null)}>{t("知道了")}</Button>}
+      >
+        {batchResult ? (
+          <>
+            <Alert
+              type={batchResult.failed > 0 ? "warning" : "success"}
+              showIcon
+              style={{ marginBottom: 12 }}
+              message={
+                <Space size={6} wrap>
+                  <span>{t("共提交")} {batchResult.total} {t("个测试集")}</span>
+                  <Tag color="success">{t("成功")} {batchResult.succeeded}</Tag>
+                  <Tag color="warning">{t("跳过")} {batchResult.skipped}</Tag>
+                  <Tag color="error">{t("失败")} {batchResult.failed}</Tag>
+                </Space>
+              }
+            />
+            <Table<FlTestBatchRunItem>
+              rowKey={(row) => `${row.set_id}-${row.status}-${row.run_id ?? ""}`}
+              size="small"
+              dataSource={batchResult.items}
+              pagination={false}
+              columns={[
+                {
+                  title: t("测试集"),
+                  dataIndex: "set_name",
+                  render: (name: string, row) => name || row.set_id,
+                },
+                {
+                  title: t("结果"),
+                  dataIndex: "status",
+                  width: 90,
+                  render: (status: string) => {
+                    const map: Record<string, { color: string; label: string }> = {
+                      success: { color: "success", label: t("已执行") },
+                      skipped: { color: "warning", label: t("已跳过") },
+                      failed: { color: "error", label: t("失败") },
+                    };
+                    const item = map[status] ?? { color: "default", label: status };
+                    return <Tag color={item.color}>{item.label}</Tag>;
+                  },
+                },
+                {
+                  title: t("说明"),
+                  dataIndex: "error_message",
+                  render: (msg: string | null) => (
+                    <Typography.Text type="secondary">{msg || "-"}</Typography.Text>
+                  ),
+                },
+                {
+                  title: t("操作"),
+                  key: "actions",
+                  width: 100,
+                  render: (_: unknown, row) =>
+                    row.run_id ? (
+                      <Button
+                        size="small"
+                        type="link"
+                        onClick={() => {
+                          setBatchResult(null);
+                          setRunDrawerId(row.run_id);
+                        }}
+                      >
+                        {t("查看结果")}
+                      </Button>
+                    ) : (
+                      <Typography.Text type="secondary">-</Typography.Text>
+                    ),
+                },
+              ]}
+              locale={{ emptyText: <Empty description={t("无执行结果")} /> }}
+            />
+          </>
+        ) : null}
+      </Modal>
+      <FlTestRunDrawer runId={runDrawerId} open={!!runDrawerId} onClose={() => setRunDrawerId(null)} />
     </div>
   );
 }
@@ -564,12 +713,25 @@ interface FlTestSetCardProps {
   set: FlTestSetSummary;
   canManage: boolean;
   canDelete: boolean;
+  selectable: boolean;
+  selected: boolean;
+  onSelect: (checked: boolean) => void;
   onOpen: (set: FlTestSetSummary) => void;
   onEdit: (set: FlTestSetSummary) => void;
   onDelete: (set: FlTestSetSummary) => void;
 }
 
-function FlTestSetCard({ set, canManage, canDelete, onOpen, onEdit, onDelete }: FlTestSetCardProps) {
+function FlTestSetCard({
+  set,
+  canManage,
+  canDelete,
+  selectable,
+  selected,
+  onSelect,
+  onOpen,
+  onEdit,
+  onDelete,
+}: FlTestSetCardProps) {
   const { t } = useI18n();
   return (
     <Card
@@ -591,6 +753,15 @@ function FlTestSetCard({ set, canManage, canDelete, onOpen, onEdit, onDelete }: 
     >
       <div className="flex flex-col">
         <div className="admin-fl-test-sets-set-card-title flex items-center gap-2 px-4 py-3">
+          {selectable ? (
+            <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+              <Checkbox
+                checked={selected}
+                onChange={(event) => onSelect(event.target.checked)}
+                aria-label={t("选择测试集")}
+              />
+            </span>
+          ) : null}
           <ExperimentOutlined className="text-base text-gray-500" />
           <Typography.Text strong className="truncate flex-1">{set.name}</Typography.Text>
           <Tag color={set.category === "retrofit" ? "teal" : "blue"} className="shrink-0">
