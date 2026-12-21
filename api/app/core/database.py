@@ -1514,6 +1514,36 @@ def rename_wind_data_prep_menu(db) -> bool:  # noqa: ANN001
     return bool(result.rowcount)
 
 
+# 2026-12-21：风电两个计算菜单展示名对齐需求方口径（code / 权限码 / 路由不变）。
+_WIND_CALC_MENU_RENAMES: dict[str, tuple[str, str]] = {
+    "admin.wind_farm_calc": ("风电场计算", "风电场机组雷击风险评估"),
+    "admin.wind_turbine_calc": ("单风机计算", "单机叶片雷击防护失效概率评估"),
+}
+
+
+def rename_wind_calc_menus(db) -> bool:  # noqa: ANN001
+    """把「风电场计算」「单风机计算」菜单改名为新的评估口径名称。
+
+    幂等：仅更新 code 命中且仍为旧名的行；已是新名或已被手工改名则不触碰。
+    与迁移 054/055 等价，挂在启动链路保证已部署环境升级后无需手工执行 SQL 也能生效。
+    模块内部标识（code / 权限码 / API 前缀 / 表名 / 任务名）保持不变。
+    """
+    from sqlalchemy import update  # noqa: PLC0415
+
+    from ..models.menu import Menu  # noqa: PLC0415
+
+    changed = False
+    for code, (old_name, new_name) in _WIND_CALC_MENU_RENAMES.items():
+        result = db.execute(
+            update(Menu)
+            .where(Menu.code == code)
+            .where(Menu.name == old_name)
+            .values(name=new_name)
+        )
+        changed = bool(result.rowcount) or changed
+    return changed
+
+
 # LP-146：ZV 四参数中三段波阻抗的展示名对齐文档/需求方口径（code 与绑定不变）。
 _ZV_PARAM_NAME_RENAMES: dict[str, tuple[str, str]] = {
     "tower_z_1": ("塔材波阻抗1", "主材波阻抗"),
@@ -1625,6 +1655,17 @@ def _auto_seed_baseline() -> None:
                 except Exception:  # noqa: BLE001
                     db.rollback()
                     logger.debug("wind data prep menu rename skipped", exc_info=True)
+                # 2026-12-21：风电计算菜单改名（幂等），保证已部署环境升级后显示新名称。
+                try:
+                    if rename_wind_calc_menus(db):
+                        db.commit()
+                        logger.info(
+                            "renamed wind calc menus to "
+                            "'风电场机组雷击风险评估' / '单机叶片雷击防护失效概率评估'"
+                        )
+                except Exception:  # noqa: BLE001
+                    db.rollback()
+                    logger.debug("wind calc menu rename skipped", exc_info=True)
                 # LP-146：存量 ZV 波阻抗参数定义改名（幂等），保证已部署库显示新名称。
                 try:
                     if rename_zv_impedance_param_definitions(db):

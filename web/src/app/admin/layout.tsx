@@ -190,7 +190,8 @@ function buildSubMenuSections(children: MenuTreeItem[]): SubMenuSection[] {
 /** 两个不同数据集在英文下都叫 Ground Flash Density Statistics，加短后缀消歧，避免重复入口。 */
 const RAIL_DUPLICATE_LABELS: Record<string, { zh: string; en: string }> = {
   "admin.lightning_distribution": { zh: "地闪密度·线路", en: "Flash Density: Lines" },
-  "admin.wind_lightning_density": { zh: "地闪密度·风电", en: "Flash Density: Wind" },
+  // 2026-12-21：风电地闪密度菜单名对齐需求方口径（DB 名称同为「地闪密度统计」）
+  "admin.wind_lightning_density": { zh: "地闪密度统计", en: "Flash Density: Wind" },
 };
 
 function railLabel(

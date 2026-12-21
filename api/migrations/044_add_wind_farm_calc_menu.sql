@@ -12,7 +12,7 @@ SELECT 'wind_farm_calc.manage', 'Create and manage wind-farm calculation jobs'
 WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'wind_farm_calc.manage');
 
 INSERT INTO menus (code, name, path, icon, parent_id, type, sort_order, status, visible, cacheable, component, permission_code)
-SELECT 'admin.wind_farm_calc', '风电场计算', '/admin/wind-farm-calc', 'ThunderboltOutlined', NULL, 'menu', 47, 'enabled', TRUE, FALSE, NULL, 'wind_farm_calc.read'
+SELECT 'admin.wind_farm_calc', '风电场机组雷击风险评估', '/admin/wind-farm-calc', 'ThunderboltOutlined', NULL, 'menu', 47, 'enabled', TRUE, FALSE, NULL, 'wind_farm_calc.read'
 WHERE NOT EXISTS (SELECT 1 FROM menus WHERE code = 'admin.wind_farm_calc');
 
 INSERT INTO role_menus (role_id, menu_id)

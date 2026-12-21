@@ -3550,7 +3550,9 @@ export const EN_DICT: Record<string, string> = {
   "线路管理": "Power Lines",
   "数据导入": "Data import",
   "风电场计算": "Wind Farm Calculation",
+  "风电场机组雷击风险评估": "Wind Farm Turbine Lightning Risk Assessment",
   "单风机计算": "Wind Turbine Calculation",
+  "单机叶片雷击防护失效概率评估": "Blade Lightning Protection Failure Probability Assessment",
   "等 {count} 个": "and {count} more",
 }
 
@@ -3565,6 +3567,8 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "admin.lightning_distribution": "Ground Flash Density Statistics",
   "admin.wind_lightning_density": "Ground Flash Density Statistics",
   "admin.wind_data_prep": "Data import",
+  "admin.wind_farm_calc": "Wind Farm Turbine Lightning Risk Assessment",
+  "admin.wind_turbine_calc": "Blade Lightning Protection Failure Probability Assessment",
   "admin.lightning_retrofit": "Lightning Retrofit",
   "admin.docs_view": "Docs",
   "admin.basic_data": "Master Data",

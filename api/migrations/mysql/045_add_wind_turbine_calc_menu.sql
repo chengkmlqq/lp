@@ -13,7 +13,7 @@ FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE code = 'wind_turbine_calc.manage');
 
 INSERT INTO menus (code, name, path, icon, parent_id, type, sort_order, status, visible, cacheable, component, permission_code)
-SELECT 'admin.wind_turbine_calc', '单风机计算', '/admin/wind-turbine-calc', 'ThunderboltFilled', NULL, 'menu', 48, 'enabled', TRUE, FALSE, NULL, 'wind_turbine_calc.read'
+SELECT 'admin.wind_turbine_calc', '单机叶片雷击防护失效概率评估', '/admin/wind-turbine-calc', 'ThunderboltFilled', NULL, 'menu', 48, 'enabled', TRUE, FALSE, NULL, 'wind_turbine_calc.read'
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM menus WHERE code = 'admin.wind_turbine_calc');
 
