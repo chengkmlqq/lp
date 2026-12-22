@@ -526,8 +526,8 @@ body {
 
 /* ═══════════════════════════════════════════════════════════
  * 双列侧边导航（迁移自 kb_compilation：对齐 MODO narrow 菜单）
- * 第一列 116px 一级方块卡（图标上/文字下，最小 60px 高、radius 8、
- * 选中 fill-2 #EFF4F9 + 图标主色；kb 原为 80px，因本系统一级菜单最长 7 字而加宽）
+ * 第一列 116px 一级方块卡（图标上/文字下，固定 76px 高容纳两行文字、radius 8、
+ * 选中 fill-2 #EFF4F9 + 图标主色；kb 原为 80px，这里保持 116px 以容纳两行文字）
  * + 第二列 184px 子菜单（白底、项 36px/radius 4/间距 8、选中 fill-2 + 主色；
  *   160px 下「Base Data Package Export/Import」这类英文名会被裁切，且两条只差
  *   结尾单词、省略后无法区分，故加宽到 184px）
@@ -538,8 +538,8 @@ body {
   min-width: 0;
 }
 .kb-nav-rail {
-  /* 一级菜单名最长 7 字（如「风电场数据准备」），rail 需保证文字可用宽 ≥ 84px：
-     116 - 16（rail 内边距）- 8（卡片内边距）= 92px */
+  /* 一级菜单名最多两行显示（如「单机叶片雷击防护失效概率评估」14 字 → 每行 7 字），
+     rail 需保证文字可用宽 ≥ 84px：116 - 16（rail 内边距）- 8（卡片内边距）= 92px */
   width: 116px;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -572,10 +572,11 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  /* LP-200: 固定高度 + 单行省略，消除英文长标签折 3 行导致的卡片底边参差 */
+  /* 固定高度 + 标签最多两行（-webkit-line-clamp: 2），既让长名称完整显示，
+     又避免英文长标签折 3 行导致卡片底边参差（LP-200 回归防护） */
   box-sizing: border-box;
-  height: 60px;
-  min-height: 60px;
+  height: 76px;
+  min-height: 76px;
   padding: 6px 4px;
   row-gap: 4px;
   margin-bottom: 8px;
@@ -606,11 +607,14 @@ body {
   text-align: center;
   color: #4d5e7d;
   font-weight: 400;
-  /* 固定单行省略；完整名称由卡片 antd Tooltip 兜底 */
-  display: block;
-  white-space: nowrap;
+  /* 最多两行换行；超过两行由卡片 antd Tooltip 兜底显示全称。
+     -webkit-line-clamp: 2 严格限制两行，防止英文长标签折 3 行（LP-200） */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 .kb-nav-card.is-active {
   background: #e8f3ff;
