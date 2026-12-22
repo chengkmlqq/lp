@@ -117,6 +117,59 @@ class TestUpsertTask:
         assert record.update_date is not None
         assert record.update_date != first_update_date
 
+    def test_publish_pending_does_not_overwrite_started(self, session):
+        """LP-278：worker 侧 STARTED 先落库、生产者侧 PENDING 后落库时不得回写状态。"""
+        started_at = datetime(2026, 12, 22, 22, 58, 10, tzinfo=timezone.utc)
+        mod._upsert_task(
+            "task-race-rev",
+            name="export",
+            state="STARTED",
+            worker="worker@lp",
+            started_at=started_at,
+            queue_name="default",
+        )
+        mod.on_after_task_publish(
+            sender=None,
+            headers={
+                "id": "task-race-rev",
+                "task": "app.tasks.platform_data_tasks.export_basic_data_package",
+                "retries": 0,
+            },
+            routing_key="default",
+        )
+        with session() as s:
+            record = _get(s, "task-race-rev")
+        assert record.state == "STARTED"
+        assert record.started_at is not None
+        assert record.worker == "worker@lp"
+
+    def test_publish_pending_still_updates_metadata_when_started(self, session):
+        started_at = datetime(2026, 12, 22, 22, 58, 10, tzinfo=timezone.utc)
+        mod._upsert_task("task-meta", state="STARTED", started_at=started_at)
+        mod._upsert_task(
+            "task-meta",
+            name="export",
+            state="PENDING",
+            retries=1,
+            queue_name="q2",
+            state_guard="PENDING",
+        )
+        with session() as s:
+            record = _get(s, "task-meta")
+        assert record.state == "STARTED"
+        assert record.name == "export"
+        assert record.retries == 1
+        assert record.queue_name == "q2"
+
+    def test_normal_pending_before_started_transitions_to_started(self, session):
+        mod._upsert_task("task-normal", name="export", state="PENDING")
+        started_at = datetime(2026, 12, 22, 22, 58, 10, tzinfo=timezone.utc)
+        mod._upsert_task("task-normal", state="STARTED", started_at=started_at)
+        mod._upsert_task("task-normal", state="SUCCESS", state_guard=None)
+        with session() as s:
+            record = _get(s, "task-normal")
+        assert record.state == "SUCCESS"
+
     def test_created_record_gets_default_dates(self, session):
         mod._upsert_task("task-1", state="PENDING")
         with session() as s:

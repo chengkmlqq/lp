@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from celery import signals
+from sqlalchemy import case
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 
@@ -69,6 +70,7 @@ def _upsert_task(
     runtime_seconds: float | None = None,
     error: str | None = None,
     log_path: str | None = None,
+    state_guard: str | None = None,
 ) -> None:
     """Create or update a task record atomically.
 
@@ -80,6 +82,9 @@ def _upsert_task(
     Only columns explicitly provided (non-None) are written; ``None`` leaves an
     existing value untouched, preserving the previous partial-update semantics.
     ``update_date`` is always refreshed on update, mirroring the ORM onupdate.
+
+    ``state_guard``: 仅当冲突记录当前 ``state`` 等于该值时才更新 ``state`` 列
+    （LP-278：发布侧 PENDING 不得覆盖 worker 侧已写入的 STARTED/终态）。
     """
     values: dict[str, object] = {"task_id": task_id}
     if name is not None:
@@ -108,6 +113,11 @@ def _upsert_task(
     update_columns: dict[str, object] = {
         key: value for key, value in values.items() if key != "task_id"
     }
+    if state_guard is not None and "state" in update_columns:
+        update_columns["state"] = case(
+            (TaskHistory.state == state_guard, values["state"]),
+            else_=TaskHistory.state,
+        )
     update_columns["update_date"] = utcnow()
 
     insert_stmt = None
@@ -371,4 +381,5 @@ def on_after_task_publish(sender=None, headers=None, body=None, routing_key=None
         retries=retries,
         eta=eta,
         queue_name=routing_key,
+        state_guard="PENDING",
     )

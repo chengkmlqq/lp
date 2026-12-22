@@ -102,6 +102,50 @@ class TestTaskLogBuffer:
         buf.close()
 
 
+class TestNoNewWriteFlush:
+    """LP-278：首行立即 flush；之后无新写入的任务靠周期 tick 也能推进 Redis Stream。"""
+
+    def test_first_write_flushes_immediately(self):
+        buf = _TaskLogBuffer("lp278-first")
+        sent: list[list[str]] = []
+        from app.services import task_log_service
+        original = task_log_service.append_task_log_lines
+        task_log_service.append_task_log_lines = lambda task_id, lines: sent.append(list(lines))
+        try:
+            buf._flush_interval = 3.0
+            buf.write("第一行日志\n")
+            assert sent == [["第一行日志"]]
+        finally:
+            task_log_service.append_task_log_lines = original
+        buf.close()
+
+    def test_periodic_tick_flushes_buffered_lines_without_new_writes(self):
+        TaskLogCapture.start("lp278-periodic")
+        buf = TaskLogCapture.get("lp278-periodic")
+        buf._flush_interval = 3.0
+        sent: list[list[str]] = []
+        from app.services import task_log_service
+        original = task_log_service.append_task_log_lines
+        task_log_service.append_task_log_lines = lambda task_id, lines: sent.append(list(lines))
+        try:
+            buf.write("第一行\n")
+            assert sent == [["第一行"]]
+            # 紧接着一行落在 flush 间隔内 → 被缓存，不再有后续 write
+            buf.write("第二行\n")
+            assert sent == [["第一行"]]
+            # 模拟周期定时器触发（无需等待真实 sleep）：时间闸门已到
+            buf._last_flush_ts = _monotonic_now() - 10
+            TaskLogCapture._flush_active_buffers()
+            assert sent == [["第一行"], ["第二行"]]
+            # 再次 tick 无新行，不应重复推送
+            buf._last_flush_ts = _monotonic_now() - 10
+            TaskLogCapture._flush_active_buffers()
+            assert sent == [["第一行"], ["第二行"]]
+        finally:
+            task_log_service.append_task_log_lines = original
+            TaskLogCapture.stop("lp278-periodic")
+
+
 class TestTaskLogCaptureLifecycle:
     def test_start_stop_roundtrip(self):
         TaskLogCapture.start("t-1")
@@ -356,6 +400,7 @@ class TestCrashFallbackFlush:
         TaskLogCapture.start("crash-1")
         buf = TaskLogCapture.get("crash-1")
         buf._flush_interval = 9999  # 阻止写入驱动 flush
+        buf._last_flush_ts = _monotonic_now()
         sent: list[list[str]] = []
 
         from app.services import task_log_service

@@ -56,7 +56,9 @@ class _TaskLogBuffer:
         self._lines: list[str] = []
         self._dropped = 0                  # 超限被丢弃的行数
         self._flushed_count = 0            # 已成功 XADD 到 Redis 的行数（增量游标）
-        self._last_flush_ts = time.monotonic()
+        # LP-278：0 表示尚未 flush，首行写入即立即 flush（不再等一个周期）；
+        # 避免任务启动阶段输出几行后进入长时间静默（压缩/计算）时日志滞留内存。
+        self._last_flush_ts = 0.0
         self._lock = threading.Lock()
         self._closed = False
 
@@ -278,6 +280,9 @@ class TaskLogCapture:
     _registry: dict[str, _TaskLogBuffer] = {}
     _lock = threading.Lock()
 
+    _flush_thread: threading.Thread | None = None
+    _flush_thread_lock = threading.Lock()
+
     _root_handler: logging.Handler | None = None
     _console_handler: logging.Handler | None = None
     _prior_root_handlers: tuple[logging.Handler, ...] = ()
@@ -300,6 +305,9 @@ class TaskLogCapture:
             if existing is not None and not existing._closed:  # noqa: SLF001
                 return
             cls._registry[task_id] = _TaskLogBuffer(task_id, lang=lang)
+        # LP-278：prefork 子进程内起轻量后台线程周期检查活跃缓冲，
+        # 不依赖 beat 任务（flush_all 落到其他子进程时注册表为空）。
+        cls._ensure_flush_thread()
 
     @classmethod
     def stop(cls, task_id: str) -> list[str]:
@@ -348,6 +356,48 @@ class TaskLogCapture:
         if len(active) == 1:
             return active[0]
         return None
+
+    @classmethod
+    def _ensure_flush_thread(cls) -> None:
+        """确保进程内日志周期 flush 线程已启动（幂等，daemon）。"""
+        thread = cls._flush_thread
+        if thread is not None and thread.is_alive():
+            return
+        with cls._flush_thread_lock:
+            thread = cls._flush_thread
+            if thread is not None and thread.is_alive():
+                return
+            thread = threading.Thread(
+                target=cls._periodic_flush_loop,
+                name="task-log-flush",
+                daemon=True,
+            )
+            cls._flush_thread = thread
+            thread.start()
+
+    @classmethod
+    def _periodic_flush_tick_seconds(cls) -> float:
+        """周期线程的检查间隔：约为 flush 间隔的 1/4，保证增量在一个周期左右入 Redis。"""
+        interval = float(get_settings().task_log_flush_interval_seconds)
+        return max(0.05, min(1.0, interval / 4.0))
+
+    @classmethod
+    def _periodic_flush_loop(cls) -> None:
+        while True:
+            time.sleep(cls._periodic_flush_tick_seconds())
+            try:
+                cls._flush_active_buffers()
+            except Exception:  # noqa: BLE001 —— 后台线程不能因单次异常退出
+                _logger.debug("task_log periodic flush failed", exc_info=True)
+
+    @classmethod
+    def _flush_active_buffers(cls) -> int:
+        """对进程内所有活跃缓冲尝试按时间闸门 flush（周期线程/单测入口）。"""
+        with cls._lock:
+            active = [b for b in cls._registry.values() if not b._closed]  # noqa: SLF001
+        for buffer in active:
+            buffer.maybe_flush()
+        return len(active)
 
     @classmethod
     def flush_all(cls) -> int:
