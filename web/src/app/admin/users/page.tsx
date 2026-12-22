@@ -1532,7 +1532,7 @@ export default function AdminUsersPage() {
             name="username"
             rules={[
               { required: true, message: t("请输入用户名") },
-              { min: 3, message: t("用户名至少 3 位") },
+              { min: 2, message: t("用户名至少 2 位") },
               { max: 64, message: t("用户名不能超过 64 位") },
             ]}
           >
@@ -1647,7 +1647,7 @@ export default function AdminUsersPage() {
             name="username"
             rules={[
               { required: true, message: t("请输入用户名") },
-              { min: 3, message: t("用户名至少 3 位") },
+              { min: 2, message: t("用户名至少 2 位") },
               { max: 64, message: t("用户名不能超过 64 位") },
             ]}
           >

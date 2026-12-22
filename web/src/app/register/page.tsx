@@ -104,10 +104,10 @@ export default function RegisterPage() {
               size="large"
               value={username}
               prefix={<UserOutlined />}
-              placeholder={t("用户名（3-64 个字符）")}
+              placeholder={t("用户名（2-64 个字符）")}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setUsername(event.currentTarget.value)}
               autoComplete="username"
-              minLength={3}
+              minLength={2}
               maxLength={64}
               required
             />

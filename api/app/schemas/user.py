@@ -32,7 +32,7 @@ class UserIdCheckResponse(BaseModel):
 class UserUpdateRequest(BaseModel):
     new_user_id: str | None = Field(default=None, min_length=3, max_length=64)
     email: str | None = None
-    username: str | None = Field(default=None, min_length=3, max_length=64)
+    username: str | None = Field(default=None, min_length=2, max_length=64)
     status: Literal["active", "disabled", "enabled"] | None = None
     phone: str | None = Field(default=None, max_length=20)
 
@@ -60,7 +60,7 @@ class UserPasswordResetRequest(BaseModel):
 class UserCreateRequest(BaseModel):
     user_id: str = Field(min_length=3, max_length=64)
     email: str | None = None
-    username: str = Field(min_length=3, max_length=64)
+    username: str = Field(min_length=2, max_length=64)
     password: str = Field(min_length=8, max_length=128)
     phone: str | None = Field(default=None, max_length=20)
 
