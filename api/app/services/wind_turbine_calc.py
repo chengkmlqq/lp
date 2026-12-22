@@ -253,34 +253,44 @@ def _pick_chart_font() -> tuple[str | None, bool]:
     return None, False
 
 
-def render_chart_png(parsed: ParsedCsv, *, title: str = "单风机屏蔽失效率") -> bytes:
-    """用 matplotlib（Agg 后端）按 CSV 生成失效率-旋转角曲线 PNG。"""
+def render_chart_png(parsed: ParsedCsv, *, title: str = "") -> bytes:
+    """用 matplotlib（Agg 后端）按 CSV 生成失效率-旋转角曲线 PNG。
+
+    样式对齐离线改进包 ``main_12_fast.m`` 的 ``failure_rate_by_theta.png``：
+    横轴为风机旋转角（每 10° 一档），纵轴为屏蔽失效率（百分比），标题给出
+    平均失效率，并叠加红色虚线均值线及图例。
+    """
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    font, has_cjk = _pick_chart_font()
+    font, _has_cjk = _pick_chart_font()
     if font:
         plt.rcParams["font.sans-serif"] = [font]
     plt.rcParams["axes.unicode_minus"] = False
 
     x = [r.theta_deg for r in parsed.rows]
-    y = [r.failure_rate for r in parsed.rows]
+    # 离线包绘图用百分比（CSV 的 FailureRate_pct 列），而非原始小数
+    y = [r.failure_rate_pct for r in parsed.rows]
 
     fig, ax = plt.subplots(figsize=(9, 5.2))
-    ax.plot(x, y, marker="o", linewidth=2, color="#1f77b4")
+    ax.plot(x, y, marker="o", linewidth=1.8, markersize=6, color="#1f77b4", label="Each angle")
     if len(x) > 1:
-        ax.fill_between(x, y, min(y) * 0.9, color="#1f77b4", alpha=0.12)
+        mean_pct = sum(y) / len(y)
+        ax.axhline(mean_pct, color="r", linestyle="--", linewidth=1.5, label="12-angle mean")
+        # 横轴每 10° 一档（与离线包 xticks(10*floor(min/10):10:10*ceil(max/10)) 一致）
+        lo = 10 * math.floor(min(x) / 10)
+        hi = 10 * math.ceil(max(x) / 10)
+        ax.set_xticks(range(lo, hi + 1, 10))
+        ax.legend(loc="best")
     else:
         # 单角度任务只有一个点：留出横向余量，避免点贴在坐标轴边缘
         ax.set_xlim(x[0] - 10, x[0] + 10)
-    ax.set_title(title if has_cjk else "Failure Rate vs Rotation Angle")
-    ax.set_xlabel("旋转角 (deg)" if has_cjk else "Rotation angle (deg)")
-    ax.set_ylabel("屏蔽失效率" if has_cjk else "Shielding failure rate")
+    ax.set_title(title or f"Mean shielding failure rate = {sum(y) / len(y):.4f}%")
+    ax.set_xlabel("Wind turbine rotation angle / deg")
+    ax.set_ylabel("Shielding failure rate / %")
     ax.grid(True, linestyle="--", alpha=0.4)
-    note = "注：角度击距公式在 0–90° 拟合，其余姿态为外推" if has_cjk else "Note: angle formula fitted for 0-90 deg; extrapolated beyond"
-    ax.annotate(note, xy=(0.5, 0.01), xycoords="axes fraction", ha="center", fontsize=8, color="#888")
     fig.tight_layout()
 
     buffer = io.BytesIO()
