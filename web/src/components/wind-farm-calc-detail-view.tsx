@@ -30,7 +30,7 @@ import {
   WindDetailSubline,
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
-import { WindFarmCalcMap } from "@/components/wind-farm-calc-map";
+import { WindFarmCalcStaticMap } from "@/components/wind-farm-calc-static-map";
 import { WindFarm3DPreview } from "@/components/wind-farm-3d-preview";
 import { getJson } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -278,8 +278,8 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
     {
       key: "map",
       label: t("风电场地图"),
-      // 仅在激活时挂载，避免 Cesium 在 display:none 的隐藏面板里以 0 尺寸初始化
-      children: activeTab === "map" ? <WindFarmCalcMap jobId={jobId} /> : null,
+      // 静态 PNG：仅在激活时挂载，带鉴权拉取服务端渲染的密度底图 + 风险点
+      children: activeTab === "map" ? <WindFarmCalcStaticMap jobId={jobId} /> : null,
     },
     {
       key: "3d",

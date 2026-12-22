@@ -45,6 +45,7 @@ from ..schemas.wind_farm_calc import (
 )
 from ..services import minio_storage
 from ..services import wind_farm_calc as calc
+from ..services import wind_lightning_density as density_algo
 from ..services.audit_service import compose_audit_detail, write_audit_log
 
 WIND_FARM_CALC_TOPIC = "admin.wind-farm-calc"
@@ -596,9 +597,51 @@ def get_job_detail(db: Session, job_id: str) -> WindFarmCalcJobDetail:
         engine_md5=job.engine_md5,
         stdout_object_key=job.stdout_object_key,
         output_object_key=job.output_object_key,
+        has_map=bool(job.map_object_key),
         preflight_json=job.preflight_json,
         update_date=job.update_date,
     )
+
+
+def get_map_bytes(db: Session, job_id: str) -> bytes:
+    """风电场地图 PNG：已生成直接取；旧任务/生成失败的惰性补渲染一次。"""
+    job = _get_job_or_404(db, job_id)
+    reconcile_stale_jobs(db, [job])
+    if job.status != "completed":
+        raise HTTPException(
+            status_code=http_status.HTTP_409_CONFLICT, detail="任务尚未完成，暂无风电场地图"
+        )
+    if job.map_object_key:
+        return minio_storage.get_object(job.map_object_key)
+
+    batch = db.execute(
+        select(WindDataPrepBatch).where(WindDataPrepBatch.id == job.prep_batch_id)
+    ).scalar_one_or_none()
+    if not batch or not batch.lightning_file_key or not batch.turbine_file_key:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="风电场地图不存在")
+    rows = (
+        db.execute(
+            select(WindFarmCalcResult)
+            .where(WindFarmCalcResult.job_id == job.id)
+            .order_by(WindFarmCalcResult.seq)
+        )
+        .scalars()
+        .all()
+    )
+    if not rows:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="风电场地图不存在")
+    try:
+        _store_map_for_job(
+            db, job, batch, [(row.lon, row.lat, row.risk_level) for row in rows]
+        )
+    except Exception as exc:  # noqa: BLE001 - 渲染失败转 500，不影响其它接口
+        raise HTTPException(
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"风电场地图生成失败：{exc}",
+        ) from exc
+    if not job.map_object_key:
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="风电场地图不存在")
+    return minio_storage.get_object(job.map_object_key)
 
 
 def list_prep_batch_options(db: Session) -> WindFarmCalcPrepBatchOptions:
@@ -756,6 +799,62 @@ def _fetch_prep_files(batch: WindDataPrepBatch) -> dict[str, bytes]:
             raise calc.WindFarmCalcError(f"数据准备批次缺少 {name} 产物")
         files[name] = minio_storage.get_object(key)
     return files
+
+
+def _render_map_png(
+    *,
+    lightning_content: bytes,
+    lightning_filename: str,
+    turbine_content: bytes,
+    turbine_filename: str,
+    grid_step_deg: float,
+    risk_points: list[tuple[float, float, int]],
+) -> bytes:
+    """按 GB/T 40621 口径统计地闪密度并叠加风险点，返回 PNG 字节（纯计算，便于单测）。"""
+    # 延迟导入避免模块初始化期的循环依赖；analyze_inputs 与密度统计模块共用同一套口径。
+    from ..services.wind_lightning_density_service import analyze_inputs
+
+    analysis = analyze_inputs(
+        turbine_content=turbine_content,
+        turbine_filename=turbine_filename,
+        lightning_content=lightning_content,
+        lightning_filename=lightning_filename,
+        grid_step_deg=grid_step_deg,
+        margin_deg=density_algo.DEFAULT_MARGIN_DEG,
+        density_standard="gb2021",
+    )
+    return density_algo.render_risk_map_png(
+        analysis.per_km2,
+        lon_bins=analysis.lon_bins,
+        lat_bins=analysis.lat_bins,
+        risk_points=risk_points,
+    )
+
+
+def _store_map_for_job(
+    db: Session,
+    job: WindFarmCalcJob,
+    batch: WindDataPrepBatch,
+    risk_points: list[tuple[float, float, int]],
+) -> bool:
+    """渲染风电场地图 PNG 并挂到 job；源文件缺失时返回 False。"""
+    if not batch.lightning_file_key or not batch.turbine_file_key:
+        return False
+    lightning_content = minio_storage.get_object(batch.lightning_file_key)
+    turbine_content = minio_storage.get_object(batch.turbine_file_key)
+    png = _render_map_png(
+        lightning_content=lightning_content,
+        lightning_filename=batch.lightning_file_name or "lightning.csv",
+        turbine_content=turbine_content,
+        turbine_filename=batch.turbine_file_name or "turbines.txt",
+        grid_step_deg=batch.grid_step_deg or density_algo.DEFAULT_GRID_STEP_DEG,
+        risk_points=risk_points,
+    )
+    map_key = f"wind-farm-calc/{job.id}/risk_map.png"
+    minio_storage.put_object(map_key, png, content_type="image/png")
+    job.map_object_key = map_key
+    db.commit()
+    return True
 
 
 def create_job(
@@ -1231,6 +1330,19 @@ def run_job(
         job.circuit_shutdown_count = sum(1 for r in rows if r["suggestion_code"] == 3)
         job.farm_shutdown_count = sum(1 for r in rows if r["suggestion_code"] == 4)
         job.risk_mismatch_count = parsed.risk_mismatch_count
+
+        # 静态风电场地图：GB/T 40621 密度底图 + 按风险等级着色的风机点。
+        # 出图失败不影响核心计算结果，仅记录日志；旧任务可在首次访问 /map 时惰性补渲染。
+        try:
+            if _store_map_for_job(
+                db, job, batch, [(r["lon"], r["lat"], r["risk_level"]) for r in rows]
+            ):
+                log("风电场地图静态 PNG 已生成")
+            else:
+                log("风电场地图未生成：数据准备批次缺少雷电或风机源文件")
+        except Exception as exc:  # noqa: BLE001 - 地图是附加产物，不阻断任务完成
+            log(f"风电场地图生成失败（不影响计算结果）：{exc}")
+
         job.status = "completed"
         job.error_message = None
         job.finished_at = utcnow()

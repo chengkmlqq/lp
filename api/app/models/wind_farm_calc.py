@@ -43,6 +43,8 @@ class WindFarmCalcJob(Base):
 
     stdout_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     output_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # 风电场地图静态 PNG（GB/T 40621 密度底图 + 按风险等级着色的风机点）
+    map_object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
     preflight_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
 
     turbine_count: Mapped[int] = mapped_column(Integer, default=0)

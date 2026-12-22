@@ -60,6 +60,8 @@ export type WindFarmCalcJobDetail = WindFarmCalcJobSummary & {
   engine_md5: string | null;
   stdout_object_key: string | null;
   output_object_key: string | null;
+  /** 风电场地图静态 PNG 是否已生成（详情页据此拉取 /map） */
+  has_map: boolean;
   preflight_json: {
     ok?: boolean;
     params?: { n: number; s: number; nx: number; ny: number } | null;

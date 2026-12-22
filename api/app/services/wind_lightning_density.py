@@ -70,6 +70,15 @@ GB_DENSITY_COLORS: tuple[tuple[int, int, int], ...] = (
     (100, 0, 0),
 )
 
+# 风机风险等级色（与前端 RISK_COLOR_BY_LEVEL 一致）：I 绿 / II 蓝 / III 橙 / IV 红。
+RISK_COLOR_BY_LEVEL: dict[int, str] = {
+    1: "#22c55e",
+    2: "#3b82f6",
+    3: "#f59e0b",
+    4: "#ef4444",
+}
+RISK_LEVEL_LABELS: dict[int, str] = {1: "I", 2: "II", 3: "III", 4: "IV"}
+
 
 class WindLightningDensityError(ValueError):
     """算法输入不合法（调用方转 400 并给出明确提示）。"""
@@ -967,6 +976,146 @@ def render_batch_png(
         # 国标八级只定义在「次/(km²·年)」量纲，cell 视图继续使用连续色带。
         standard=standard and unit == "km2",
     )
+
+
+def _configure_map_font() -> bool:
+    """配置 matplotlib 中文字体；返回是否可用中文。无 CJK 字体时调用方改用英文标签。"""
+    import matplotlib
+
+    matplotlib.rcParams["axes.unicode_minus"] = False
+    try:
+        import matplotlib.font_manager as font_manager
+
+        names = {font.name for font in font_manager.fontManager.ttflist}
+    except Exception:  # pragma: no cover - 字体管理器异常时回退英文
+        return False
+    for candidate in ("Noto Sans CJK SC", "Microsoft YaHei", "SimHei", "WenQuanYi Zen Hei", "PingFang SC", "CJK"):
+        matched = next((name for name in names if candidate.lower() in name.lower()), None)
+        if matched:
+            matplotlib.rcParams["font.sans-serif"] = [matched, "DejaVu Sans"]
+            return True
+    return False
+
+
+def render_risk_map_png(
+    matrix: np.ndarray,
+    *,
+    lon_bins: np.ndarray,
+    lat_bins: np.ndarray,
+    risk_points: Sequence[tuple[float, float, int]],
+    risk_colors: dict[int, str] | None = None,
+) -> bytes:
+    """GB/T 40621 八级密度底图 + 按风险等级着色的风机点，对齐离线包 risk_map.py。
+
+    密度底图复用 ``build_gb_colormap``（同 risk_map.py 的 DENSITY_COLORS/DENSITY_LIMITS），
+    双线性插值仅用于展示平滑；风机点按风险等级着色，色值与前端一致。图例分列于图幅
+    右侧：上为地闪密度八级区间，下为风机风险等级。无 CJK 字体时标签自动降级为英文。
+    """
+    import matplotlib
+
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    colors = risk_colors or RISK_COLOR_BY_LEVEL
+    has_cjk = _configure_map_font()
+
+    extent = [
+        float(lon_bins.min()),
+        float(lon_bins.max()),
+        float(lat_bins.min()),
+        float(lat_bins.max()),
+    ]
+    finite = np.asarray(matrix, dtype=float)
+    cmap, norm = build_gb_colormap(float(finite.max()) if finite.size else 20.0)
+
+    figure, axis = plt.subplots(figsize=(10, 7))
+    try:
+        axis.imshow(
+            matrix,
+            origin="lower",
+            extent=extent,
+            aspect="auto",
+            cmap=cmap,
+            norm=norm,
+            interpolation="bilinear",
+        )
+
+        for level in sorted(colors):
+            points = [(lon, lat) for lon, lat, lvl in risk_points if lvl == level]
+            if not points:
+                continue
+            lons, lats = zip(*points)
+            axis.scatter(
+                lons,
+                lats,
+                s=48,
+                c=colors[level],
+                edgecolors="white",
+                linewidths=0.9,
+                zorder=5,
+            )
+
+        axis.set_xlabel("经度 (°E)" if has_cjk else "Longitude (°E)")
+        axis.set_ylabel("纬度 (°N)" if has_cjk else "Latitude (°N)")
+
+        edges = (0.0,) + GB_DENSITY_LIMITS
+        density_handles = [
+            Patch(
+                facecolor="#%02x%02x%02x" % rgb,
+                edgecolor="#1f1f1f",
+                linewidth=0.8,
+                label=(
+                    f"{grade} [{edges[i]:g}, {edges[i + 1]:g})"
+                    if i < len(GB_DENSITY_LIMITS)
+                    else f"{grade} ≥{edges[-1]:g}"
+                ),
+            )
+            for i, (grade, rgb) in enumerate(
+                zip(GB_DENSITY_GRADES, GB_DENSITY_COLORS)
+            )
+        ]
+        density_legend = axis.legend(
+            handles=density_handles,
+            title="地闪密度 次/(km²·a)" if has_cjk else "Flash density (flashes/km²·a)",
+            loc="upper left",
+            bbox_to_anchor=(1.02, 1.0),
+            frameon=True,
+            fontsize=8,
+            title_fontsize=9,
+        )
+        axis.add_artist(density_legend)
+
+        risk_handles = [
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                markerfacecolor=colors[level],
+                markeredgecolor="#1f1f1f",
+                markersize=8,
+                label=RISK_LEVEL_LABELS.get(level, str(level)),
+            )
+            for level in sorted(colors)
+        ]
+        axis.legend(
+            handles=risk_handles,
+            title="风机风险等级" if has_cjk else "Turbine risk level",
+            loc="lower left",
+            bbox_to_anchor=(1.02, 0.0),
+            frameon=True,
+            fontsize=9,
+            title_fontsize=9,
+        )
+
+        figure.tight_layout()
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="png", dpi=150)
+        return buffer.getvalue()
+    finally:
+        plt.close(figure)
 
 
 def matrix_from_cells(

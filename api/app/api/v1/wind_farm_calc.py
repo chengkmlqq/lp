@@ -172,6 +172,16 @@ def export_wind_farm_calc_results(
     return Response(content=content, media_type=media_type, headers=_attachment_headers(filename))
 
 
+@router.get("/{job_id}/map")
+def get_wind_farm_calc_map(
+    job_id: str,
+    _: CurrentUser = Depends(require_any_permission(*_READ_PERMISSIONS)),
+    db: Session = Depends(get_db),
+) -> Response:
+    """风电场地图静态 PNG（GB/T 40621 密度底图 + 按风险等级着色的风机点）。"""
+    return Response(content=service.get_map_bytes(db, job_id), media_type="image/png")
+
+
 @router.get("/{job_id}/output")
 def get_wind_farm_calc_output(
     job_id: str,

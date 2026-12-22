@@ -796,3 +796,71 @@ def test_list_results_carries_turbine_height_and_blade() -> None:
     assert result.total == 2
     assert (result.items[0].height, result.items[0].blade) == (110.0, 85.0)
     assert result.items[1].height is None and result.items[1].blade is None
+
+
+# ---------------------------------------------------------------------------
+# LP-273：风电场地图静态 PNG（GB/T 40621 密度底图 + 风险点）
+# ---------------------------------------------------------------------------
+def test_get_map_bytes_renders_and_stores_png(monkeypatch, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from pathlib import Path
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.database import Base
+    from app.models.wind_data_prep import WindDataPrepBatch
+    from app.models.wind_farm_calc import WindFarmCalcJob, WindFarmCalcResult
+    from app.services import wind_lightning_density as density_algo
+
+    fixtures = Path(__file__).parent / "fixtures" / "wind_lightning_density"
+    turbine_bytes = (fixtures / "file_2.txt").read_bytes()
+    lightning_bytes = (fixtures / "lightning_fujian_in_range.csv").read_bytes()
+    turbines = density_algo.parse_turbine_file(turbine_bytes, "file_2.txt")
+
+    store: dict[str, bytes] = {
+        "turbine-key": turbine_bytes,
+        "lightning-key": lightning_bytes,
+    }
+    monkeypatch.setattr(service.minio_storage, "get_object", lambda key: store[key])
+    monkeypatch.setattr(
+        service.minio_storage,
+        "put_object",
+        lambda key, data, **kw: store.__setitem__(key, data),
+    )
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    db.add(
+        WindDataPrepBatch(
+            id="batch-map",
+            name="福建 B1",
+            status="completed",
+            turbine_file_key="turbine-key",
+            turbine_file_name="file_2.txt",
+            lightning_file_key="lightning-key",
+            lightning_file_name="lightning_fujian_in_range.csv",
+        )
+    )
+    job = WindFarmCalcJob(
+        id="job-map", name="福建 B1 计算", prep_batch_id="batch-map", status="completed", stage="done"
+    )
+    db.add(job)
+    db.add_all(
+        [
+            WindFarmCalcResult(
+                job_id="job-map", seq=i, lon=p.lon, lat=p.lat, risk_level=(i % 4) + 1
+            )
+            for i, p in enumerate(turbines.points)
+        ]
+    )
+    db.commit()
+
+    png = service.get_map_bytes(db, "job-map")
+    assert png.startswith(b"\x89PNG")
+    assert len(png) > 5000
+    db.refresh(job)
+    assert job.map_object_key and job.map_object_key in store
+    assert store[job.map_object_key] == png
+    # 二次请求直接命中已存对象，不再重复渲染
+    assert service.get_map_bytes(db, "job-map") == png

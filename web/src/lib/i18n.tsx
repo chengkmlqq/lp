@@ -4178,6 +4178,9 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "暂无风机坐标数据": "No turbine coordinates available",
   "风机结果加载失败": "Failed to load turbine results",
   "地图加载失败": "Failed to load map",
+  "地闪密度底图与风机风险分布": "Ground flash density base map and turbine risk distribution",
+  "地图暂未生成，任务完成后自动生成": "Map not generated yet; it will be created automatically after the task completes",
+  "风电场地图加载失败": "Failed to load wind farm map",
   "天地图未配置或未启用，当前使用纯色底图。可在系统参数中开启。": "Tianditu is not configured or disabled; a plain background is shown. Enable it in system parameters.",
   "台风机": "turbines",
 

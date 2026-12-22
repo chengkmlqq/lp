@@ -71,6 +71,8 @@ class WindFarmCalcJobDetail(WindFarmCalcJobSummary):
     engine_md5: str | None = None
     stdout_object_key: str | None = None
     output_object_key: str | None = None
+    # 风电场地图静态 PNG 是否已生成（详情页据此决定拉取 /map）
+    has_map: bool = False
     preflight_json: dict[str, Any] | None = None
     update_date: datetime | None = None
 

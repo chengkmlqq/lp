@@ -253,6 +253,21 @@ def test_render_density_png() -> None:
     assert len(png) > 5000
 
 
+def test_render_risk_map_png() -> None:
+    """福建 B1：国标八级密度底图 + 按风险等级着色的风机点出图。"""
+    analysis = _analyze(FUJIAN_CSV)
+    turbines = algo.parse_turbine_file(TURBINE_FILE.read_bytes(), TURBINE_FILE.name)
+    points = [(p.lon, p.lat, (i % 4) + 1) for i, p in enumerate(turbines.points)]
+    png = algo.render_risk_map_png(
+        analysis.per_km2,
+        lon_bins=analysis.lon_bins,
+        lat_bins=analysis.lat_bins,
+        risk_points=points,
+    )
+    assert png.startswith(b"\x89PNG")
+    assert len(png) > 5000
+
+
 # ---------------------------------------------------------------------------
 # 6) 导出：Excel（中文不乱码）+ 不再提供 core 文件导出入口
 # ---------------------------------------------------------------------------
