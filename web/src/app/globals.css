@@ -4639,42 +4639,10 @@ body {
   }
 }
 
-/* LP-259：GB/T 40621 八级密度图例 */
-.wind-density-gb-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-bottom: 14px;
-  font-size: 12px;
-}
-.wind-density-gb-legend-title {
-  font-weight: 600;
-}
-.wind-density-gb-legend-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-.wind-density-gb-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-.wind-density-gb-legend-item i {
-  width: 12px;
-  height: 12px;
-  border: 1px solid var(--fquiz-theme-border);
-  border-radius: 2px;
-  display: inline-block;
-}
-
-/* LP-83：四张预生成图按 2×2 展示，窄屏退化为单列 */
+/* LP-274：仅展示 1 张国标八级密度图（图例与经纬度轴已内嵌在 PNG 中） */
 .wind-density-image-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .wind-density-image-card {
@@ -4714,12 +4682,6 @@ body {
 .wind-density-image-card-body .ant-skeleton-image {
   width: 100%;
   height: 220px;
-}
-
-@media (max-width: 900px) {
-  .wind-density-image-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* ── LP-59 风电详情页统一版式 ── */

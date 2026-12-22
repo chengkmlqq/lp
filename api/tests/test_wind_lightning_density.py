@@ -253,6 +253,32 @@ def test_render_density_png() -> None:
     assert len(png) > 5000
 
 
+def test_render_gb_density_png_uses_discrete_eight_level_palette() -> None:
+    """LP-274：国标出图含八级固定配色与离散色块图例，无连续 colorbar。"""
+    from PIL import Image
+
+    analysis = _analyze(FUJIAN_CSV)
+    png = algo.render_batch_png(
+        counts=analysis.counts,
+        lon_bins=analysis.lon_bins,
+        lat_bins=analysis.lat_bins,
+        data_years=analysis.years,
+        step_deg=0.01,
+        title="福建B1测试场",
+        unit="km2",
+        interpolation="bilinear",
+        standard=True,
+    )
+    assert png.startswith(b"\x89PNG")
+    colors = {
+        color
+        for _, color in Image.open(io.BytesIO(png)).convert("RGB").getcolors(maxcolors=1_000_000)
+        or []
+    }
+    assert set(algo.GB_DENSITY_COLORS) <= colors
+    assert len(colors) < 600
+
+
 def test_render_risk_map_png() -> None:
     """福建 B1：国标八级密度底图 + 按风险等级着色的风机点出图。"""
     analysis = _analyze(FUJIAN_CSV)
@@ -508,7 +534,7 @@ def test_create_batch_ignores_client_name_and_dedupes() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 8) LP-83：4 张预生成图 + 直接取图 + ZIP 打包
+# 8) LP-83 / LP-274：1 张国标八级预生成图 + 直接取图 + ZIP 打包
 # ---------------------------------------------------------------------------
 def _sqlite_db():  # type: ignore[no-untyped-def]
     from sqlalchemy import create_engine
@@ -521,7 +547,7 @@ def _sqlite_db():  # type: ignore[no-untyped-def]
     return sessionmaker(bind=engine)()
 
 
-def test_run_batch_generates_four_image_variants() -> None:
+def test_run_batch_generates_single_gb_image() -> None:
     from unittest.mock import patch
 
     from app.services import wind_lightning_density_service as service
@@ -539,7 +565,7 @@ def test_run_batch_generates_four_image_variants() -> None:
         put_calls: list[tuple[str, str | None]] = []
 
         def fake_render(**kwargs):  # type: ignore[no-untyped-def]
-            render_calls.append((kwargs["interpolation"], kwargs["unit"]))
+            render_calls.append((kwargs["interpolation"], kwargs["unit"], kwargs["standard"]))
             return f"PNG-{kwargs['interpolation']}-{kwargs['unit']}".encode()
 
         with (
@@ -562,18 +588,13 @@ def test_run_batch_generates_four_image_variants() -> None:
             result = service.run_batch(db, batch.id)
 
         assert result["status"] == "completed"
-        assert render_calls == [
-            ("bilinear", "km2"),
-            ("bilinear", "cell"),
-            ("nearest", "km2"),
-            ("nearest", "cell"),
-        ]
+        assert render_calls == [("bilinear", "km2", True)]
         assert set(batch.image_variants_json or {}) == set(
             service.IMAGE_VARIANT_KEYS
         )
         assert all("-" in key for key in (batch.image_variants_json or {}).values())
         assert batch.image_object_key == batch.image_variants_json["bilinear-km2"]
-        assert len(put_calls) == 4
+        assert len(put_calls) == 1
         assert all(content_type == "image/png" for _, content_type in put_calls)
     finally:
         db.close()
@@ -607,6 +628,38 @@ def test_get_batch_image_reads_stored_variant_without_render() -> None:
                 )
                 assert content == f"bytes:stored/{key}".encode()
                 assert media_type == "image/png"
+    finally:
+        db.close()
+
+
+def test_get_batch_image_keeps_legacy_variant_compatibility() -> None:
+    """旧批次已存的 4 种组合仍可通过 /image 直接取到，接口向后兼容。"""
+    from unittest.mock import patch
+
+    from app.services import wind_lightning_density_service as service
+
+    analysis = _analyze(FUJIAN_CSV)
+    db = _sqlite_db()
+    try:
+        batch = _seed_batch(db, analysis)
+        legacy_keys = ("bilinear-km2", "bilinear-cell", "nearest-km2", "nearest-cell")
+        batch.image_variants_json = {key: f"stored/{key}" for key in legacy_keys}
+        db.commit()
+
+        with (
+            patch.object(
+                service.minio_storage,
+                "get_object",
+                side_effect=lambda key: f"bytes:{key}".encode(),
+            ),
+            patch.object(algo, "render_batch_png", side_effect=AssertionError("不应重绘")),
+        ):
+            for key in legacy_keys:
+                interpolation, unit = key.split("-")
+                content, _ = service.get_batch_image(
+                    db, batch.id, unit=unit, interpolation=interpolation
+                )
+                assert content == f"bytes:stored/{key}".encode()
     finally:
         db.close()
 
@@ -668,7 +721,7 @@ def test_get_batch_image_old_batch_lazy_generates_once() -> None:
         db.close()
 
 
-def test_build_images_zip_contains_four_pngs() -> None:
+def test_build_images_zip_contains_single_png() -> None:
     from unittest.mock import patch
 
     from app.services import wind_lightning_density_service as service
@@ -694,9 +747,7 @@ def test_build_images_zip_contains_four_pngs() -> None:
 
         assert filename.endswith("-density-images.zip")
         with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-            assert archive.namelist() == [
-                service.IMAGE_VARIANT_FILENAMES[key] for key in service.IMAGE_VARIANT_KEYS
-            ]
+            assert archive.namelist() == ["1_bilinear_km2.png"]
             for key in service.IMAGE_VARIANT_KEYS:
                 assert (
                     archive.read(service.IMAGE_VARIANT_FILENAMES[key])
@@ -706,7 +757,7 @@ def test_build_images_zip_contains_four_pngs() -> None:
         db.close()
 
 
-def test_build_package_contains_csv_inputs_and_four_images() -> None:
+def test_build_package_contains_csv_inputs_and_single_image() -> None:
     from unittest.mock import patch
 
     from fastapi import HTTPException
@@ -744,9 +795,7 @@ def test_build_package_contains_csv_inputs_and_four_images() -> None:
                 "file_2.txt",
                 "lightning.csv",
             ]
-            assert names[4:] == [
-                service.IMAGE_VARIANT_FILENAMES[key] for key in service.IMAGE_VARIANT_KEYS
-            ]
+            assert names[4:] == ["1_bilinear_km2.png"]
             assert archive.read("file_2.txt") == b"turbine,input\n"
             assert archive.read("lightning.csv") == b"lightning,input\n"
             cells_csv = archive.read("网格密度表.csv").decode("utf-8-sig")

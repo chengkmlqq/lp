@@ -867,6 +867,26 @@ def _safe_title(title: str, fallback: str = "Wind Farm") -> str:
     return ascii_title or fallback
 
 
+def _gb_density_legend_handles():  # type: ignore[no-untyped-def]
+    """GB/T 40621—2021 八级离散图例色块，与 render_risk_map_png 共用。"""
+    from matplotlib.patches import Patch
+
+    edges = (0.0,) + GB_DENSITY_LIMITS
+    return [
+        Patch(
+            facecolor="#%02x%02x%02x" % rgb,
+            edgecolor="#1f1f1f",
+            linewidth=0.8,
+            label=(
+                f"{grade} [{edges[i]:g}, {edges[i + 1]:g})"
+                if i < len(GB_DENSITY_LIMITS)
+                else f"{grade} ≥{edges[-1]:g}"
+            ),
+        )
+        for i, (grade, rgb) in enumerate(zip(GB_DENSITY_GRADES, GB_DENSITY_COLORS))
+    ]
+
+
 def render_density_png(
     matrix: np.ndarray,
     *,
@@ -880,7 +900,8 @@ def render_density_png(
     """按 density.py 的渲染参数输出 PNG 字节。
 
     ``origin="lower"``、``aspect="auto"``、``extent`` 取网格边界。旧口径用连续
-    线性色带；``standard=True`` 时（GB/T 40621 口径）用国标八级固定着色，
+    线性色带；``standard=True`` 时（GB/T 40621 口径）用国标八级固定着色 +
+    离散 Patch 图例（无连续 colorbar）+ 中文经纬度轴，风格与离线包 risk_map 一致；
     双线性插值仅用于展示平滑，统计数值仍以网格 CSV 为准。
     """
     import matplotlib
@@ -897,15 +918,14 @@ def render_density_png(
         float(lat_bins.min()),
         float(lat_bins.max()),
     ]
-    figure = plt.figure(figsize=(9, 7))
-    try:
-        axis = figure.add_subplot(1, 1, 1)
-        if standard:
-            finite = np.asarray(matrix, dtype=float)
-            cmap, norm = build_gb_colormap(
-                float(finite.max()) if finite.size else 20.0
-            )
-            image = axis.imshow(
+    buffer = io.BytesIO()
+    if standard:
+        has_cjk = _configure_map_font()
+        finite = np.asarray(matrix, dtype=float)
+        cmap, norm = build_gb_colormap(float(finite.max()) if finite.size else 20.0)
+        figure, axis = plt.subplots(figsize=(10, 7))
+        try:
+            axis.imshow(
                 matrix,
                 origin="lower",
                 extent=extent,
@@ -914,26 +934,39 @@ def render_density_png(
                 norm=norm,
                 interpolation=interpolation,
             )
-            bar = figure.colorbar(image, ax=axis, label=colorbar_label)
-            # 级距中点作为刻度，标签用国标级别名，便于与图例一一对应。
-            ticks = [0.4, 1.4, 2.4, 3.9, 6.5, 9.5, 13.25, 17.0]
-            bar.set_ticks(ticks)
-            bar.set_ticklabels(list(GB_DENSITY_GRADES))
-        else:
-            image = axis.imshow(
-                matrix,
-                origin="lower",
-                extent=extent,
-                aspect="auto",
-                cmap=build_colormap(),
-                interpolation=interpolation,
+            axis.set_xlabel("经度 (°E)" if has_cjk else "Longitude (°E)")
+            axis.set_ylabel("纬度 (°N)" if has_cjk else "Latitude (°N)")
+            axis.legend(
+                handles=_gb_density_legend_handles(),
+                title="地闪密度 次/(km²·a)" if has_cjk else "Flash density (flashes/km²·a)",
+                loc="center left",
+                bbox_to_anchor=(1.02, 0.5),
+                frameon=True,
+                fontsize=8,
+                title_fontsize=9,
             )
-            figure.colorbar(image, ax=axis, label=colorbar_label)
+            figure.tight_layout()
+            figure.savefig(buffer, format="png", dpi=150)
+            return buffer.getvalue()
+        finally:
+            plt.close(figure)
+
+    figure = plt.figure(figsize=(9, 7))
+    try:
+        axis = figure.add_subplot(1, 1, 1)
+        image = axis.imshow(
+            matrix,
+            origin="lower",
+            extent=extent,
+            aspect="auto",
+            cmap=build_colormap(),
+            interpolation=interpolation,
+        )
+        figure.colorbar(image, ax=axis, label=colorbar_label)
         axis.set_xlabel("Longitude (°)")
         axis.set_ylabel("Latitude (°)")
         axis.set_title(_safe_title(title, fallback="Wind Farm Ground Flash Density"))
         figure.tight_layout()
-        buffer = io.BytesIO()
         figure.savefig(buffer, format="png")
         return buffer.getvalue()
     finally:
@@ -1060,24 +1093,8 @@ def render_risk_map_png(
         axis.set_xlabel("经度 (°E)" if has_cjk else "Longitude (°E)")
         axis.set_ylabel("纬度 (°N)" if has_cjk else "Latitude (°N)")
 
-        edges = (0.0,) + GB_DENSITY_LIMITS
-        density_handles = [
-            Patch(
-                facecolor="#%02x%02x%02x" % rgb,
-                edgecolor="#1f1f1f",
-                linewidth=0.8,
-                label=(
-                    f"{grade} [{edges[i]:g}, {edges[i + 1]:g})"
-                    if i < len(GB_DENSITY_LIMITS)
-                    else f"{grade} ≥{edges[-1]:g}"
-                ),
-            )
-            for i, (grade, rgb) in enumerate(
-                zip(GB_DENSITY_GRADES, GB_DENSITY_COLORS)
-            )
-        ]
         density_legend = axis.legend(
-            handles=density_handles,
+            handles=_gb_density_legend_handles(),
             title="地闪密度 次/(km²·a)" if has_cjk else "Flash density (flashes/km²·a)",
             loc="upper left",
             bbox_to_anchor=(1.02, 1.0),

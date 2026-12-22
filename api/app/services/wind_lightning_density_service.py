@@ -60,16 +60,14 @@ TASK_NAME = "app.tasks.wind_lightning_density_tasks.run_wind_lightning_density_j
 # 与 lightning_distribution 的 /lightning-currents/distributions 完全独立的 API 前缀
 API_PREFIX = "/api/v1/wind-lightning-density"
 
-# LP-83：统计完成时预生成 4 种图（插值 × 单位），键同时用于 image_variants_json
-# 与前端 /image 的 unit/interpolation 组合（"bilinear-km2" 等）。
+# LP-274：统计完成时只预生成 1 张国标八级密度图（双线性插值 + 次/(km²·年)），
+# 键同时用于 image_variants_json 与前端 /image 的 unit/interpolation 组合。
+# /image 接口仍支持其余 unit/interpolation 组合（旧批次走 lazy 兼容路径）。
 IMAGE_VARIANT_COMBOS: tuple[tuple[str, str, str], ...] = (
     ("bilinear-km2", "bilinear", "km2"),
-    ("bilinear-cell", "bilinear", "cell"),
-    ("nearest-km2", "nearest", "km2"),
-    ("nearest-cell", "nearest", "cell"),
 )
 IMAGE_VARIANT_KEYS = tuple(key for key, _, _ in IMAGE_VARIANT_COMBOS)
-# ZIP 内文件名：固定顺序 + ASCII，避免不同系统的编码差异。
+# ZIP 内文件名：固定顺序 + ASCII，避免不同系统的编码差异；保留历史组合名以兼容旧批次。
 IMAGE_VARIANT_FILENAMES = {
     "bilinear-km2": "1_bilinear_km2.png",
     "bilinear-cell": "2_bilinear_cell.png",
@@ -1159,8 +1157,8 @@ def run_batch(db: Session, batch_id: str, *, actor_user_id: str | None = None) -
     batch.progress = 80
     db.commit()
 
-    # LP-83：一次性生成 4 种组合的 PNG 并全部落对象存储；页面切换/刷新直接取图，
-    # 不再由 /image 端点实时 render（旧批次缺 variant 时走 lazy 兼容路径）。
+    # LP-274：只生成 1 张国标八级密度图并落对象存储；页面刷新直接取图，
+    # 其余 /image 组合由旧批次 lazy 兼容路径按需生成。
     variants: dict[str, str] = {}
     standard = analysis.density_standard == "gb2021"
     for variant_key, interpolation, unit in IMAGE_VARIANT_COMBOS:
@@ -1308,7 +1306,7 @@ def get_batch_image(
 
 
 def build_images_zip(db: Session, batch_id: str) -> tuple[bytes, str]:
-    """把 4 种密度图打包为 ZIP；每张图走 get_batch_image 的取图/兼容路径。"""
+    """把预生成的密度图打包为 ZIP；每张图走 get_batch_image 的取图/兼容路径。"""
     batch = _get_batch_or_404(db, batch_id)
     if batch.status != "completed":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="批次尚未完成，暂无密度图")
