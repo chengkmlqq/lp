@@ -372,24 +372,50 @@ def grade_color_01(grade: str | None) -> float:
 # 或多列中含 4 位年份），据此推断观测期年数 = max_year - min_year + 1。
 # 源文件无任何年份信息时返回 None（调用方回退到手动输入或默认 1 年）。
 # ---------------------------------------------------------------------------
-_YEAR_PATTERN = re.compile(r"\b(19[0-9]{2}|20[0-9]{2})\b")
+# 仅把"独立 4 位年份 token"或"日期/时间戳开头的年份"视为年份，
+# 避免把经纬度小数（如 114.2075 中的 2075、24.1976 中的 1976）误判为年份。
+_YEAR_ONLY_RE = re.compile(r"^(19[0-9]{2}|20[0-9]{2})$")
+_YEAR_DATE_RE = re.compile(r"^(19[0-9]{2}|20[0-9]{2})[-/]")
+_YEAR_COMPACT_DATE_RE = re.compile(r"^(19[0-9]{2}|20[0-9]{2})[01][0-9][0-3][0-9]$")
+# 观测期跨度超过 100 年几乎不可能是真实年份列，视为误判并放弃推断。
+_MAX_YEAR_SPAN = 100
+
+
+def _year_from_token(token: str) -> int | None:
+    """仅当 token 是独立 4 位年份或日期/时间戳的年份部分时返回该年份。
+
+    经纬度小数、电流数值等不会命中：它们要么含小数点，要么不是 19xx/20xx 的整字段。
+    """
+    match = _YEAR_ONLY_RE.match(token)
+    if match:
+        return int(match.group(1))
+    match = _YEAR_DATE_RE.match(token)
+    if match:
+        return int(match.group(1))
+    match = _YEAR_COMPACT_DATE_RE.match(token)
+    if match:
+        return int(match.group(1))
+    return None
 
 
 def infer_observation_years(text: str) -> float | None:
-    """扫描文本中合法 4 位年份（1900~2099），返回观测期年数 = 最大年份 − 最小年份 + 1。
+    """从文本中推断观测期年数 = 最大年份 − 最小年份 + 1。
 
-    无年份或不满足最小观测期条件返回 None。
+    只接受"整字段匹配"的 4 位年份（独立年份列或日期/时间戳），排除坐标小数片段；
+    无年份、或推断跨度超过 ``_MAX_YEAR_SPAN`` 年时返回 None（调用方回退默认 1 年）。
     """
     years: set[int] = set()
     for line in text.splitlines():
-        for match in _YEAR_PATTERN.finditer(line):
-            year = int(match.group(1))
-            if 1900 <= year <= 2099:
+        for token in TOKEN_SPLIT_PATTERN.split(line.strip()):
+            year = _year_from_token(token)
+            if year is not None:
                 years.add(year)
     if not years:
         return None
-    _span = max(years) - min(years) + 1
-    return float(max(_span, 1))
+    span = max(years) - min(years) + 1
+    if span > _MAX_YEAR_SPAN:
+        return None
+    return float(max(span, 1))
 
 
 def grid_sufficiency_ok(ng: float, cell_area_km2: float, years: float) -> bool:

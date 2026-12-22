@@ -293,6 +293,34 @@ def test_infer_observation_years_no_year_returns_none() -> None:
     assert lightning_statistics.infer_observation_years("30.5 120.2 12.3\n30.6 120.3 -8.0") is None
 
 
+def test_infer_observation_years_ignores_coordinate_decimals() -> None:
+    """河源文件：经纬度小数片段（114.2075→2075、24.1976→1976）不得当作年份。"""
+    text = "\n".join([
+        "纬度 经度 电流",
+        "24.456863 114.362621 20.1",
+        "114.2075 24.1976 12.3",
+        "114.2097 24.1901 5.0",
+    ])
+    assert lightning_statistics.infer_observation_years(text) is None
+
+
+def test_infer_observation_years_rejects_implausible_span() -> None:
+    """即使出现独立年份 token，跨度 >100 年也视为误判并放弃推断。"""
+    text = "\n".join(["1901 24.4 114.3 20.1", "2099 24.5 114.4 8.6"])
+    assert lightning_statistics.infer_observation_years(text) is None
+
+
+def test_infer_observation_years_from_explicit_year_column() -> None:
+    """独立年份列（2015-2024）可正确推断为 10 年。"""
+    text = "\n".join([
+        "年份 纬度 经度 电流",
+        "2015 24.4 114.3 20.1",
+        "2018 24.5 114.4 8.6",
+        "2024 24.6 114.5 5.0",
+    ])
+    assert lightning_statistics.infer_observation_years(text) == 10.0
+
+
 def test_grid_sufficiency_ok() -> None:
     ok = lightning_statistics.grid_sufficiency_ok
     # Ng×A×T >= 80 达标
