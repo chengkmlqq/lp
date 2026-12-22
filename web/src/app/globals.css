@@ -526,7 +526,7 @@ body {
 
 /* ═══════════════════════════════════════════════════════════
  * 双列侧边导航（迁移自 kb_compilation：对齐 MODO narrow 菜单）
- * 第一列 116px 一级方块卡（图标上/文字下，固定 92px 高容纳三行文字、radius 8、
+ * 第一列 116px 一级方块卡（图标上/文字下，高度随内容自适应、最多三行文字、radius 8、
  * 选中 fill-2 #EFF4F9 + 图标主色；kb 原为 80px，这里保持 116px 以容纳三行文字）
  * + 第二列 184px 子菜单（白底、项 36px/radius 4/间距 8、选中 fill-2 + 主色；
  *   160px 下「Base Data Package Export/Import」这类英文名会被裁切，且两条只差
@@ -572,11 +572,11 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  /* 固定高度 + 标签最多三行（-webkit-line-clamp: 3），既让长名称完整显示，
-     又防止英文长标签折出更多行导致卡片底边参差（LP-200 回归防护） */
+  /* 高度随内容自适应（单行/两行标签的卡片自然更矮），仅靠标签的
+     -webkit-line-clamp: 3 限制最多三行；三行时卡片总高约 90px，不溢出 */
   box-sizing: border-box;
-  height: 92px;
-  min-height: 92px;
+  height: auto;
+  min-height: 60px;
   padding: 6px 4px;
   row-gap: 4px;
   margin-bottom: 8px;
