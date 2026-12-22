@@ -637,9 +637,17 @@ def delete_lightning_current_backfill_task_endpoint(
 # 原始源文件下载（下载上传时的原文件，保持原始格式）
 # ---------------------------------------------------------------------------
 def _ascii_safe_download_filename(filename: str, fallback: str) -> str:
-    """把下载文件名过滤为可在 Content-Disposition 中直接使用的 ASCII 安全形式。"""
-    safe = re.sub(r'[\x00-\x1f\x7f"\\]', "_", Path(filename or fallback).name).strip() or fallback
-    return safe
+    """把下载文件名过滤为可在 Content-Disposition 中直接使用的 ASCII 安全形式。
+
+    中文等非 ASCII 字符由 RFC 5987 的 filename* 传递，这里只保留 ASCII 并保证有兜底名。
+    """
+    safe = re.sub(r'[\x00-\x1f\x7f"\\]', "_", Path(filename or fallback).name).strip()
+    ascii_name = safe.encode("ascii", "ignore").decode("ascii").strip()
+    stem_ascii = Path(safe).stem.encode("ascii", "ignore").decode("ascii").strip()
+    if stem_ascii and re.search(r"[A-Za-z0-9]", stem_ascii):
+        return ascii_name
+    fallback_name = re.sub(r'[\x00-\x1f\x7f"\\]', "_", Path(fallback or "download").name).strip()
+    return fallback_name.encode("ascii", "ignore").decode("ascii").strip() or "download"
 
 
 def _stream_source_file_download(content: bytes, filename: str, fallback: str) -> StreamingResponse:
