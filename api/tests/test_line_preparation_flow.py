@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.database import Base
 from app.models.fl_analysis import FlAnalysisJob
 from app.models.lightning_amplitude import LightningAmplitude
-from app.models.lightning_current_backfill import LightningCurrentBackfillTask
+from app.models.lightning_current_backfill import (
+    LightningCurrentBackfillTask,
+    LightningCurrentBackfillTower,
+)
 from app.models.line import Line
 from app.models.line_amplitude_backfill import LineAmplitudeBackfill
 from app.models.line_tower import LineTower
@@ -37,6 +40,7 @@ def _build_session() -> Session:
             LightningAmplitude.__table__,
             LineAmplitudeBackfill.__table__,
             LightningCurrentBackfillTask.__table__,
+            LightningCurrentBackfillTower.__table__,
             FlAnalysisJob.__table__,
         ],
     )
@@ -167,9 +171,15 @@ def test_prepare_line_lightning_current_dispatch_creates_pending_task_and_sends(
             sent["queue"] = queue
             return FakeCeleryTask("celery-task-abc")
 
-        import app.core.celery_app as celery_app_module
+        import importlib
 
-        monkeypatch.setattr(celery_app_module, "celery_app", fake_celery, raising=False)
+        celery_app_module = importlib.import_module("app.core.celery_app")
+        monkeypatch.setattr(
+            celery_app_module,
+            "celery_app",
+            SimpleNamespace(send_task=fake_send_task),
+            raising=False,
+        )
         monkeypatch.setattr(lightning_service, "_publish_line_change", lambda *args, **kwargs: None)
 
         line = Line(code="L-100", name="异步线路", voltage_kv=220, lightning_param_json={})
@@ -231,5 +241,57 @@ def test_fl_analysis_create_job_rejects_unprepared_line(monkeypatch) -> None:
         assert "雷电流幅值" in str(captured.value.detail)
         assert "地闪密度" in str(captured.value.detail)
         assert "地面倾角" in str(captured.value.detail)
+    finally:
+        session.close()
+
+
+def test_prepare_line_lightning_current_forwards_amplitude_id_to_celery(monkeypatch) -> None:
+    """LP-277：指定幅值发起回填时，amplitude_id 必须进入 Celery 派发参数与任务来源幅值。"""
+    session = _build_session()
+    try:
+        sent: dict = {}
+
+        class FakeCeleryTask:
+            def __init__(self, _id: str) -> None:
+                self.id = _id
+
+        def fake_send_task(name: str, kwargs: dict, queue: str) -> FakeCeleryTask:
+            sent["name"] = name
+            sent["kwargs"] = kwargs
+            sent["queue"] = queue
+            return FakeCeleryTask("celery-task-lp277")
+
+        import importlib
+
+        celery_app_module = importlib.import_module("app.core.celery_app")
+        monkeypatch.setattr(
+            celery_app_module,
+            "celery_app",
+            SimpleNamespace(send_task=fake_send_task),
+            raising=False,
+        )
+
+        line = Line(code="L-LP277", name="指定幅值线路", voltage_kv=220, lightning_param_json={})
+        session.add(line)
+        session.flush()
+        session.add(LineTower(line_id=line.id, seq_no=1, tower_no="N1", longitude=120.0, latitude=30.0))
+        amp = LightningAmplitude(
+            event_id="LC-LP277",
+            source_object_key="lightning/amplitude/source/x.csv",
+            status="completed",
+        )
+        session.add(amp)
+        session.commit()
+
+        response = lightning_service.prepare_line_lightning_current(
+            session,
+            LightningCurrentPreparationRequest(line_id=line.id, amplitude_id=amp.id),
+            actor_user_id="tester",
+        )
+        assert response.task_id == "celery-task-lp277"
+        assert sent["kwargs"]["amplitude_id"] == amp.id
+
+        task = session.execute(select(LightningCurrentBackfillTask)).scalar_one()
+        assert task.source_amplitude_ids == [amp.id]
     finally:
         session.close()

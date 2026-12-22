@@ -805,6 +805,7 @@ def prepare_line_lightning_current_job(
     line_id: str,
     region_id: str | None = None,
     is_synthetic: bool | None = None,
+    amplitude_id: str | None = None,
     backfill_task_id: str | None = None,
     actor_user_id: str | None = None,
 ) -> dict[str, Any]:
@@ -849,7 +850,11 @@ def prepare_line_lightning_current_job(
                 db.commit()
                 log_parts.append(f"[{task_id}] 回填任务记录已更新为 processing（ID={backfill_task_id}）")
 
-        _append_log(log_parts, task_id, f"[{task_id}] 回填参数：region_id={region_id}，is_synthetic={is_synthetic}")
+        _append_log(
+            log_parts,
+            task_id,
+            f"[{task_id}] 回填参数：region_id={region_id}，is_synthetic={is_synthetic}，amplitude_id={amplitude_id}",
+        )
         _publish_backfill_event("backfill.started", {
             "backfill_task_id": backfill_task_id or "",
             "line_id": line_id,
@@ -862,6 +867,7 @@ def prepare_line_lightning_current_job(
             line_id=line_id,
             region_id=region_id,
             is_synthetic=is_synthetic,
+            amplitude_id=amplitude_id,
         )
         log_parts.append(f"[{task_id}] 开始执行回填计算（查询幅值记录→对象存储读取→解析→拟合→更新杆塔）...")
         result = _execute_line_lightning_current_backfill(

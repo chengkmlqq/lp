@@ -793,6 +793,7 @@ def prepare_line_lightning_current(
             "line_id": line.id,
             "region_id": normalized_region,
             "is_synthetic": payload.is_synthetic,
+            "amplitude_id": requested_amplitude_id,
             "backfill_task_id": task.id,
             "actor_user_id": actor_user_id,
         },
@@ -820,6 +821,9 @@ def _has_usable_lightning_amplitudes(
         LightningAmplitude.source_object_key != "",
     ]
     normalized_region = _normalize_str(payload.region_id)
+    normalized_amplitude_id = _normalize_str(payload.amplitude_id)
+    if normalized_amplitude_id:
+        filters.append(LightningAmplitude.id == normalized_amplitude_id)
     if normalized_region:
         filters.append(LightningAmplitude.region_id == normalized_region)
     if payload.is_synthetic is not None:
@@ -866,10 +870,13 @@ def _execute_line_lightning_current_backfill(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="当前线路没有可回填的杆塔数据")
 
     normalized_region = _normalize_str(payload.region_id)
+    normalized_amplitude_id = _normalize_str(payload.amplitude_id)
     filters: list[Any] = [
         LightningAmplitude.status == "completed",
         LightningAmplitude.source_object_key != "",
     ]
+    if normalized_amplitude_id:
+        filters.append(LightningAmplitude.id == normalized_amplitude_id)
     if normalized_region:
         filters.append(LightningAmplitude.region_id == normalized_region)
     if payload.is_synthetic is not None:
