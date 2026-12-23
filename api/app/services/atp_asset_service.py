@@ -3109,22 +3109,39 @@ def export_assets_zip(
     include_rewrite_warnings: list[dict[str, Any]] = []
 
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        # LP-279：mount 解析与 driver 构建按挂载缓存，跨模型组复用，避免每组重建 S3 client
+        # 和重复查库（此前 438 个模型组各查一次库+建一次 client）。
+        mount_drivers: dict[str, tuple[StorageDriver | None, HTTPException | StorageDriverError | None]] = {}
         for group_info in export_groups:
             mount_code = group_info["mount_code"]
             root_path = group_info["root_path"]
             group: list[AtpAssetVersion] = group_info["group"]
             dir_name: str = group_info["dir_name"]
+            cached = mount_drivers.get(mount_code)
+            if cached is None:
+                try:
+                    mount = _resolve_mount(db, mount_code)
+                    cached = (_build_driver_or_400(mount), None)
+                except HTTPException as exc:
+                    cached = (None, exc)
+                except StorageDriverError as exc:
+                    cached = (None, exc)
+                mount_drivers[mount_code] = cached
+            driver, mount_error = cached
+            if mount_error is not None:
+                reason = mount_error.detail if isinstance(mount_error, HTTPException) else str(mount_error)
+                for asset in group:
+                    missing.append({"code": asset.code, "version": asset.version, "reason": str(reason)})
+                continue
+            assert driver is not None
             try:
-                mount = _resolve_mount(db, mount_code)
-                driver = _build_driver_or_400(mount)
                 tree = _walk_storage_tree(driver, root_path)
             except HTTPException as exc:
                 for asset in group:
                     missing.append({"code": asset.code, "version": asset.version, "reason": str(exc.detail)})
                 continue
             except StorageDriverError as exc:
-                for asset in group:
-                    missing.append({"code": group[0].code, "version": group[0].version, "reason": str(exc)})
+                missing.append({"code": group[0].code, "version": group[0].version, "reason": str(exc)})
                 continue
 
             primary = group[0]

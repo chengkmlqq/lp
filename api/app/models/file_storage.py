@@ -63,10 +63,12 @@ class FileStorageMount(Base):
         back_populates="mounts",
         lazy="joined",
     )
+    # LP-279：不能 selectin 自动加载，否则任意一次 mount 查询都会连带加载该挂载下
+    # 全部 file_index_entries（生产可达数万行，纯 CPU 构造耗时十余秒）。需要列表时请显式查询。
     index_entries: Mapped[list[FileIndexEntry]] = relationship(
         "FileIndexEntry",
         back_populates="mount",
-        lazy="selectin",
+        lazy="select",
         cascade="all, delete-orphan",
     )
 
