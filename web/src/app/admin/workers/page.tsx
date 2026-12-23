@@ -723,8 +723,6 @@ export default function AdminWorkersPage() {
     );
   }
 
-  const overview = overviewQuery.data;
-
   const renderWorkerCard = (workerItem: WorkerMonitorWorkerItem) => {
     const online = isOnlineStatus(workerItem.status);
     const queues = workerItem.queue_names ?? [];
@@ -889,14 +887,6 @@ export default function AdminWorkersPage() {
                     description={overviewErrorMessage}
                     style={{ marginBottom: 12 }}
                   />
-                ) : null}
-
-                {overview ? (
-                  <div className="admin-workers-card-summary">
-                    <Text type="secondary">
-                      {t("共")} {allFilteredWorkers.length} {t("个 Worker（筛选后）")} · {overview.summary.total} {t("总")} · {overview.summary.online} {t("在线")}
-                    </Text>
-                  </div>
                 ) : null}
 
                 {allFilteredWorkers.length === 0 ? (

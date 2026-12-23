@@ -1055,12 +1055,12 @@ body {
   overflow: hidden;
 }
 
-.admin-system-messages-table-anchor .ant-table-body {
+.admin-system-messages-table-view .ant-table-body {
   min-height: var(--admin-system-messages-table-body-min-height, 180px);
 }
 
 /* LP-257: 移除主列表外层 Card 后，用 list-pane 容器替代 ant-card-body 职责（padding/滚动/flex 布局） */
-.admin_system_messages_list_pane {
+.admin-system-messages-list-pane {
   display: flex;
   min-height: 0;
   flex: 1;
@@ -1070,31 +1070,28 @@ body {
   padding: 12px;
 }
 
+/* 卡片视图滚动容器（对齐线路管理页：卡片多时面板内滚动，不溢出页面） */
+.admin-system-messages-card-scroll {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  gap: 12px;
+}
+
+/* 悬浮阴影留白：上下各留 12px，避免首末行卡片阴影被滚动容器裁切 */
+.admin-system-messages-card-scroll > .grid {
+  flex: 0 0 auto;
+  padding: 12px 0;
+}
+
 /* LP-315: 默认选项卡标题样式：粗体 16px 标题色，与用户管理页保持一致 */
 .admin-system-messages-tab-title {
   font-weight: 600;
   font-size: 16px;
   color: var(--ant-color-text);
-}/* LP-257: 主列表 Tab 栏底色与内容区一致（colorBgContainer 白底），
-   选中/未选中 Tab 均去掉 antd 默认 colorFillAlter 浅灰底，与内容区连成一条白带 */.admin-system-messages-card-view {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.admin-system-messages-card-view-content {
-  min-height: 0;
-  flex: 1;
-  padding: 2px 2px 4px;
-}
-
-.admin-system-messages-card-view-state {
-  display: flex;
-  min-height: 240px;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
 }
 
 .admin-system-messages-message-card {
@@ -2132,11 +2129,6 @@ body {
 .admin-workers-worker-card-heartbeat {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px;
-}
-
-.admin-workers-card-summary {
-  flex-shrink: 0;
-  padding: 4px 2px 8px;
 }
 
 /* 2026-12-18：Worker 监控优化（卡片补全监控字段 + 列表视图 + 任务明细动态 Tab） */

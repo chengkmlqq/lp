@@ -6,15 +6,14 @@ import {
   Badge,
   Button,
   Card,
-  Col,
   Dropdown,
   Empty,
   Form,
   Input,
   Modal,
-  Row,
   Segmented,
   Select,
+  Skeleton,
   Space,
   Spin,
   Table,
@@ -25,7 +24,7 @@ import {
   type MenuProps,
   type TableColumnsType,
 } from "antd";
-import { AppstoreOutlined, EyeOutlined, MoreOutlined, SearchOutlined, TableOutlined } from "@ant-design/icons";
+import { EyeOutlined, MoreOutlined, SearchOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import type { ComponentType, CSSProperties, ReactNode, RefAttributes } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -37,7 +36,6 @@ import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { readApiError } from "@/lib/api";
-import { measureTableScrollY } from "@/lib/table-scroll-y";
 import type { SystemMessageListResponse, SystemMessageSummary, SystemMessageType } from "@/types/auth";
 
 type CreateMessageValues = {
@@ -337,7 +335,33 @@ function formatDateTime(value: string | null): string {
 }
 
 const MESSAGES_TABLE_MIN_SCROLL_Y = 180;
-const MESSAGES_TABLE_FALLBACK_RESERVE = 220;
+// 列表视图表体高度：由面板 padding-box 底边推导，分页钉底（对齐线路管理页）
+const MESSAGES_TABLE_ESTIMATED_HEADER_HEIGHT = 56;
+const MESSAGES_TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
+const MESSAGES_TABLE_BOTTOM_GAP = 8;
+
+// 首载/筛选查询期间的骨架，保持列表形状，避免只转圈导致页面闪跳（对齐线路管理页）
+function SystemMessagesListSkeleton({ viewMode }: { viewMode: "table" | "card" }) {
+  if (viewMode === "card") {
+    return (
+      <div className="grid w-full gap-3 md:grid-cols-2 xl:grid-cols-4" aria-busy="true">
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
+          <div
+            key={index}
+            className="rounded-md border border-solid border-[var(--ant-color-border-secondary)] p-4"
+          >
+            <Skeleton active title paragraph={{ rows: 3 }} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="w-full px-2 py-1" aria-busy="true">
+      <Skeleton active title={false} paragraph={{ rows: 8 }} />
+    </div>
+  );
+}
 
 export default function AdminSystemMessagesPage() {
   const { t } = useI18n();
@@ -363,7 +387,6 @@ export default function AdminSystemMessagesPage() {
   // listPath 的 limit/offset 重新请求后端；切换视图不重置，分页状态保持一致。
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
   const { current: paginationCurrent, pageSize: paginationPageSize } = pagination;
-  const pageCardRef = useRef<HTMLDivElement | null>(null);
   // 筛选条件变化时回到第一页，避免新结果集下停留在越界页码
   const resetPagination = () => {
     setPagination((prev) => ({ ...prev, current: 1 }));
@@ -510,73 +533,84 @@ export default function AdminSystemMessagesPage() {
 
   const messages = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
 
-  const updateTableScrollY = useCallback(() => {
+  // 与线路管理页一致：用列表面板 padding-box 底边推导表体高度，
+  // 分页器钉在面板底部，表体内部滚动，避免整页出现多余纵向滚动条
+  const updateTableScrollHeight = useCallback(() => {
     if (typeof window === "undefined") {
-      return;
+      return MESSAGES_TABLE_MIN_SCROLL_Y;
     }
     const anchor = tableScrollAnchorRef.current;
     if (!anchor) {
-      return;
+      return MESSAGES_TABLE_MIN_SCROLL_Y;
     }
-
     const anchorTop = anchor.getBoundingClientRect().top;
-    let nextHeight = Math.floor(window.innerHeight - anchorTop - MESSAGES_TABLE_FALLBACK_RESERVE);
-    // 站点级样式（globals.css）把表格锚点拉伸为撑满白卡的 flex 列，旧公式
-    // wrapper.height - body.height 会把拉伸空白误算成外围高度，导致表体被钳在
-    // 最小值、未占满剩余空间就出现纵向滚动条；改用统一测量工具按实际
-    // chrome（表头+分页+边框）与滚动容器底边计算，两种布局都稳定收敛
-    // 分页器在 Table 外部（服务端分页，Table 自身 pagination={false}），
-    // 用专用选择器让测量工具计入外部分页高度，避免表体高度溢出到分页区域。
-    const measuredHeight = measureTableScrollY(anchor, ".admin-system-messages-pagination");
-    if (measuredHeight !== null) {
-      nextHeight = measuredHeight;
-    }
-
-    const clampedHeight = Math.max(MESSAGES_TABLE_MIN_SCROLL_Y, nextHeight);
-    setTableScrollY((previous) => (Math.abs(previous - clampedHeight) <= 1 ? previous : clampedHeight));
+    const pane = anchor.closest<HTMLElement>(".admin-system-messages-list-pane");
+    const container = pane ?? document.documentElement;
+    const containerRect = container.getBoundingClientRect();
+    const containerPadBottom = Number.parseFloat(getComputedStyle(container).paddingBottom) || 0;
+    const header = anchor.querySelector<HTMLElement>(".ant-table-header");
+    const pagination = pane?.querySelector<HTMLElement>(".admin-list-view-pagination")
+      ?? anchor.querySelector<HTMLElement>(".ant-table-pagination");
+    const headerHeight = header?.getBoundingClientRect().height ?? MESSAGES_TABLE_ESTIMATED_HEADER_HEIGHT;
+    const paginationHeight = pagination?.getBoundingClientRect().height ?? MESSAGES_TABLE_ESTIMATED_PAGINATION_HEIGHT;
+    const available = containerRect.bottom - containerPadBottom - anchorTop - MESSAGES_TABLE_BOTTOM_GAP;
+    const nextHeight = Math.floor(available - headerHeight - paginationHeight + MESSAGES_TABLE_BOTTOM_GAP - 20);
+    return Math.max(MESSAGES_TABLE_MIN_SCROLL_Y, nextHeight);
   }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") {
       return;
     }
-    window.requestAnimationFrame(updateTableScrollY);
-  }, [messages.length, listQuery.isFetching, messageTypeFilter, readStatus, updateTableScrollY]);
+    const frameId = window.requestAnimationFrame(() => {
+      setTableScrollY(updateTableScrollHeight());
+    });
+    return () => {
+      window.cancelAnimationFrame(frameId);
+    };
+  }, [updateTableScrollHeight, viewMode, messages.length]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
       return;
     }
-
     const onViewportChange = () => {
-      window.requestAnimationFrame(updateTableScrollY);
+      window.requestAnimationFrame(() => {
+        setTableScrollY(updateTableScrollHeight());
+      });
     };
-
     window.addEventListener("resize", onViewportChange);
     return () => {
       window.removeEventListener("resize", onViewportChange);
     };
-  }, [updateTableScrollY]);
+  }, [updateTableScrollHeight]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof ResizeObserver === "undefined") {
       return;
     }
-
     const anchor = tableScrollAnchorRef.current;
     if (!anchor) {
       return;
     }
-
     const resizeObserver = new ResizeObserver(() => {
-      window.requestAnimationFrame(updateTableScrollY);
+      window.requestAnimationFrame(() => {
+        setTableScrollY(updateTableScrollHeight());
+      });
     });
     resizeObserver.observe(anchor);
-
     return () => {
       resizeObserver.disconnect();
     };
-  }, [updateTableScrollY]);
+  }, [updateTableScrollHeight, viewMode, messages.length]);
+
+  // 空态「清除筛选」：清空类型/状态并回到第一页重新拉取
+  const handleResetFilters = () => {
+    setMessageTypeFilter(undefined);
+    setReadStatus(undefined);
+    setPagination((prev) => ({ ...prev, current: 1 }));
+    setSearchNonce((n) => n + 1);
+  };
 
   const openCreateMessageModal = () => {
     setError("");
@@ -849,7 +883,61 @@ export default function AdminSystemMessagesPage() {
             label: <>{t("消息列表")}</>,
             closable: false,
             children: (
-              <div ref={pageCardRef} className="modo-page-card admin_system_messages_list_pane">
+              <div className="modo-page-card admin-system-messages-list-pane">
+                <div className="admin-filter-bar">
+                  <Form layout="inline">
+                    <Form.Item label={t("类型")} colon={false} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                      <Select<SystemMessageType | undefined>
+                        value={messageTypeFilter}
+                        allowClear
+                        placeholder={t("全部类型")}
+                        options={MESSAGE_TYPE_OPTIONS.map((opt) => ({ ...opt, label: t(opt.label) }))}
+                        onChange={(value) => {
+                          setMessageTypeFilter(value);
+                          resetPagination();
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item label={t("状态")} colon={false} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                      <Select<"read" | "unread" | undefined>
+                        value={readStatus}
+                        allowClear
+                        placeholder={t("全部状态")}
+                        options={[
+                          { label: t("已读"), value: "read" },
+                          { label: t("未读"), value: "unread" },
+                        ]}
+                        onChange={(value) => {
+                          setReadStatus(value);
+                          resetPagination();
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
+                      <Button
+                        type="primary"
+                        htmlType="button"
+                        icon={<SearchOutlined />}
+                        onClick={handleSearch}
+                        loading={listQuery.isFetching}
+                      >
+                        {t("查询")}
+                      </Button>
+                    </Form.Item>
+                  </Form>
+                  <Segmented<"table" | "card">
+                    className="admin-system-messages-view-toggle"
+                    value={viewMode}
+                    onChange={(value) => setViewMode(value)}
+                    options={[
+                      { label: t("卡片视图"), value: "card" },
+                      { label: t("列表视图"), value: "table" },
+                    ]}
+                  />
+                </div>
+
                 {listQuery.isError && (
                   <Alert
                     showIcon
@@ -859,7 +947,7 @@ export default function AdminSystemMessagesPage() {
                     description={listQuery.error instanceof Error ? listQuery.error.message : t("请检查后端服务。")}
                   />
                 )}
-        
+
                 {!canManage && (
                   <Alert
                     showIcon
@@ -868,185 +956,67 @@ export default function AdminSystemMessagesPage() {
                     message={t("当前账号仅可查看和标记自己的系统消息。")}
                   />
                 )}
-        
-                {viewMode === "card" ? (
-                  <div className="admin-filter-bar">
-                    <Form layout="inline">
-                      <Form.Item label={t("类型")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                        <Select<SystemMessageType | undefined>
-                          value={messageTypeFilter}
-                          style={{ minWidth: 150 }}
-                          allowClear
-                          placeholder={t("全部类型")}
-                          options={MESSAGE_TYPE_OPTIONS.map((opt) => ({ ...opt, label: t(opt.label) }))}
-                          onChange={(value) => {
-                            setMessageTypeFilter(value);
-                            resetPagination();
-                          }}
-                        />
-                      </Form.Item>
-        
-                      <Form.Item label={t("状态")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                        <Select<"read" | "unread" | undefined>
-                          value={readStatus}
-                          style={{ minWidth: 150 }}
-                          allowClear
-                          placeholder={t("全部状态")}
-                          options={[
-                            { label: t("已读"), value: "read" },
-                            { label: t("未读"), value: "unread" },
-                          ]}
-                          onChange={(value) => {
-                            setReadStatus(value);
-                            resetPagination();
-                          }}
-                        />
-                      </Form.Item>
-        
-                      <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                        <Button
-                          htmlType="button"
-                          icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={listQuery.isFetching}>
-                          {t("查询")}
-                        </Button>
-                      </Form.Item>
 
-                      <Form.Item style={{ marginBottom: 0, marginLeft: "auto" }}>
-                        <Segmented<"table" | "card">
-                          className="admin-system-messages-view-toggle"
-                          value={viewMode}
-                          onChange={(value) => setViewMode(value)}
-                          options={[
-                            { label: <span><AppstoreOutlined /> {t("卡片")}</span>, value: "card" },
-                            { label: <span><TableOutlined /> {t("表格")}</span>, value: "table" },
-                          ]}
-                        />
-                      </Form.Item>
-                    </Form>
-                  </div>
+                {messages.length === 0 ? (
+                  listQuery.isFetching ? (
+                    // 首载/空结果且请求进行中：展示骨架保持页面形状（对齐线路管理页）
+                    <SystemMessagesListSkeleton viewMode={viewMode} />
+                  ) : (
+                    <div className="flex w-full flex-1 flex-col items-center justify-center gap-3 py-10">
+                      <Empty
+                        image={Empty.PRESENTED_IMAGE_SIMPLE}
+                        description={t("暂无系统消息")}
+                      />
+                      <Button type="link" onClick={handleResetFilters}>
+                        {t("清除筛选")}
+                      </Button>
+                    </div>
+                  )
                 ) : (
-                  <div className="admin-filter-bar">
-                    <Form layout="inline">
-                      <Form.Item label={t("类型")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                        <Select<SystemMessageType | undefined>
-                          value={messageTypeFilter}
-                          allowClear
-                          placeholder={t("全部类型")}
-                          options={MESSAGE_TYPE_OPTIONS.map((opt) => ({ ...opt, label: t(opt.label) }))}
-                          onChange={(value) => {
-                            setMessageTypeFilter(value);
-                            resetPagination();
-                          }}
-                        />
-                      </Form.Item>
-
-                      <Form.Item label={t("状态")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                        <Select<"read" | "unread" | undefined>
-                          value={readStatus}
-                          allowClear
-                          placeholder={t("全部状态")}
-                          options={[
-                            { label: t("已读"), value: "read" },
-                            { label: t("未读"), value: "unread" },
-                          ]}
-                          onChange={(value) => {
-                            setReadStatus(value);
-                            resetPagination();
-                          }}
-                        />
-                      </Form.Item>
-
-                      <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                        <Button
-                          htmlType="button"
-                          icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={listQuery.isFetching}>
-                          {t("查询")}
-                        </Button>
-                      </Form.Item>
-
-                      <Form.Item style={{ marginBottom: 0, marginLeft: "auto" }}>
-                        <Segmented<"table" | "card">
-                          className="admin-system-messages-view-toggle"
-                          value={viewMode}
-                          onChange={(value) => setViewMode(value)}
-                          options={[
-                            { label: <span><AppstoreOutlined /> {t("卡片")}</span>, value: "card" },
-                            { label: <span><TableOutlined /> {t("表格")}</span>, value: "table" },
-                          ]}
-                        />
-                      </Form.Item>
-                    </Form>
-                  </div>
-                )}
-        
-                {viewMode === "table" ? (
-                  <div
-                    ref={tableScrollAnchorRef}
-                    className="admin-system-messages-table-anchor"
-                    style={{ "--admin-system-messages-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
-                  >
-                    <Table<SystemMessageSummary>
-                      rowKey="id"
-                      columns={columns}
-                      dataSource={messages}
-                      loading={listQuery.isFetching}
-                      locale={{
-                        emptyText: (
-                          <Empty
-                            image={Empty.PRESENTED_IMAGE_SIMPLE}
-                            description={t("暂无系统消息")}
-                          />
-                        ),
-                      }}
-                      pagination={false}
-                      scroll={{ x: 1100, y: tableScrollY }}
-                    />
-                    <ModoPagination
-                      containerClassName="admin-system-messages-pagination"
-                      current={pagination.current}
-                      pageSize={pagination.pageSize}
-                      total={listQuery.data?.total ?? 0}
-                      onChange={(page, pageSize) => {
-                        setPagination({ current: page, pageSize });
-                      }}
-                      style={{ flexShrink: 0, marginTop: "auto" }}
-                    />
-                  </div>
-                ) : (
-                  <div className="admin-system-messages-card-view">
-                    {(listQuery.isLoading || listQuery.isFetching) && messages.length === 0 ? (
-                      <div className="admin-system-messages-card-view-state">
-                        <Spin />
-                      </div>
-                    ) : messages.length === 0 ? (
-                      <div className="admin-system-messages-card-view-state">
-                        <Empty
-                          image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description={t("暂无系统消息")}
+                  // 卡片 / 列表两视图共用同一个外置分页器（对齐线路管理页布局）
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    {viewMode === "table" ? (
+                      <div
+                        ref={tableScrollAnchorRef}
+                        className="admin-system-messages-table-view"
+                        style={{ "--admin-system-messages-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
+                      >
+                        <Table<SystemMessageSummary>
+                          rowKey="id"
+                          columns={columns}
+                          dataSource={messages}
+                          loading={listQuery.isFetching}
+                          locale={{ emptyText: t("暂无系统消息") }}
+                          pagination={false}
+                          scroll={{ x: 1100, y: tableScrollY }}
                         />
                       </div>
                     ) : (
-                      // 查询/加载期间不清空已有卡片，仅叠加 loading 遮罩，接口返回后再更新数据
-                      <Spin spinning={listQuery.isFetching} className="admin-card-view-spin">
-                        <div className="admin-system-messages-card-view-content">
-                          <Row gutter={[12, 12]}>
+                      <>
+                        <div className="admin-system-messages-card-scroll">
+                          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                             {messages.map((item) => (
-                              <Col key={item.id} xs={24} sm={24} md={12} lg={8} xl={6}>
+                              <div key={item.id} className="min-w-0">
                                 {renderMessageCard(item)}
-                              </Col>
+                              </div>
                             ))}
-                          </Row>
+                          </div>
                         </div>
-                      </Spin>
+                        {listQuery.isFetching ? (
+                          <div className="absolute inset-0 z-10 flex items-center justify-center bg-[color-mix(in_srgb,var(--ant-color-bg-layout)_60%,transparent)]">
+                            <Spin />
+                          </div>
+                        ) : null}
+                      </>
                     )}
                     <ModoPagination
+                      containerClassName="admin-list-view-pagination"
                       current={pagination.current}
                       pageSize={pagination.pageSize}
                       total={listQuery.data?.total ?? 0}
                       onChange={(page, pageSize) => {
                         setPagination({ current: page, pageSize });
                       }}
-                      style={{ flexShrink: 0, marginTop: "auto" }}
                     />
                   </div>
                 )}
