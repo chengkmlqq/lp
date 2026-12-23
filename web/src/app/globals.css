@@ -16,6 +16,10 @@
   --ant-margin-lg: 24px;
   --ant-box-shadow-tertiary: 0 8px 20px 0 rgba(36, 46, 67, 0.1);
 
+  /* LP-280: 双列导航宽度同源，sider 展开宽度 = rail + sub，避免硬编码再次漂移 */
+  --kb-nav-rail-width: 116px;
+  --kb-nav-sub-width: 184px;
+
   /* Legacy semantic vars (overridden by Theme token bridge at runtime) */
   --color-panel-solid: #ffffff;
   --border: #e3e9ef;
@@ -428,9 +432,14 @@ body {
 .admin-design-sider {
   position: relative;
   flex-shrink: 0;
+  width: var(--kb-nav-rail-width);
   height: calc(100vh - 48px);
   overflow: hidden;
   background: transparent;
+}
+/* 展开二级菜单列时，sider 宽度与两列实际宽度之和同源 */
+.admin-design-sider.is-sub-open {
+  width: calc(var(--kb-nav-rail-width) + var(--kb-nav-sub-width));
 }
 
 /* 右下角子菜单折叠按钮 */
@@ -540,7 +549,7 @@ body {
 .kb-nav-rail {
   /* 一级菜单名最多三行显示（如「单机叶片雷击防护失效概率评估」14 字 → 每行约 6 字），
      rail 保持 116px 宽以容纳三行文字 */
-  width: 116px;
+  width: var(--kb-nav-rail-width);
   flex-shrink: 0;
   box-sizing: border-box;
   display: flex;
@@ -639,7 +648,7 @@ body {
   font-weight: 600;
 }
 .kb-nav-sub {
-  width: 184px;
+  width: var(--kb-nav-sub-width);
   flex-shrink: 0;
   box-sizing: border-box;
   padding: 10px 8px;

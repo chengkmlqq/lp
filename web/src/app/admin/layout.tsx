@@ -718,8 +718,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       <AntLayout hasSider style={{ flex: 1, minHeight: 0 }}>
         {isDesktop && (
           <div
-            className="admin-design-sider"
-            style={{ width: !subCollapsed && hasSub ? 276 : 116 }}
+            className={`admin-design-sider${!subCollapsed && hasSub ? " is-sub-open" : ""}`}
           >
             {renderKbNav()}
             {hasSub && (
