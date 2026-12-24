@@ -374,6 +374,122 @@ def test_strip_parameter_substitution_matches_csharp_script() -> None:
     assert new_text.split(_LEGACY_WORK_ATP_TAIL_ANCHOR, 1)[1] == text.split(_LEGACY_WORK_ATP_TAIL_ANCHOR, 1)[1]
 
 
+# 旧版 sihuita noM v2/v3：没有 RER001=RER001I，$PARAMETER 段以 BLANK $PARAMETER 收尾；
+# 段内 4 行 `$$` 中间变量 + 4 行非 `$$` 别名（ZRE03_/ZRE02_/ZRE01_/VRE___）。
+_LEGACY_WORK_ATP_BLANK_ANCHOR = (
+    "BEGIN NEW DATA CASE\r\n"
+    "C 中文注释：sihuita noM v2\r\n"
+    "$INCLUDE, D:\\ATP\\115\\ganzi\\fanji\\M123\\short.lib, X0202A, X0202B, X0202C $$\r\n"
+    "$PARAMETER\r\n"
+    "ZRE03I =1350. $$\r\n"
+    "ZRE02I =1200 $$\r\n"
+    "ZRE01I =1000 $$\r\n"
+    "VREI =25 $$\r\n"
+    "ZRE03_=ZRE03I\r\n"
+    "ZRE02_=ZRE02I\r\n"
+    "ZRE01_=ZRE01I\r\n"
+    "VRE___=VREI\r\n"
+    "BLANK $PARAMETER\r\n"
+    "C card referencing ZRE03_ outside the section\r\n"
+).encode("gbk")
+
+
+def test_strip_parameter_substitution_blank_parameter_anchor() -> None:
+    """无 RER001=RER001I 时退回 BLANK $PARAMETER 段尾：删 $$ 行，非 $$ 别名烘焙成数值。"""
+    from app.services.atp_model_format import strip_parameter_substitution
+
+    text = _LEGACY_WORK_ATP_BLANK_ANCHOR.decode("gbk")
+    new_text, info = strip_parameter_substitution(text)
+
+    assert info["changed"] is True
+    assert info["reason"] == "stripped"
+    assert info["anchor"] == "blank"
+    assert info["removed_dollar_lines"] == 4
+    assert info["kept_lines"] == 4
+    assert info["kept_names"] == ["ZRE03_", "ZRE02_", "ZRE01_", "VRE___"]
+
+    body = new_text.split("$PARAMETER", 1)[1].split("BLANK $PARAMETER", 1)[0]
+    assert "$$" not in body
+    for name in ("ZRE03I", "ZRE02I", "ZRE01I", "VREI"):
+        assert f"{name} " not in body
+    for line in (
+        "ZRE03_=1350.\r\n",
+        "ZRE02_=1200.\r\n",
+        "ZRE01_=1000.\r\n",
+        "VRE___=25.\r\n",
+    ):
+        assert line in body
+    # 段外逐字节保留（$INCLUDE 行尾 $$、中文注释、BLANK 之后）
+    assert new_text.split("$PARAMETER", 1)[0] == text.split("$PARAMETER", 1)[0]
+    assert new_text.split("BLANK $PARAMETER", 1)[1] == text.split("BLANK $PARAMETER", 1)[1]
+    assert "$INCLUDE, D:\\ATP\\115\\ganzi\\fanji\\M123\\short.lib, X0202A, X0202B, X0202C $$" in new_text
+    # CRLF 行尾与 GBK 编码往返不变
+    assert "\n" not in new_text.replace("\r\n", "")
+    assert new_text.encode("gbk").decode("gbk") == new_text
+
+    # 幂等：再次清理应为 already_clean，文本不变
+    again, info2 = strip_parameter_substitution(new_text)
+    assert info2["changed"] is False
+    assert info2["reason"] == "already_clean"
+    assert info2["anchor"] == "blank"
+    assert again == new_text
+
+
+def test_strip_parameter_substitution_without_parameter_section_untouched() -> None:
+    """全文没有 $PARAMETER（只有 $INCLUDE ... $$）时不能误删段外 $$。"""
+    from app.services.atp_model_format import strip_parameter_substitution
+
+    text = (
+        "BEGIN NEW DATA CASE\r\n"
+        "C 中文注释\r\n"
+        "$INCLUDE, D:\\ATP\\115\\ganzi\\fanji\\M123\\short.lib, X0202A $$\r\n"
+        "C tail\r\n"
+    )
+    new_text, info = strip_parameter_substitution(text)
+    assert info["changed"] is False
+    assert info["reason"] == "no_anchor"
+    assert new_text == text
+
+
+def test_upload_legacy_pack_blank_anchor_cleans_gbk_crlf(tmp_path) -> None:
+    """上传 BLANK $PARAMETER 段尾的旧版包：落库已无 $$、别名烘焙、GBK/CRLF 不变、预检无 error/warning。"""
+    testing_session = _build_sessionmaker()
+    session: Session = testing_session()
+    try:
+        _seed_vfs_mount(session, root_dir=tmp_path / "vfs")
+        asset = _create_asset(session)
+        entries = dict(_legacy_entries())
+        entries["work.atp"] = _LEGACY_WORK_ATP_BLANK_ANCHOR
+
+        updated = atp_asset_service.upload_asset_files(
+            session,
+            asset_id=asset.id,
+            files=[_DummyUploadFile("model.zip", _build_zip(entries))],
+            actor_user_id="tester",
+        )
+        assert updated is not None
+
+        stored = (tmp_path / "vfs" / "atp-assets" / "ATP-ASSET-VALIDATE" / "work.atp").read_bytes()
+        text = stored.decode("gbk")  # 能按 GBK 解码 = 编码未被改成 UTF-8/问号
+        assert "中文注释" in text
+        assert "\r\n" in text and "\n" not in text.replace("\r\n", "")
+        body = text.split("$PARAMETER", 1)[1].split("BLANK $PARAMETER", 1)[0]
+        assert "$$" not in body
+        for line in ("ZRE03_=1350.", "ZRE02_=1200.", "ZRE01_=1000.", "VRE___=25."):
+            assert line in body
+        assert "ZRE03I" not in body
+        assert "$INCLUDE" in text and "X0202C $$" in text
+
+        saved = session.query(AtpAssetVersion).filter(AtpAssetVersion.code == "ATP-ASSET-VALIDATE").first()
+        assert saved is not None
+        assert saved.model_format == "legacy"
+        report = saved.format_check_json or {}
+        assert report.get("error_count") == 0, report
+        assert report.get("warning_count") == 0, report
+    finally:
+        session.close()
+
+
 def test_preprocess_legacy_entry_skips_insert_form() -> None:
     """预处理只认旧版形态：$INSERT 新模型的参数段是 7.3 原生形态，不能套同一套锚点。"""
     from app.services.atp_model_format import preprocess_legacy_entry

@@ -72,6 +72,7 @@ from .atp_model_format import (
     FORMAT_LEGACY,
     FORMAT_PLAIN,
     PackageInspection,
+    clean_parameter_section_bytes,
     detect_model_format,
     inspect_package,
     preprocess_legacy_entry,
@@ -2975,6 +2976,11 @@ def export_assets_zip(
       750 厂商从未发布、1000 与 C# 调用契约错配，均跳过并在清单 ``egm_programs``
       标注。清单文件改名 ``_lp_export_manifest.json``，避免混进 C# 使用的模型目录。
 
+    两种布局写 zip 前都会对所有 ``.atp`` 做一次 ``$PARAMETER`` 变量替换段清理
+    （``atp_model_format.clean_parameter_section_bytes``，与导入同实现、幂等），
+    统计记入清单 ``parameter_section_cleanup``；``atp_tree`` 的 include 重写在清理
+    之后执行，告警行号以清理后的文本行号为准。
+
     维度过滤：每维既接单值字符串也接字符串数组；同维 OR、跨维 AND，空白=不过滤。
     仅导出 status=enabled 的模型；存储缺失写入 manifest 的 ``missing``，不中断整包。
     512MB 上限兜底，防止异常巨型数据把容器打爆。
@@ -3107,6 +3113,9 @@ def export_assets_zip(
     include_rewritten_files = 0
     include_rewritten_lines = 0
     include_rewrite_warnings: list[dict[str, Any]] = []
+    param_cleanup_files = 0
+    param_cleanup_removed_dollars = 0
+    param_cleanup_kept_lines = 0
 
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
         # LP-279：mount 解析与 driver 构建按挂载缓存，跨模型组复用，避免每组重建 S3 client
@@ -3165,7 +3174,16 @@ def export_assets_zip(
                 except (StoragePathNotFoundError, StorageDriverError) as exc:
                     missing.append({"code": primary.code, "version": primary.version, "reason": f"{relative}: {exc}"})
                     continue
+                if PurePosixPath(relative).suffix.lower() == ".atp":
+                    # 导出侧再清一遍 `$PARAMETER` 变量替换段（幂等）：保证存量未清理
+                    # 模型出包即 C# 可直接运行的形态；已清理文件 changed=False 原样返回。
+                    content, _cleanup = clean_parameter_section_bytes(content)
+                    if _cleanup.get("changed"):
+                        param_cleanup_files += 1
+                        param_cleanup_removed_dollars += int(_cleanup.get("removed_dollar_lines") or 0)
+                        param_cleanup_kept_lines += int(_cleanup.get("kept_lines") or 0)
                 if layout == ATP_TREE_LAYOUT and PurePosixPath(relative).suffix.lower() == ".atp":
+                    # include 重写放在参数段清理之后：告警行号以清理后的文本行号为准。
                     content, _rw = rewrite_atp_model_bytes(content, dir_name)
                     if _rw.get("changed"):
                         include_rewritten_files += 1
@@ -3238,6 +3256,11 @@ def export_assets_zip(
                     "total_assets": len(assets),
                     "exported_dirs": len(export_groups),
                     "exported_files": total_files,
+                    "parameter_section_cleanup": {
+                        "rewritten_files": param_cleanup_files,
+                        "removed_dollar_lines": param_cleanup_removed_dollars,
+                        "kept_lines": param_cleanup_kept_lines,
+                    },
                     "assets": manifest_entries,
                     "missing": missing,
                     "conflicts": conflicts,

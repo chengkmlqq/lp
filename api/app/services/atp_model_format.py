@@ -460,16 +460,22 @@ def normalize_parameter_section(
 # C# 跑之前的形态，运行期照旧渲染 + 覆写，行为不变。
 PARAM_MARKER = "$PARAMETER"
 PARAM_ANCHOR = "RER001=RER001I"
+# 旧版 sihuita（noM v2/v3）没有 RER001 别名，参数段以 BLANK $PARAMETER 收尾，
+# 段内同样有几十行 `$$` 中间变量 + 4 行非 `$$` 别名（ZRE01_/ZRE02_/ZRE03_/VRE___）。
+PARAM_BLANK_ANCHOR = "BLANK $PARAMETER"
 _PARAM_STRICT_LINE_RE = re.compile(r"^\s*([A-Za-z0-9_]+)\s*=\s*(\S*)\s*$")
 
 
 def strip_parameter_substitution(text: str) -> tuple[str, dict[str, Any]]:
-    """按 C# `1 delete_others.py` 删掉 `$PARAMETER` 与 `RER001=RER001I` 之间的段。
+    """按 C# `1 delete_others.py` 删掉 `$PARAMETER` 与其段尾之间的变量替换段。
 
-    C# 原脚本就三行：
+    首选段尾锚点 `RER001=RER001I`（C# 原脚本就三行：
         pos_start = content.find("$PARAMETER") + 10
         pos_end   = content.find("RER001=RER001I")
         content   = content[:pos_start] + "\\n" + content[pos_end:]
+    ）；若它不存在或不在 `$PARAMETER` 之后，则退回第二锚点 `BLANK $PARAMETER`
+    （旧版 sihuita noM v2/v3 的参数段收尾）。
+
     本函数逐字照做，只多一条护栏：区间内**不带 `$$`** 的参数行不是变量替换装饰，
     而是被卡片引用的真实参数（实测 115/maotou/raoji1 的 ZRE01_/ZRE02_/ZRE03_/VRE___，
     段外被引用 45~144 次），硬删会让引擎报未定义变量，故保留并按原定义烘成数值。
@@ -479,17 +485,27 @@ def strip_parameter_substitution(text: str) -> tuple[str, dict[str, Any]]:
     调用方可据此原样写盘。
     """
     marker_at = text.find(PARAM_MARKER)
-    anchor_at = text.find(PARAM_ANCHOR)
-    if marker_at < 0 or anchor_at < 0 or anchor_at < marker_at:
+    start = marker_at + len(PARAM_MARKER) if marker_at >= 0 else -1
+    anchor_at = -1
+    anchor_kind = ""
+    if start >= 0:
+        anchor_at = text.find(PARAM_ANCHOR, start)
+        if anchor_at >= 0:
+            anchor_kind = "rer001"
+        else:
+            anchor_at = text.find(PARAM_BLANK_ANCHOR, start)
+            if anchor_at >= 0:
+                anchor_kind = "blank"
+    if marker_at < 0 or anchor_at < 0:
         return text, {
             "changed": False, "reason": "no_anchor",
             "removed_dollar_lines": 0, "kept_lines": 0, "kept_names": [],
         }
-    start = marker_at + len(PARAM_MARKER)
     region = text[start:anchor_at]
     if "$$" not in region:
         return text, {
             "changed": False, "reason": "already_clean",
+            "anchor": anchor_kind,
             "removed_dollar_lines": 0, "kept_lines": 0, "kept_names": [],
         }
 
@@ -526,10 +542,34 @@ def strip_parameter_substitution(text: str) -> tuple[str, dict[str, Any]]:
     return text[:start] + newline + kept_block + text[anchor_at:], {
         "changed": True,
         "reason": "stripped",
+        "anchor": anchor_kind,
         "removed_dollar_lines": removed,
         "kept_lines": len(keep),
         "kept_names": kept_names,
     }
+
+
+def clean_parameter_section_bytes(content: bytes) -> tuple[bytes, dict[str, Any]]:
+    """对 `.atp` 字节做参数段清理（导入/导出共用同一实现，避免两处漂移）。
+
+    `_decode_with_encoding` 解码 → `strip_parameter_substitution` 清理 → 按原编码写回。
+    解码/编码不能无损往返（二进制或未知编码）时原样返回，不冒险改写。
+    返回 (字节, 诊断)；`changed=False` 时返回原始字节对象（幂等）。
+    """
+    text, encoding = _decode_with_encoding(content)
+    try:
+        lossless = text.encode(encoding) == content
+    except UnicodeEncodeError:
+        lossless = False
+    if not lossless:
+        return content, {
+            "changed": False, "reason": "decode_failed",
+            "removed_dollar_lines": 0, "kept_lines": 0, "kept_names": [],
+        }
+    new_text, info = strip_parameter_substitution(text)
+    if not info.get("changed"):
+        return content, info
+    return new_text.encode(encoding), info
 
 
 def preprocess_legacy_entry(content: bytes) -> tuple[bytes, dict[str, Any]]:
@@ -540,15 +580,13 @@ def preprocess_legacy_entry(content: bytes) -> tuple[bytes, dict[str, Any]]:
 
     返回 (可直接写盘的字节, 诊断)。改写时按原编码写回，中文注释不会变问号。
     """
-    text, encoding = _decode_with_encoding(content)
+    text, _encoding = _decode_with_encoding(content)
     model_format = detect_model_format(text)
     if model_format != FORMAT_LEGACY:
         return content, {"changed": False, "reason": "not_legacy", "model_format": model_format}
-    new_text, info = strip_parameter_substitution(text)
+    new_content, info = clean_parameter_section_bytes(content)
     info["model_format"] = model_format
-    if not info.get("changed"):
-        return content, info
-    return new_text.encode(encoding, "replace"), info
+    return new_content, info
 
 
 # ── 行级去向追踪（2026-11-03）───────────────────────────────────────────

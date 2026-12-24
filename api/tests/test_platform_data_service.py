@@ -344,6 +344,172 @@ def test_atp_tree_export_rewrites_include_path_to_csharp_root():
     db.close()
 
 
+# 存量未清理的旧版 work.atp（GBK + CRLF）：$PARAMETER 段内 2 行 $$ 中间变量 + 1 行别名，
+# 段外 $INCLUDE 行尾也有 $$（必须保留不动）。
+_DIRTY_LEGACY_WORK_ATP = (
+    "BEGIN NEW DATA CASE\r\n"
+    "C 中文注释\r\n"
+    "$INCLUDE, C:\\ATP6\\ATP-EMTP_6_0\\ATP\\short.lib, X0129A, X0129B, X0129C $$\r\n"
+    "$PARAMETER\r\n"
+    "ZRE03I =1350. $$\r\n"
+    "ZRE02I =1200 $$\r\n"
+    "ZRE03_=ZRE03I\r\n"
+    "RER001=RER001I\r\n"
+    "BLANK $PARAMETER\r\n"
+    "C tail references ZRE03_\r\n"
+).encode("gbk")
+
+
+def test_export_cleans_parameter_section_in_both_layouts():
+    """legacy / atp_tree 两种导出布局都在写 zip 前清理参数段，manifest 带清理统计，且幂等。"""
+    db = _new_session()
+    _seed_storage(db)
+    _seed_asset(db)
+    mount = db.scalar(select(FileStorageMount).where(FileStorageMount.code == "main"))
+    driver = build_storage_driver(mount.backend, mount)
+    root = "/atp/ATP66-test-v1"
+    driver.write_file(f"{root}/work.atp", content=_DIRTY_LEGACY_WORK_ATP, content_type="text/plain")
+
+    for layout, member, manifest_name in (
+        ("legacy", "ATP66-test_v1/work.atp", "manifest.json"),
+        ("atp_tree", "500/cathead/fanji/noM/work.atp", "_lp_export_manifest.json"),
+    ):
+        content, _ = export_assets_zip(db, layout=layout, include_egm=False)
+        with zipfile.ZipFile(io.BytesIO(content)) as z:
+            text = z.read(member).decode("gbk")
+            manifest = json.loads(z.read(manifest_name))
+
+        assert manifest["parameter_section_cleanup"] == {
+            "rewritten_files": 1,
+            "removed_dollar_lines": 2,
+            "kept_lines": 1,
+        }, (layout, manifest.get("parameter_section_cleanup"))
+        body = text.split("$PARAMETER", 1)[1].split("RER001=RER001I", 1)[0]
+        assert "$$" not in body
+        assert "ZRE03I" not in body and "ZRE02I" not in body
+        assert "ZRE03_=1350." in body
+        assert "C 中文注释" in text
+        assert "RER001=RER001I" in text
+        assert "C tail references ZRE03_" in text
+        if layout == "legacy":
+            assert "$INCLUDE, C:\\ATP6\\ATP-EMTP_6_0\\ATP\\short.lib, X0129A, X0129B, X0129C $$" in text
+        else:
+            assert "$INCLUDE,D:\\ATP\\500\\cathead\\fanji\\noM\\short.lib,X0129A,X0129B,X0129C $$" in text
+
+    # 已清理文件再次导出：内容与上一次一致，清理统计归零（幂等）
+    content, _ = export_assets_zip(db, layout="legacy", include_egm=False)
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        cleaned = z.read("ATP66-test_v1/work.atp")
+    driver.write_file(f"{root}/work.atp", content=cleaned, content_type="text/plain")
+    content2, _ = export_assets_zip(db, layout="legacy", include_egm=False)
+    with zipfile.ZipFile(io.BytesIO(content2)) as z:
+        again = z.read("ATP66-test_v1/work.atp")
+        manifest2 = json.loads(z.read("manifest.json"))
+    assert again == cleaned
+    assert manifest2["parameter_section_cleanup"] == {
+        "rewritten_files": 0,
+        "removed_dollar_lines": 0,
+        "kept_lines": 0,
+    }
+    db.close()
+
+
+def test_export_cleans_blank_anchor_parameter_section():
+    """BLANK $PARAMETER 段尾的存量模型导出时同样清理并烘焙 4 行非 $$ 别名。"""
+    db = _new_session()
+    _seed_storage(db)
+    _seed_asset(db)
+    mount = db.scalar(select(FileStorageMount).where(FileStorageMount.code == "main"))
+    driver = build_storage_driver(mount.backend, mount)
+    raw = (
+        "BEGIN NEW DATA CASE\r\n"
+        "C 中文注释\r\n"
+        "$INCLUDE, C:\\ATP6\\ATP\\short.lib, X0129A $$\r\n"
+        "$PARAMETER\r\n"
+        "ZRE03I =1350. $$\r\n"
+        "ZRE02I =1200 $$\r\n"
+        "ZRE01I =1000 $$\r\n"
+        "VREI =25 $$\r\n"
+        "ZRE03_=ZRE03I\r\n"
+        "ZRE02_=ZRE02I\r\n"
+        "ZRE01_=ZRE01I\r\n"
+        "VRE___=VREI\r\n"
+        "BLANK $PARAMETER\r\n"
+    ).encode("gbk")
+    driver.write_file("/atp/ATP66-test-v1/work.atp", content=raw, content_type="text/plain")
+
+    content, _ = export_assets_zip(db, layout="legacy", include_egm=False)
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        text = z.read("ATP66-test_v1/work.atp").decode("gbk")
+        manifest = json.loads(z.read("manifest.json"))
+    assert manifest["parameter_section_cleanup"] == {
+        "rewritten_files": 1,
+        "removed_dollar_lines": 4,
+        "kept_lines": 4,
+    }
+    body = text.split("$PARAMETER", 1)[1].split("BLANK $PARAMETER", 1)[0]
+    assert "$$" not in body
+    for line in ("ZRE03_=1350.", "ZRE02_=1200.", "ZRE01_=1000.", "VRE___=25."):
+        assert line in body
+    assert "$INCLUDE, C:\\ATP6\\ATP\\short.lib, X0129A $$" in text
+    db.close()
+
+
+def test_atp_import_cleans_dirty_parameter_section():
+    """平台数据导入 ATP 模型时同样走参数段清理，旧脏包入库即干净。"""
+    db = _new_session()
+    _seed_storage(db)
+    bundle_buf = io.BytesIO()
+    with zipfile.ZipFile(bundle_buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(
+            "manifest.json",
+            json.dumps(
+                {"bundle_schema_version": svc.BUNDLE_SCHEMA_VERSION, "categories": ["atp_models"]}
+            ),
+        )
+        z.writestr(
+            "atp_models/manifest.json",
+            json.dumps(
+                {
+                    "assets": [
+                        {
+                            "code": "ATP-DIRTY",
+                            "name": "脏包模型",
+                            "version": "v1",
+                            "status": "enabled",
+                            "voltage_level": "500kV",
+                            "tower_type": "cathead",
+                            "scene_type": "fanji",
+                            "arrester_config": "noM",
+                            "is_active": True,
+                            "is_published": True,
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            ),
+        )
+        z.writestr("atp_models/ATP-DIRTY_v1/work.atp", _DIRTY_LEGACY_WORK_ATP)
+        for name in ("long", "short", "dahao", "xiaohao"):
+            z.writestr(f"atp_models/ATP-DIRTY_v1/{name}.dat", b"1")
+
+    with _patched_publish():
+        job = _run_import(db, bundle_buf.getvalue())
+    assert job.status == "success", job.error_message
+    assert job.result_summary_json["atp_models"]["created"] == 1
+    asset = db.scalar(select(AtpAssetVersion).where(AtpAssetVersion.code == "ATP-DIRTY"))
+    assert asset is not None
+    mount = db.scalar(select(FileStorageMount).where(FileStorageMount.code == "main"))
+    driver = build_storage_driver(mount.backend, mount)
+    stored = driver.read_file(f"{asset.storage_root_path.rstrip('/')}/work.atp").content
+    text = stored.decode("gbk")
+    body = text.split("$PARAMETER", 1)[1].split("RER001=RER001I", 1)[0]
+    assert "$$" not in body
+    assert "ZRE03_=1350." in body
+    assert "$INCLUDE, C:\\ATP6\\ATP-EMTP_6_0\\ATP\\short.lib, X0129A, X0129B, X0129C $$" in text
+    db.close()
+
+
 def test_export_job_with_atp_tree_layout():
     db = _new_session()
     _seed_storage(db)

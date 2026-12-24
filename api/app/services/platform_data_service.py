@@ -24,6 +24,7 @@ from ..schemas.platform_data import PLATFORM_DATA_CATEGORIES
 from .atp_export_layout import ATP_TREE_LAYOUT
 from .atp_asset_service import (
     _parent_virtual_path,
+    _preprocess_legacy_members,
     _write_archive_to_storage,
     create_asset,
     export_assets_zip,
@@ -588,15 +589,18 @@ def _import_atp_models(
         version = entry.get("version")
         dir_name = entry.get("storage_dir") or f"{code}_{version}"
         prefix = f"atp_models/{dir_name}/"
-        members = [(n, bundle.read(n)) for n in names if n.startswith(prefix)]
+        members = {n[len(prefix):]: bundle.read(n) for n in names if n.startswith(prefix)}
         if not members:
             summary["skipped"] = summary.get("skipped", 0) + 1
             continue
+        # 平台数据导入同样走参数段清理（与上传口同一实现）：旧包里的 work.atp
+        # 若仍是未清理形态，入库前先删 `$PARAMETER` 变量替换段（幂等）。
+        _preprocess_legacy_members(members)
 
         sub_buf = io.BytesIO()
         with zipfile.ZipFile(sub_buf, "w", zipfile.ZIP_DEFLATED) as sz:
-            for n, data in members:
-                sz.writestr(n[len("atp_models/"):], data)
+            for rel_path, data in members.items():
+                sz.writestr(rel_path, data)
         sub_bytes = sub_buf.getvalue()
 
         existing = None
