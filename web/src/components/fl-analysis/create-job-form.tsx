@@ -158,6 +158,20 @@ export function CreateJobForm({
     }
   }
 
+  // 按「已选杆塔」校验参数准备度（未勾选 = 全部杆塔），与后端 create_job 口径一致。
+  const towerList = towersQuery.data?.items ?? [];
+  const selectedTowerIdSet = new Set(selectedTowerIds);
+  const scopedTowers = selectedTowerIds.length > 0
+    ? towerList.filter((tower) => selectedTowerIdSet.has(tower.id))
+    : towerList;
+  const describeMissingTowers = (predicate: (tower: LineTowerSummary) => boolean) =>
+    scopedTowers.filter(predicate).map((tower) => tower.tower_no);
+  const scopedMissing = [
+    { key: "current", label: t("雷电流幅值"), towerNos: describeMissingTowers((row) => row.current_a == null || row.current_b == null) },
+    { key: "density", label: t("地闪密度"), towerNos: describeMissingTowers((row) => row.lightning_density == null) },
+    { key: "slope", label: t("地面倾角"), towerNos: describeMissingTowers((row) => row.slope_1 == null || row.slope_2 == null) },
+  ].filter((item) => item.towerNos.length > 0);
+
   /** 复合列取值：与 C# 一致用固定分隔符拼接（地理坐标 经度|纬度，其余 前者,后者）。 */
   function joinPair(first: number | null | undefined, second: number | null | undefined, sep: string): string {
     if (first === null && second === null) return "-";
@@ -221,6 +235,25 @@ export function CreateJobForm({
       render: (_: unknown, row: LineTowerSummary) => joinPair(row.slope_1, row.slope_2, ","),
     },
     { title: t("塔型"), dataIndex: "tower_type", width: 110, render: (value: string | null) => value || "-" },
+    {
+      title: t("参数状态"),
+      key: "preparation_status",
+      width: 150,
+      render: (_: unknown, row: LineTowerSummary) => {
+        const missingLabels: string[] = [];
+        if (row.current_a == null || row.current_b == null) missingLabels.push(t("雷电流幅值"));
+        if (row.lightning_density == null) missingLabels.push(t("地闪密度"));
+        if (row.slope_1 == null || row.slope_2 == null) missingLabels.push(t("地面倾角"));
+        if (missingLabels.length === 0) return <Tag color="green">{t("齐全")}</Tag>;
+        return (
+          <Space size={[4, 4]} wrap>
+            {missingLabels.map((label) => (
+              <Tag key={label} color="red">{label}</Tag>
+            ))}
+          </Space>
+        );
+      },
+    },
   ];
 
   return (
@@ -270,7 +303,6 @@ export function CreateJobForm({
                 return {
                   value: item.id,
                   label: item.name || item.code,
-                  disabled: !preparation.all_ready,
                   optionRender: ({ value: optionValue }: { value: string }) => {
                     const line = lines.find((current) => current.id === optionValue);
                     const currentPreparation = line ? readLinePreparation(line) : preparation;
@@ -357,6 +389,21 @@ export function CreateJobForm({
           <div className="fl-create-form-block-title">{t("杆塔列表")}</div>
           {selectedLineId ? (
             <>
+              {scopedMissing.length > 0 ? (
+                <Alert
+                  className="mb-3"
+                  type="warning"
+                  showIcon
+                  message={selectedTowerIds.length > 0 ? t("已选杆塔存在参数缺失") : t("线路存在杆塔参数缺失")}
+                  description={scopedMissing
+                    .map((item) => {
+                      const shown = item.towerNos.slice(0, 10).join("、");
+                      const suffix = item.towerNos.length > 10 ? ` ${t("等")}` : "";
+                      return `${item.label}：${item.towerNos.length}/${scopedTowers.length} ${t("基塔缺值")}（${shown}${suffix}）`;
+                    })
+                    .join("；")}
+                />
+              ) : null}
               {/* 注册 selected_tower_ids 字段（受控 rowSelection 的 form 存储） */}
               <Form.Item name="selected_tower_ids" hidden>
                 <Input />

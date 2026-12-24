@@ -49,11 +49,15 @@ _HEADERS = [
     "序号",
     "塔号",
     "塔形",
+    "杆塔模型",
     "线路名称",
     "电压等级",
     "电角度",
     "雷电流幅值a",
     "雷电流幅值b",
+    "地闪密度",
+    "地面倾角1",
+    "地面倾角2",
 ] + _CIRCUIT_FIELDS
 
 
@@ -219,5 +223,49 @@ def test_legacy_line_with_all_tower_profiles_ready_is_ready_without_line_default
         assert preparation["lightning_current"]["tower_ready_count"] == 1
         assert preparation["lightning_current"]["ready"] is True
         assert "雷电流幅值" not in preparation["missing_items"]
+    finally:
+        session.close()
+
+
+def test_reimport_preserves_existing_density_and_slope_over_model_defaults() -> None:
+    session = _build_session()
+    try:
+        session.add(
+            TowerModel(
+                code="s35guxing",
+                name="鼓型塔",
+                tower_type="s35guxing",
+                is_enabled=True,
+                default_lightning_density=9.9,
+                default_slope_1=7.7,
+                default_slope_2=8.8,
+            )
+        )
+        session.commit()
+        line = _line(session)
+
+        # 首次导入：回填后的杆塔已有实测/回填值，同时带模型默认值
+        first = _row("1", "N1", 杆塔模型="s35guxing", 地闪密度="4.2", 地面倾角1="5.0", 地面倾角2="3.0")
+        _import(session, line, [first])
+        tower = session.execute(select(LineTower).where(LineTower.line_id == line.id)).scalar_one()
+        assert (tower.lightning_density, tower.slope_1, tower.slope_2) == (4.2, 5.0, 3.0)
+
+        # 重导空列 CSV：应保留已有回填值，不被写成 NULL 也不被模型默认值覆盖
+        second = _row("1", "N1", 杆塔模型="s35guxing")
+        _import(session, line, [second])
+        tower = session.execute(select(LineTower).where(LineTower.line_id == line.id)).scalar_one()
+        assert (tower.lightning_density, tower.slope_1, tower.slope_2) == (4.2, 5.0, 3.0)
+
+        # 文件有有效值时仍以文件为准
+        third = _row("1", "N1", 杆塔模型="s35guxing", 地闪密度="6.1", 地面倾角1="8.0", 地面倾角2="9.0")
+        _import(session, line, [third])
+        tower = session.execute(select(LineTower).where(LineTower.line_id == line.id)).scalar_one()
+        assert (tower.lightning_density, tower.slope_1, tower.slope_2) == (6.1, 8.0, 9.0)
+
+        # 原值为空且文件无值时，模型默认值兜底
+        line2 = _line(session, "PL-LIGHTNING-002")
+        _import(session, line2, [_row("1", "N1", 杆塔模型="s35guxing")])
+        tower2 = session.execute(select(LineTower).where(LineTower.line_id == line2.id)).scalar_one()
+        assert (tower2.lightning_density, tower2.slope_1, tower2.slope_2) == (9.9, 7.7, 8.8)
     finally:
         session.close()

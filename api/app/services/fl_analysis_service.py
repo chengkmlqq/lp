@@ -616,6 +616,51 @@ def list_tower_results(
     return FlAnalysisTowerResultListResponse(items=page, total=total)
 
 
+def _validate_selected_tower_ids_belong_to_line(
+    db: Session,
+    *,
+    line_id: str,
+    selected_tower_ids: list[str],
+) -> None:
+    existing_ids = set(
+        db.execute(
+            select(LineTower.id).where(
+                LineTower.line_id == line_id,
+                LineTower.id.in_(selected_tower_ids),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    invalid_ids = [tower_id for tower_id in selected_tower_ids if tower_id not in existing_ids]
+    if invalid_ids:
+        shown = "、".join(invalid_ids[:10])
+        suffix = " 等" if len(invalid_ids) > 10 else ""
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"所选杆塔不属于当前线路：{shown}{suffix}",
+        )
+
+
+def _format_preparation_missing_detail(preparation: dict[str, Any]) -> list[str]:
+    parts: list[str] = []
+    for key in ("lightning_current", "lightning_density", "ground_slope"):
+        component = preparation.get(key)
+        if not isinstance(component, dict) or bool(component.get("ready")):
+            continue
+        label = str(component.get("label") or key)
+        missing_count = int(component.get("missing_tower_count") or 0)
+        tower_total = int(component.get("tower_total_count") or 0)
+        missing_nos = [str(item) for item in (component.get("missing_tower_nos") or []) if str(item)]
+        detail = f"{missing_count}/{tower_total} 基塔缺值"
+        if missing_nos:
+            shown = "、".join(missing_nos[:10])
+            suffix = " 等" if len(missing_nos) > 10 else ""
+            detail += f"：{shown}{suffix}"
+        parts.append(f"{label}（{detail}）")
+    return parts or [str(item) for item in (preparation.get("missing_items") or [])]
+
+
 def create_job(
     db: Session,
     payload: FlAnalysisJobCreateRequest,
@@ -626,17 +671,29 @@ def create_job(
     if not line:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="线路不存在")
 
+    execution_options = _normalize_execution_options(payload.job_type, payload.execution_options_json or {})
+
     if payload.job_type in {"normal", "tongtiao", "risk"}:
-        preparation = summarize_line_preparation(db, line)
+        # 按用户勾选的杆塔范围校验准备度（未勾选 = 整条线路全量）。
+        selected_tower_ids = list(execution_options.get("selected_tower_ids") or [])
+        if selected_tower_ids:
+            _validate_selected_tower_ids_belong_to_line(
+                db, line_id=line.id, selected_tower_ids=selected_tower_ids
+            )
+        preparation = summarize_line_preparation(
+            db,
+            line,
+            tower_ids=selected_tower_ids or None,
+            include_missing_towers=True,
+        )
         missing_items = [str(item) for item in preparation.get("missing_items") or []]
         if missing_items:
-            missing_text = "、".join(missing_items)
+            missing_text = "、".join(_format_preparation_missing_detail(preparation))
+            scope_text = "所选杆塔" if selected_tower_ids else "线路"
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"线路参数准备未完成：{missing_text}。请先完成相关回填后再创建任务。",
+                detail=f"线路参数准备未完成：{missing_text}（{scope_text}范围内）。请先完成相关回填后再创建任务。",
             )
-
-    execution_options = _normalize_execution_options(payload.job_type, payload.execution_options_json or {})
     external_adapter = payload.external_adapter
     adapter_config_json = payload.adapter_config_json or {}
     if payload.job_type == "mitigation":

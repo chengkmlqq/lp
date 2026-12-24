@@ -24,13 +24,26 @@ def summarize_line_preparations(
     *,
     tower_count_map: dict[str, int] | None = None,
     counts: dict[str, dict[str, int]] | None = None,
+    tower_ids: list[str] | None = None,
+    include_missing_towers: bool = False,
 ) -> dict[str, dict[str, Any]]:
     line_ids = [line.id for line in lines]
     if not line_ids:
         return {}
 
+    scoped_tower_ids = _normalize_tower_ids(tower_ids)
     if counts is None:
-        counts = _load_preparation_count_maps(db, line_ids=line_ids, tower_count_map=tower_count_map)
+        counts = _load_preparation_count_maps(
+            db,
+            line_ids=line_ids,
+            tower_count_map=tower_count_map if not scoped_tower_ids else None,
+            tower_ids=scoped_tower_ids,
+        )
+    missing_map = (
+        _load_missing_tower_map(db, line_ids=line_ids, tower_ids=scoped_tower_ids)
+        if include_missing_towers
+        else {}
+    )
     summaries: dict[str, dict[str, Any]] = {}
     for line in lines:
         tower_total = counts["tower"].get(line.id, 0)
@@ -43,6 +56,7 @@ def summarize_line_preparations(
             current_ready=current_ready,
             density_ready=density_ready,
             slope_ready=slope_ready,
+            missing_towers=missing_map.get(line.id) or {},
         )
     return summaries
 
@@ -52,9 +66,25 @@ def summarize_line_preparation(
     line: Line,
     *,
     tower_count: int | None = None,
+    tower_ids: list[str] | None = None,
+    include_missing_towers: bool = False,
 ) -> dict[str, Any]:
-    tower_count_map = {line.id: tower_count} if tower_count is not None else None
-    return summarize_line_preparations(db, [line], tower_count_map=tower_count_map).get(line.id, {})
+    scoped_tower_ids = _normalize_tower_ids(tower_ids)
+    tower_count_map = {line.id: tower_count} if tower_count is not None and not scoped_tower_ids else None
+    return summarize_line_preparations(
+        db,
+        [line],
+        tower_count_map=tower_count_map,
+        tower_ids=scoped_tower_ids,
+        include_missing_towers=include_missing_towers,
+    ).get(line.id, {})
+
+
+def _normalize_tower_ids(tower_ids: list[str] | None) -> list[str] | None:
+    if not tower_ids:
+        return None
+    normalized = list(dict.fromkeys(str(item).strip() for item in tower_ids if str(item).strip()))
+    return normalized or None
 
 
 def record_line_preparation_source(
@@ -81,15 +111,16 @@ def _build_summary(
     current_ready: int,
     density_ready: int,
     slope_ready: int,
+    missing_towers: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     line_params = dict(line.lightning_param_json or {})
     current_a = _coerce_float(line_params.get("雷电流幅值a"))
     current_b = _coerce_float(line_params.get("雷电流幅值b"))
     sources = _extract_preparation_sources(line_params)
+    missing_towers = missing_towers or {}
 
-    # 计算链路（atp_egm_trip_rate.build_ic）以杆塔 profile 的 current_a/b 优先、
-    # 线路级参数仅作兜底；因此所有杆塔幅值齐全时，线路级默认值缺失不应再拦截。
-    towers_current_ready = tower_total > 0 and current_ready >= tower_total
+    # 产品口径：雷电流幅值以杆塔级 current_a/current_b 为唯一数据源，
+    # 线路级 lightning_param_json 仅作兼容展示/计算兜底，不参与 ready 判定。
     current_summary = _build_component_summary(
         component="lightning_current",
         tower_total=tower_total,
@@ -99,19 +130,22 @@ def _build_summary(
             "current_a": current_a,
             "current_b": current_b,
         },
-        line_ready=((current_a is not None and current_b is not None) or towers_current_ready),
+        line_ready=(current_a is not None and current_b is not None),
+        missing_tower_nos=missing_towers.get("lightning_current"),
     )
     density_summary = _build_component_summary(
         component="lightning_density",
         tower_total=tower_total,
         ready_count=density_ready,
         source=sources.get("lightning_density"),
+        missing_tower_nos=missing_towers.get("lightning_density"),
     )
     slope_summary = _build_component_summary(
         component="ground_slope",
         tower_total=tower_total,
         ready_count=slope_ready,
         source=sources.get("ground_slope"),
+        missing_tower_nos=missing_towers.get("ground_slope"),
     )
 
     items = [current_summary, density_summary, slope_summary]
@@ -133,8 +167,9 @@ def _build_component_summary(
     source: dict[str, Any] | None,
     values: dict[str, Any] | None = None,
     line_ready: bool = True,
+    missing_tower_nos: list[str] | None = None,
 ) -> dict[str, Any]:
-    ready = tower_total > 0 and ready_count >= tower_total and line_ready
+    ready = tower_total > 0 and ready_count >= tower_total
     return {
         "key": component,
         "label": PREPARATION_LABELS.get(component, component),
@@ -143,6 +178,7 @@ def _build_component_summary(
         "tower_total_count": tower_total,
         "tower_ready_count": min(ready_count, tower_total),
         "missing_tower_count": max(tower_total - ready_count, 0),
+        "missing_tower_nos": list(missing_tower_nos or []),
         "line_ready": line_ready,
         "values": dict(values or {}),
         "source": dict(source or {}),
@@ -159,8 +195,9 @@ def _load_preparation_count_maps(
     *,
     line_ids: list[str],
     tower_count_map: dict[str, int] | None,
+    tower_ids: list[str] | None = None,
 ) -> dict[str, dict[str, int]]:
-    counts = _count_tower_preparations(db, line_ids)
+    counts = _count_tower_preparations(db, line_ids, tower_ids=tower_ids)
     return {
         # 线路列表已批量统计过塔数时直接复用，避免同一份 COUNT 再跑一次
         "tower": tower_count_map or counts["tower"],
@@ -170,7 +207,12 @@ def _load_preparation_count_maps(
     }
 
 
-def _count_tower_preparations(db: Session, line_ids: list[str]) -> dict[str, dict[str, int]]:
+def _count_tower_preparations(
+    db: Session,
+    line_ids: list[str],
+    *,
+    tower_ids: list[str] | None = None,
+) -> dict[str, dict[str, int]]:
     """一次分组查询取回塔数 / 地闪密度 / 地面倾角 / 雷电流四个准备度计数。
 
     ⚠️ 性能（2026-11-10）：原先塔数、地闪密度、倾角、雷电流各发一条 GROUP BY，
@@ -201,7 +243,7 @@ def _count_tower_preparations(db: Session, line_ids: list[str]) -> dict[str, dic
         )
     )
 
-    rows = db.execute(
+    stmt = (
         select(
             LineTower.line_id,
             func.count(LineTower.id),
@@ -212,8 +254,10 @@ def _count_tower_preparations(db: Session, line_ids: list[str]) -> dict[str, dic
         .select_from(LineTower)
         .outerjoin(TowerProfile, TowerProfile.tower_id == LineTower.id)
         .where(LineTower.line_id.in_(line_ids))
-        .group_by(LineTower.line_id)
-    ).all()
+    )
+    if tower_ids:
+        stmt = stmt.where(LineTower.id.in_(tower_ids))
+    rows = db.execute(stmt.group_by(LineTower.line_id)).all()
 
     maps: dict[str, dict[str, int]] = {
         "tower": {},
@@ -228,6 +272,55 @@ def _count_tower_preparations(db: Session, line_ids: list[str]) -> dict[str, dic
         maps["ground_slope"][key] = int(slope_ready or 0)
         maps["lightning_current"][key] = int(current_ready or 0)
     return maps
+
+
+def _load_missing_tower_map(
+    db: Session,
+    *,
+    line_ids: list[str],
+    tower_ids: list[str] | None = None,
+) -> dict[str, dict[str, list[str]]]:
+    stmt = (
+        select(
+            LineTower.line_id,
+            LineTower.seq_no,
+            LineTower.tower_no,
+            LineTower.lightning_density,
+            LineTower.slope_1,
+            LineTower.slope_2,
+            TowerProfile.current_a,
+            TowerProfile.current_b,
+        )
+        .select_from(LineTower)
+        .outerjoin(TowerProfile, TowerProfile.tower_id == LineTower.id)
+        .where(LineTower.line_id.in_(line_ids))
+        .order_by(LineTower.seq_no.asc())
+    )
+    if tower_ids:
+        stmt = stmt.where(LineTower.id.in_(tower_ids))
+    result: dict[str, dict[str, list[str]]] = {}
+    for (
+        line_id,
+        _seq_no,
+        tower_no,
+        density,
+        slope_1,
+        slope_2,
+        current_a,
+        current_b,
+    ) in db.execute(stmt).all():
+        entry = result.setdefault(
+            str(line_id),
+            {"lightning_current": [], "lightning_density": [], "ground_slope": []},
+        )
+        label = str(tower_no or "")
+        if current_a is None or current_b is None:
+            entry["lightning_current"].append(label)
+        if density is None:
+            entry["lightning_density"].append(label)
+        if slope_1 is None or slope_2 is None:
+            entry["ground_slope"].append(label)
+    return result
 
 
 def _extract_preparation_sources(line_params: dict[str, Any]) -> dict[str, dict[str, Any]]:

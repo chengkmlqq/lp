@@ -1078,11 +1078,26 @@ def import_line_towers_from_csv(
         tower.altitude_m = _pick_optional_value(_parse_float(row.get("海拔m")), model_defaults.get("altitude_m") if model_defaults else None)
         tower.terrain = _pick_optional_value(_normalize_str(row.get("地形")), model_defaults.get("terrain") if model_defaults else None)
         tower.ground_resistance_ohm = _pick_optional_value(_parse_float(row.get("接地电阻")), model_defaults.get("ground_resistance_ohm") if model_defaults else None)
-        tower.lightning_density = _pick_optional_value(_parse_float(row.get("地闪密度")), model_defaults.get("lightning_density") if model_defaults else None)
+        # 地闪密度/地面倾角（高程回填）可能已有实测/回填值：文件无有效值时保留杆塔
+        # 原值，原值也为空时才用塔型模型默认值兜底，避免重导空列把已回填值清成 NULL
+        # 或被模型默认值覆盖。
+        tower.lightning_density = _pick_optional_value(
+            _parse_float(row.get("地闪密度")),
+            _pick_optional_value(
+                tower.lightning_density,
+                model_defaults.get("lightning_density") if model_defaults else None,
+            ),
+        )
         tower.span_small_m = _pick_optional_value(_parse_float(row.get("小号侧档距")), model_defaults.get("span_small_m") if model_defaults else None)
         tower.span_large_m = _pick_optional_value(_parse_float(row.get("大号侧档距")), model_defaults.get("span_large_m") if model_defaults else None)
-        tower.slope_1 = _pick_optional_value(_parse_float(row.get("地面倾角1")), model_defaults.get("slope_1") if model_defaults else None)
-        tower.slope_2 = _pick_optional_value(_parse_float(row.get("地面倾角2")), model_defaults.get("slope_2") if model_defaults else None)
+        tower.slope_1 = _pick_optional_value(
+            _parse_float(row.get("地面倾角1")),
+            _pick_optional_value(tower.slope_1, model_defaults.get("slope_1") if model_defaults else None),
+        )
+        tower.slope_2 = _pick_optional_value(
+            _parse_float(row.get("地面倾角2")),
+            _pick_optional_value(tower.slope_2, model_defaults.get("slope_2") if model_defaults else None),
+        )
         tower.risk_level = _pick_optional_value(_normalize_str(row.get("雷击风险等级")), model_defaults.get("risk_level") if model_defaults else None)
         tower.raw_extra_json = _extract_extra_values(row, extra_headers)
         tower.update_user = actor_user_id
