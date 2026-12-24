@@ -1013,7 +1013,13 @@ def import_line_towers_from_csv(
             continue
         parsed_rows.append((row_index, row))
 
-    first_data_row = parsed_rows[0][1] if parsed_rows else None
+    # 线路级元数据只取真正会入库的杆塔行（有效序号+塔号且无映射冲突），
+    # 避免首行说明/占位/被跳过行污染线路级参数（如雷电流幅值默认值）。
+    metadata_rows = [
+        row
+        for _row_index, row in parsed_rows
+        if _is_importable_tower_row(row, tower_by_seq=tower_by_seq, tower_by_no=tower_by_no)
+    ]
 
     _validate_tower_import_batch(
         db,
@@ -1117,7 +1123,7 @@ def import_line_towers_from_csv(
 
     _apply_line_metadata_from_csv(
         line,
-        first_data_row,
+        metadata_rows,
         actor_user_id=actor_user_id,
         warnings=stats.warnings if stats.warnings is not None else [],
     )
@@ -1563,15 +1569,41 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return radius_km * c
 
 
+def _is_importable_tower_row(
+    row: dict[str, str],
+    *,
+    tower_by_seq: dict[int, LineTower],
+    tower_by_no: dict[str, LineTower],
+) -> bool:
+    seq_no = _parse_int(row.get("序号"))
+    tower_no = _normalize_str(row.get("塔号"))
+    if seq_no is None or not tower_no:
+        return False
+    tower_from_seq = tower_by_seq.get(seq_no)
+    tower_from_no = tower_by_no.get(tower_no)
+    if tower_from_seq and tower_from_no and tower_from_seq.id != tower_from_no.id:
+        return False
+    return True
+
+
+def _first_parseable_float(rows: list[dict[str, str]], key: str) -> float | None:
+    for row in rows:
+        value = _parse_float(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
 def _apply_line_metadata_from_csv(
     line: Line,
-    row: dict[str, str] | None,
+    rows: list[dict[str, str]] | None,
     *,
     actor_user_id: str,
     warnings: list[str],
 ) -> None:
-    if not row:
+    if not rows:
         return
+    row = rows[0]
 
     csv_line_code = _normalize_str(row.get("线路编号"))
     if csv_line_code and csv_line_code != line.code:
@@ -1596,11 +1628,14 @@ def _apply_line_metadata_from_csv(
         "B": _normalize_str(row.get("B相是否安装避雷器")),
         "C": _normalize_str(row.get("C相是否安装避雷器")),
     }
-    line.lightning_param_json = {
-        "电角度": _parse_float(row.get("电角度")),
-        "雷电流幅值a": _parse_float(row.get("雷电流幅值a")),
-        "雷电流幅值b": _parse_float(row.get("雷电流幅值b")),
-    }
+    # 线路级参数逐字段取首个可解析的非空值（首行缺失时后续杆塔行可补齐），
+    # 采用 merge 更新，空/非数字不覆盖已有值，保留 preparation_sources 等已有键。
+    line_params = dict(line.lightning_param_json or {})
+    for key in ("电角度", "雷电流幅值a", "雷电流幅值b"):
+        value = _first_parseable_float(rows, key)
+        if value is not None:
+            line_params[key] = value
+    line.lightning_param_json = line_params
     line.update_user = actor_user_id
     line.update_date = utcnow()
 

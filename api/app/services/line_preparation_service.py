@@ -87,6 +87,9 @@ def _build_summary(
     current_b = _coerce_float(line_params.get("雷电流幅值b"))
     sources = _extract_preparation_sources(line_params)
 
+    # 计算链路（atp_egm_trip_rate.build_ic）以杆塔 profile 的 current_a/b 优先、
+    # 线路级参数仅作兜底；因此所有杆塔幅值齐全时，线路级默认值缺失不应再拦截。
+    towers_current_ready = tower_total > 0 and current_ready >= tower_total
     current_summary = _build_component_summary(
         component="lightning_current",
         tower_total=tower_total,
@@ -96,7 +99,7 @@ def _build_summary(
             "current_a": current_a,
             "current_b": current_b,
         },
-        line_ready=(current_a is not None and current_b is not None),
+        line_ready=((current_a is not None and current_b is not None) or towers_current_ready),
     )
     density_summary = _build_component_summary(
         component="lightning_density",
