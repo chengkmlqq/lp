@@ -597,11 +597,14 @@ export default function AtpParamTemplatesPage() {
     }
   };
 
+  // 7 列宽度合计 100%：scroll.y 固定表头模式下 rc-table 依赖每列 width 生成 colgroup，
+  // 未声明 width 的列会拿到 0 宽，导致表头文字逐字竖排把整行撑高。
   const slotColumns: ColumnsType<SlotRow> = [
-    { title: t("槽位"), dataIndex: "slot", width: 210, render: (v) => <Text code>{v}</Text> },
+    { title: t("槽位"), dataIndex: "slot", width: "13%", render: (v) => <Text code>{v}</Text> },
     {
       title: t("表达式 / 值 / 参数"),
       dataIndex: "expr",
+      width: "26%",
       render: (v, row) =>
         row.param ? (
           <Space size={4}>
@@ -617,7 +620,7 @@ export default function AtpParamTemplatesPage() {
     {
       title: t("映射参数"),
       key: "ref_params",
-      width: 180,
+      width: "16%",
       render: (_, row) => {
         const refs = slotParams[row.slot] ?? [];
         if (refs.length === 0) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
@@ -646,7 +649,7 @@ export default function AtpParamTemplatesPage() {
     {
       title: t("参数来源"),
       key: "param_source",
-      width: 220,
+      width: "20%",
       render: (_, row) => {
         const refs = slotParams[row.slot] ?? [];
         if (refs.length === 0) return <Text type="secondary" style={{ fontSize: 12 }}>—</Text>;
@@ -668,14 +671,14 @@ export default function AtpParamTemplatesPage() {
         );
       },
     },
-    { title: t("格式"), dataIndex: "fmt", width: 70, render: (v) => `${v} ${t("位")}` },
+    { title: t("格式"), dataIndex: "fmt", width: "7%", render: (v) => `${v} ${t("位")}` },
     {
       title: t("缺值兜底"),
       dataIndex: "defaultValue",
-      width: 100,
+      width: "10%",
       render: (v: string | undefined) => (v ? <Text code>{v}</Text> : <Text type="secondary">—</Text>),
     },
-    { title: t("启用"), dataIndex: "enabled", width: 70, render: (v) => (v ? <Tag color="green">{t("启用")}</Tag> : <Tag>{t("关闭")}</Tag>) },
+    { title: t("启用"), dataIndex: "enabled", width: "8%", render: (v) => (v ? <Tag color="green">{t("启用")}</Tag> : <Tag>{t("关闭")}</Tag>) },
   ];
 
   const previewColumns: ColumnsType<ResolvedSlot> = [
