@@ -15,6 +15,7 @@ celery_app = Celery(
         "app.tasks.debug_wine_dump",
         "app.tasks.elevation_tasks",
         "app.tasks.fl_analysis_tasks",
+        "app.tasks.fl_test_set_tasks",
         "app.tasks.fault_diagnosis_tasks",
         "app.tasks.lightning_tasks",
         "app.tasks.log_cleanup_tasks",

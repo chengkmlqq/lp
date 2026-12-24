@@ -38,6 +38,8 @@ FL_TEST_CALC_KINDS: tuple[str, ...] = ("normal", "tongtiao")
 FL_TEST_RETROFIT_MODES: tuple[str, ...] = ("jianxian", "feijianxian")
 FL_TEST_SET_STATUSES: tuple[str, ...] = ("enabled", "disabled")
 FL_TEST_RUN_STATUSES: tuple[str, ...] = ("pending", "running", "success", "partial", "failed", "cancelled")
+# 进行中的 run：同一测试集同时只允许一个，防止重复发起占用 wine 串行队列
+FL_TEST_RUN_ACTIVE_STATUSES: tuple[str, ...] = ("pending", "running")
 FL_TEST_RUN_CASE_STATUSES: tuple[str, ...] = ("pending", "running", "success", "failed", "skipped", "cancelled")
 # verdict：auto_pass/auto_fail=自动比对结论；pending_manual=待人工；manual_pass/manual_fail=人工改判
 FL_TEST_VERDICTS: tuple[str, ...] = ("auto_pass", "auto_fail", "pending_manual", "manual_pass", "manual_fail")

@@ -49,6 +49,8 @@ def _fake_job_backend(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service, "create_job", create_job)
     monkeypatch.setattr(service, "get_job_by_id", get_job_by_id)
     monkeypatch.setattr(service, "start_job", start_job)
+    # LP-282：POST 只创建 run 快照，逐用例派发交给后台 Celery 任务
+    monkeypatch.setattr(service, "_dispatch_run_task", lambda run_id, actor_user_id: None)
     return jobs
 
 

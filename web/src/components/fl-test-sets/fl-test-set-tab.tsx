@@ -63,6 +63,8 @@ import { FlTestSetDetailPanel } from "@/components/fl-test-sets/fl-test-set-deta
 import { FlTestRunPanel } from "@/components/fl-test-sets/fl-test-run-drawer";
 
 const LIST_TAB_KEY = "list";
+const ACTIVE_RUN_TIP = "该测试集已有执行中的任务，请等待完成后再发起";
+const isActiveRun = (status: string | null | undefined) => status === "pending" || status === "running";
 
 type DetailTabDescriptor =
   | { key: string; label: string; kind: "set"; testSet: FlTestSetSummary }
@@ -192,6 +194,10 @@ export function FlTestSetTab() {
   const setsQuery = useQuery({
     queryKey: [listPath, searchNonce],
     enabled: !!user && canRead,
+    refetchInterval: (query) => {
+      const items = (query.state.data as FlTestSetListResponse | undefined)?.items;
+      return items?.some((row) => isActiveRun(row.last_run?.status)) ? 10000 : false;
+    },
     queryFn: async () => {
       const response = await fetchWithAuth(listPath);
       if (!response.ok) throw new Error(await readApiError(response));
@@ -579,7 +585,7 @@ export function FlTestSetTab() {
                                 set={item}
                                 canManage={canManage}
                                 canDelete={canDelete}
-                                selectable={canRun && item.status === "enabled"}
+                                selectable={canRun && item.status === "enabled" && !isActiveRun(item.last_run?.status)}
                                 selected={selectedSetIds.includes(item.id)}
                                 onSelect={(checked) => toggleSetSelection(item.id, checked)}
                                 onOpen={(row) => openSetTab(row)}
@@ -609,7 +615,9 @@ export function FlTestSetTab() {
                           loading={setsQuery.isFetching}
                           rowSelection={{
                             selectedRowKeys: selectedSetIds,
-                            getCheckboxProps: (row) => ({ disabled: row.status === "disabled" }),
+                            getCheckboxProps: (row) => ({
+                              disabled: row.status === "disabled" || isActiveRun(row.last_run?.status),
+                            }),
                             onChange: (keys) => setSelectedSetIds(keys.map(String)),
                           }}
                           sticky
@@ -823,6 +831,12 @@ function FlTestSetCard({
                 aria-label={t("选择测试集")}
               />
             </span>
+          ) : isActiveRun(set.last_run?.status) && canRun ? (
+            <Tooltip title={t(ACTIVE_RUN_TIP)}>
+              <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                <Checkbox disabled aria-label={t("选择测试集")} />
+              </span>
+            </Tooltip>
           ) : null}
           <ExperimentOutlined className="text-base text-gray-500" />
           <Typography.Text strong className="truncate flex-1">{set.name}</Typography.Text>

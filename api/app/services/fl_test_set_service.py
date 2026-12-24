@@ -21,6 +21,7 @@ from ..models.fl_analysis import FlAnalysisJob, FlAnalysisTowerResult
 from ..models.fl_test_set import (
     FL_TEST_CALC_KINDS,
     FL_TEST_RETROFIT_MODES,
+    FL_TEST_RUN_ACTIVE_STATUSES,
     FL_TEST_SET_CATEGORIES,
     FlTestSet,
     FlTestSetCase,
@@ -48,13 +49,20 @@ from .fl_test_case_tower import ensure_case_tower, is_managed_line
 _MANUAL_VERDICTS = {"manual_pass", "manual_fail"}
 _PASS_VERDICTS = {"auto_pass", "manual_pass"}
 _FAIL_VERDICTS = {"auto_fail", "manual_fail"}
+# 同一测试集已有执行中 run 时的冲突文案（前后端共用口径）
+ACTIVE_RUN_CONFLICT_DETAIL = "该测试集已有执行中的任务，请等待完成后再发起"
 
 
 # ─────────────────────────── 基础查询 ───────────────────────────
 
 
-def _get_set(db: Session, set_id: str) -> FlTestSet:
-    row = db.execute(select(FlTestSet).where(FlTestSet.id == set_id)).scalar_one_or_none()
+def _get_set(db: Session, set_id: str, *, lock: bool = False) -> FlTestSet:
+    stmt = select(FlTestSet).where(FlTestSet.id == set_id)
+    if lock:
+        # 串行化同一测试集的发起请求：并发 POST 只有第一个能拿到锁并创建 run，
+        # 其余请求在锁释放后读到 active run 并返回 409。
+        stmt = stmt.with_for_update()
+    row = db.execute(stmt).scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="测试集不存在")
     return row
@@ -144,6 +152,8 @@ def list_sets(
         total_stmt = total_stmt.where(FlTestSet.name.ilike(like) | FlTestSet.description.ilike(like))
     total = int(db.scalar(total_stmt) or 0)
     rows = db.execute(stmt.limit(limit).offset(offset)).scalars().all()
+    if rows:
+        _sync_active_runs(db, [r.id for r in rows])
     return {"items": [serialize_set(r) for r in rows], "total": total}
 
 
@@ -465,54 +475,154 @@ def _select_run_cases(test_set: FlTestSet, payload_case_ids: list[str] | None) -
     return [c for c in (test_set.cases or []) if c.enabled and (not wanted or c.id in wanted)]
 
 
+def _sync_active_runs(db: Session, set_ids: list[str]) -> None:
+    """同步进行中 run 的任务状态（sync-on-read 口径），避免旧 run 状态滞留阻塞再次发起。"""
+    if not set_ids:
+        return
+    rows = db.execute(
+        select(FlTestSetRun).where(
+            FlTestSetRun.set_id.in_(set_ids),
+            FlTestSetRun.status.in_(FL_TEST_RUN_ACTIVE_STATUSES),
+        )
+    ).scalars().all()
+    for run in rows:
+        sync_run(db, run)
+
+
+def _find_active_run(db: Session, set_id: str) -> FlTestSetRun | None:
+    return db.execute(
+        select(FlTestSetRun)
+        .where(
+            FlTestSetRun.set_id == set_id,
+            FlTestSetRun.status.in_(FL_TEST_RUN_ACTIVE_STATUSES),
+        )
+        .order_by(FlTestSetRun.create_date.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+
+def _dispatch_run_task(run_id: str, actor_user_id: str | None) -> None:
+    """派发后台逐用例创建/启动任务（单测可替换，避免依赖 Redis）。"""
+    from ..tasks.fl_test_set_tasks import dispatch_fl_test_set_run
+
+    dispatch_fl_test_set_run.delay(run_id, actor_user_id)
+
+
 def start_run(
     db: Session, *, set_id: str, payload_case_ids: list[str] | None, actor_user_id: str | None
 ) -> dict[str, Any]:
-    test_set = _get_set(db, set_id)
+    """创建 run 快照后立即返回；逐用例创建/派发任务由后台 Celery 任务执行。
+
+    这样 POST 耗时与用例数解耦，且通过测试集行级锁 + 进行中 run 检查防止重复发起。
+    """
+    # 先同步历史进行中 run（可能已全部结束），再对测试集行加锁做冲突判定
+    _sync_active_runs(db, [set_id])
+    test_set = _get_set(db, set_id, lock=True)
     if test_set.status != "enabled":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="测试集已停用，无法发起执行")
+    if _find_active_run(db, set_id):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ACTIVE_RUN_CONFLICT_DETAIL)
     cases = _select_run_cases(test_set, payload_case_ids)
     if not cases:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="没有可执行的启用用例")
 
-    actor = _get_actor(db, actor_user_id)
     now = utcnow()
     run = FlTestSetRun(set_id=set_id, status="running", total_cases=len(cases), started_at=now, create_user=actor_user_id)
     db.add(run)
     db.flush()
-
     for case in cases:
-        run_case = FlTestSetRunCase(run_id=run.id, case_id=case.id, status="pending")
-        db.add(run_case)
-        db.flush()
+        db.add(FlTestSetRunCase(run_id=run.id, case_id=case.id, status="pending"))
+    db.commit()
+
+    try:
+        _dispatch_run_task(run.id, actor_user_id)
+    except Exception as exc:  # noqa: BLE001 — 派发失败不能留下卡在 running 的 run
+        db.rollback()
+        run = db.execute(select(FlTestSetRun).where(FlTestSetRun.id == run.id)).scalar_one_or_none()
+        if run:
+            run.status = "failed"
+            run.finished_at = utcnow()
+            run.error_message = f"后台任务派发失败：{str(exc)[:500]}"
+            db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"后台任务派发失败：{exc}",
+        ) from exc
+
+    db.refresh(run)
+    return serialize_run(db, run)
+
+
+def dispatch_run_cases(db: Session, *, run_id: str, actor_user_id: str | None) -> dict[str, Any]:
+    """后台逐用例创建 fl_analysis_job 并 start（复用原有任务链路，失败不阻断其余用例）。"""
+    run = db.execute(select(FlTestSetRun).where(FlTestSetRun.id == run_id)).scalar_one_or_none()
+    if not run:
+        return {"run_id": run_id, "dispatched": 0, "missing": True}
+    if run.status not in FL_TEST_RUN_ACTIVE_STATUSES:
+        return {"run_id": run_id, "dispatched": 0, "skipped": True}
+    test_set = _get_set(db, run.set_id)
+    actor = _get_actor(db, actor_user_id)
+    run_cases = sorted(
+        run.run_cases or [], key=lambda rc: (rc.create_date is not None, rc.create_date or utcnow(), rc.id)
+    )
+    run_case_ids = [rc.id for rc in run_cases]
+    dispatched = 0
+
+    for run_case_id in run_case_ids:
+        # 每条用例前重新读状态：run 可能在派发途中被取消，取消后不再新建 job
+        current_run = db.execute(select(FlTestSetRun).where(FlTestSetRun.id == run_id)).scalar_one_or_none()
+        if not current_run or current_run.status not in FL_TEST_RUN_ACTIVE_STATUSES:
+            break
+        current = db.execute(select(FlTestSetRunCase).where(FlTestSetRunCase.id == run_case_id)).scalar_one_or_none()
+        if not current or current.status != "pending" or current.job_id:
+            continue
+        case = current.case
+        if case is None:
+            current.status = "failed"
+            current.error_message = "原用例已删除，无法执行"
+            db.commit()
+            continue
         try:
             request = _build_job_request(db, test_set, case)
             created = create_job(db, request, actor=actor)
             job = get_job_by_id(db, created.job.id)
             if not job:
                 raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="任务创建后不可见")
-            job.test_run_case_id = run_case.id
-            run_case.job_id = job.id
+            job.test_run_case_id = current.id
+            current.job_id = job.id
             db.commit()
+            # create_job 期间可能已被取消：提交后重新读状态，取消则不再 start 底层任务
+            fresh_case = db.execute(
+                select(FlTestSetRunCase).where(FlTestSetRunCase.id == current.id)
+            ).scalar_one_or_none()
+            if fresh_case is None or fresh_case.status != "pending":
+                continue
             try:
                 start_job(db, job.id, actor=actor)
-                run_case.status = "running"
+                fresh_case.status = "running"
             except HTTPException as exc:
-                run_case.status = "failed"
-                run_case.error_message = str(exc.detail)
+                fresh_case.status = "failed"
+                fresh_case.error_message = str(exc.detail)
             db.commit()
+            dispatched += 1
         except HTTPException as exc:
-            run_case.status = "failed"
-            run_case.error_message = str(exc.detail)
-            db.commit()
+            db.rollback()
+            _mark_dispatch_case_failed(db, run_case_id, str(exc.detail))
         except Exception as exc:  # noqa: BLE001 — 单用例失败不阻断其余用例
-            run_case.status = "failed"
-            run_case.error_message = str(exc)[:500]
-            db.commit()
+            db.rollback()
+            _mark_dispatch_case_failed(db, run_case_id, str(exc)[:500])
 
     db.refresh(run)
     sync_run(db, run)
-    return serialize_run(db, run)
+    return {"run_id": run_id, "dispatched": dispatched}
+
+
+def _mark_dispatch_case_failed(db: Session, run_case_id: str, message: str) -> None:
+    current = db.execute(select(FlTestSetRunCase).where(FlTestSetRunCase.id == run_case_id)).scalar_one_or_none()
+    if current and current.status == "pending":
+        current.status = "failed"
+        current.error_message = message
+        db.commit()
 
 
 def start_batch_runs(
@@ -520,8 +630,8 @@ def start_batch_runs(
 ) -> dict[str, Any]:
     """跨测试集批量执行：逐集复用 start_run，单集失败不影响其它集。
 
-    逐集校验存在/启用/有可执行用例；无用例记为 skipped（明确说明），
-    停用/不存在/异常记为 failed（汇总错误原因），成功集返回独立 run 摘要。
+    逐集校验存在/启用/有可执行用例/无进行中 run；无用例或已有执行中 run 记为 skipped
+    （明确说明），停用/不存在/异常记为 failed（汇总错误原因），成功集返回独立 run 摘要。
     """
     results: list[dict[str, Any]] = []
     for selection in sets:
@@ -538,10 +648,16 @@ def start_batch_runs(
         try:
             if not set_id:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="测试集 ID 不能为空")
+            _sync_active_runs(db, [set_id])
             test_set = _get_set(db, set_id)
             item["set_name"] = test_set.name or ""
             if test_set.status != "enabled":
                 item["error_message"] = "测试集已停用，无法发起执行"
+                results.append(item)
+                continue
+            if _find_active_run(db, set_id):
+                item["status"] = "skipped"
+                item["error_message"] = ACTIVE_RUN_CONFLICT_DETAIL
                 results.append(item)
                 continue
             if not _select_run_cases(test_set, case_ids):

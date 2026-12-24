@@ -1436,6 +1436,7 @@ export const EN_DICT: Record<string, string> = {
   "批量发起": "Launch Batch",
   "将为勾选用例逐个创建并启动防雷计算任务（wine 队列串行执行），任务在测试集页内查看，不出现在防雷计算页面。": "Jobs will be created and started one by one for selected cases (serial wine queue). They are visible here only, hidden from the lightning analysis page.",
   "暂无可执行的启用用例": "No enabled cases to run",
+  "该测试集已有执行中的任务，请等待完成后再发起": "This test set already has a run in progress. Please wait until it finishes before launching again.",
   "暂无执行记录": "No runs yet",
   "暂无用例，点击右上角「新建用例」录入": "No cases yet. Click New Case to add one.",
   "执行详情": "Run Detail",

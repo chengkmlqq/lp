@@ -31,6 +31,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
@@ -347,6 +348,10 @@ export function FlTestSetDetailPanel({
   const runsQuery = useQuery({
     queryKey: ["/api/v1/fl-test-sets/runs", setId],
     enabled: !!setId && !!user && canRead,
+    refetchInterval: (query) => {
+      const items = (query.state.data as FlTestRunListResponse | undefined)?.items;
+      return items?.some((r) => r.status === "pending" || r.status === "running") ? 8000 : false;
+    },
     queryFn: async () => {
       const response = await fetchWithAuth(`/api/v1/fl-test-sets/${setId}/runs?limit=20`);
       if (!response.ok) throw new Error(await readApiError(response));
@@ -390,6 +395,8 @@ export function FlTestSetDetailPanel({
 
   const cases = casesQuery.data?.items ?? [];
   const enabledCases = cases.filter((c) => c.enabled);
+  const activeRun = runsQuery.data?.items.find((r) => r.status === "pending" || r.status === "running");
+  const activeRunTip = activeRun ? t("该测试集已有执行中的任务，请等待完成后再发起") : undefined;
 
   useEffect(() => {
     if (launchOpen) setLaunchSelection(enabledCases.map((c) => c.id));
@@ -554,15 +561,19 @@ export function FlTestSetDetailPanel({
               </Button>
             ) : null}
             {activeTab === "runs" && canRun ? (
-              <Button
-                type="primary"
-                icon={<PlayCircleOutlined />}
-                disabled={enabledCases.length === 0}
-                title={enabledCases.length === 0 ? t("暂无可执行的启用用例") : undefined}
-                onClick={() => setLaunchOpen(true)}
-              >
-                {t("发起执行")}
-              </Button>
+              <Tooltip title={activeRunTip ?? (enabledCases.length === 0 ? t("暂无可执行的启用用例") : undefined)}>
+                <span>
+                  <Button
+                    type="primary"
+                    icon={<PlayCircleOutlined />}
+                    disabled={enabledCases.length === 0 || !!activeRun || startRunMutation.isPending}
+                    title={activeRunTip ?? (enabledCases.length === 0 ? t("暂无可执行的启用用例") : undefined)}
+                    onClick={() => setLaunchOpen(true)}
+                  >
+                    {t("发起执行")}
+                  </Button>
+                </span>
+              </Tooltip>
             ) : null}
           </Space>
         }
@@ -622,17 +633,18 @@ export function FlTestSetDetailPanel({
         open={launchOpen}
         onCancel={() => setLaunchOpen(false)}
         confirmLoading={startRunMutation.isPending}
-        okButtonProps={{ disabled: startRunMutation.isPending || launchSelection.length === 0 }}
+        okButtonProps={{ disabled: startRunMutation.isPending || !!activeRun || launchSelection.length === 0 }}
         okText={t("批量发起")}
         onOk={() => {
-          // LP-282：防重复发起，提交中或空选时直接忽略连点
-          if (startRunMutation.isPending || launchSelection.length === 0) return;
-          return startRunMutation.mutateAsync(launchSelection);
+          // LP-282：防重复发起，提交中/执行中/空选时直接忽略连点
+          if (startRunMutation.isPending || !!activeRun || launchSelection.length === 0) return;
+          startRunMutation.mutate(launchSelection);
         }}
       >
         <Typography.Paragraph type="secondary">
           {t("将为勾选用例逐个创建并启动防雷计算任务（wine 队列串行执行），任务在测试集页内查看，不出现在防雷计算页面。")}
         </Typography.Paragraph>
+        {activeRunTip ? <Alert type="warning" showIcon style={{ marginBottom: 8 }} message={activeRunTip} /> : null}
         <div style={{ maxHeight: 320, overflowY: "auto", border: "1px solid rgba(0,0,0,0.1)", borderRadius: 8, padding: "8px 12px" }}>
           {enabledCases.map((c) => (
             <div key={c.id} style={{ padding: "4px 0" }}>
