@@ -4,11 +4,12 @@
  * 防雷测试集管理（测试集页「防雷测试」Tab）。
  *
  * 集合按类别（fl_calc 防雷计算 / retrofit 防雷改造）组织用例；本组件提供
- * 集合列表（新建/编辑/删除/停用）与详情抽屉入口（用例管理 + 批量执行 + 历史）。
+ * 集合列表（新建/编辑/删除/停用）与动态选项卡详情入口（用例管理 + 批量执行 + 历史）。
  * 布局对齐线路管理页：ModoTabs 列表页 + 筛选栏 + 卡片/列表双视图 + 外置底部分页。
  * 数据源：GET/POST/PATCH/DELETE /api/v1/fl-test-sets 系列接口。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import {
   Alert,
   App,
@@ -58,10 +59,14 @@ import type {
   FlTestSetSummary,
 } from "@/types/fl-test-set";
 import { formatDateTime } from "@/lib/datetime";
-import { FlTestSetDetailDrawer } from "@/components/fl-test-sets/fl-test-set-detail-drawer";
-import { FlTestRunDrawer } from "@/components/fl-test-sets/fl-test-run-drawer";
+import { FlTestSetDetailPanel } from "@/components/fl-test-sets/fl-test-set-detail-drawer";
+import { FlTestRunPanel } from "@/components/fl-test-sets/fl-test-run-drawer";
 
 const LIST_TAB_KEY = "list";
+
+type DetailTabDescriptor =
+  | { key: string; label: string; kind: "set"; testSet: FlTestSetSummary }
+  | { key: string; label: string; kind: "run"; runId: string };
 const TABLE_MIN_SCROLL_Y = 180;
 const TABLE_ESTIMATED_HEADER_HEIGHT = 56;
 const TABLE_ESTIMATED_PAGINATION_HEIGHT = 64;
@@ -105,16 +110,14 @@ export function FlTestSetTab() {
   const [viewMode, setViewMode] = useState<"card" | "list">("card");
   const [editingSet, setEditingSet] = useState<FlTestSetSummary | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [detailSet, setDetailSet] = useState<FlTestSetSummary | null>(null);
+  // 动态选项卡：固定「测试集列表」+ 可关闭的测试集详情 / 执行详情 Tab
+  const [tabsState, setTabsState] = useState<{ activeKey: string; tabs: DetailTabDescriptor[] }>({
+    activeKey: LIST_TAB_KEY,
+    tabs: [],
+  });
   // 跨测试集批量执行：列表页多选 + 结果摘要 + run 详情入口
   const [selectedSetIds, setSelectedSetIds] = useState<string[]>([]);
   const [batchResult, setBatchResult] = useState<FlTestBatchRunResponse | null>(null);
-  const [runDrawerId, setRunDrawerId] = useState<string | null>(null);
-  // 测试报告导出 HTML 的「日志/详情」链接通过 ?runId= 定位到具体执行，打开详情抽屉。
-  useEffect(() => {
-    const runId = new URLSearchParams(window.location.search).get("runId");
-    if (runId) setRunDrawerId(runId);
-  }, []);
   const [form] = Form.useForm();
   const [tableScrollY, setTableScrollY] = useState(TABLE_MIN_SCROLL_Y);
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -124,6 +127,58 @@ export function FlTestSetTab() {
   const canManage = hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
   const canDelete = hasPermission("fl.delete") || hasPermission("line.manage") || hasPermission("atp.manage");
   const canRun = hasPermission("fl.start") || hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
+
+  const openSetTab = useCallback((testSet: FlTestSetSummary) => {
+    const key = `set:${testSet.id}`;
+    const label = `${t("测试集")} - ${testSet.name}`;
+    setTabsState((prev) => ({
+      activeKey: key,
+      tabs: prev.tabs.some((tab) => tab.key === key)
+        ? prev.tabs.map((tab) => (tab.key === key ? { ...tab, label } : tab))
+        : [...prev.tabs, { key, label, kind: "set", testSet }],
+    }));
+  }, [t]);
+
+  const openRunTab = useCallback((runId: string, context?: string) => {
+    const key = `run:${runId}`;
+    const label = `${t("执行详情")} - ${context ? `${context} · ` : ""}${runId.slice(0, 8)}`;
+    setTabsState((prev) => ({
+      activeKey: key,
+      tabs: prev.tabs.some((tab) => tab.key === key)
+        ? prev.tabs.map((tab) => (tab.key === key ? { ...tab, label } : tab))
+        : [...prev.tabs, { key, label, kind: "run", runId }],
+    }));
+  }, [t]);
+
+  const closeTab = useCallback((key: string) => {
+    setTabsState((prev) => {
+      const removedIndex = prev.tabs.findIndex((tab) => tab.key === key);
+      if (removedIndex < 0) return prev;
+      const next = prev.tabs.filter((tab) => tab.key !== key);
+      if (prev.activeKey !== key) return { ...prev, tabs: next };
+      const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
+      return { activeKey: fallback, tabs: next };
+    });
+  }, []);
+
+  const handleTabsEdit = useCallback(
+    (targetKey: ReactMouseEvent | ReactKeyboardEvent | string, action: "add" | "remove") => {
+      if (action === "remove") closeTab(String(targetKey));
+    },
+    [closeTab],
+  );
+
+  // 测试报告导出 HTML 的「日志/详情」链接通过 ?runId= 定位到具体执行，打开执行详情动态 Tab。
+  const deepLinkHandledRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkHandledRef.current || !user || !canRead) return;
+    const runId = new URLSearchParams(window.location.search).get("runId");
+    if (!runId) return;
+    deepLinkHandledRef.current = true;
+    // 深链只在首次具备权限时同步激活一次对应动态 Tab，避免语言切换等重渲染再次抢占激活态
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    openRunTab(runId);
+  }, [user, canRead, openRunTab]);
 
   const listPath = useMemo(() => {
     const params = new URLSearchParams();
@@ -182,9 +237,9 @@ export function FlTestSetTab() {
       if (!response.ok) throw new Error(await readApiError(response));
       return response.json();
     },
-    onSuccess: () => {
+    onSuccess: (_data: unknown, setId: string) => {
       invalidate();
-      if (detailSet) setDetailSet(null);
+      closeTab(`set:${setId}`);
     },
     onError: (error: Error) => modalApi.error({ title: t("删除测试集失败"), content: error.message }),
   });
@@ -361,7 +416,7 @@ export function FlTestSetTab() {
                 key: "cases",
                 label: t("用例与执行"),
                 icon: <SettingOutlined />,
-                onClick: () => setDetailSet(row),
+                onClick: () => openSetTab(row),
               },
               {
                 key: "edit",
@@ -384,7 +439,7 @@ export function FlTestSetTab() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, canManage, canDelete, openEdit, confirmDelete, deleteMutation],
+    [t, canManage, canDelete, openEdit, openSetTab, confirmDelete, deleteMutation],
   );
 
   if (!user || !canRead) {
@@ -402,7 +457,9 @@ export function FlTestSetTab() {
         type="editable-card"
         hideAdd
         className="modo-page-tabs"
-        activeKey={LIST_TAB_KEY}
+        activeKey={tabsState.activeKey}
+        onChange={(key) => setTabsState((prev) => ({ ...prev, activeKey: key }))}
+        onEdit={handleTabsEdit}
         tabBarExtraContent={
           <Space size={8}>
             {canRun ? (
@@ -525,7 +582,7 @@ export function FlTestSetTab() {
                                 selectable={canRun && item.status === "enabled"}
                                 selected={selectedSetIds.includes(item.id)}
                                 onSelect={(checked) => toggleSetSelection(item.id, checked)}
-                                onOpen={(row) => setDetailSet(row)}
+                                onOpen={(row) => openSetTab(row)}
                                 onEdit={openEdit}
                                 onDelete={confirmDelete}
                               />
@@ -577,6 +634,17 @@ export function FlTestSetTab() {
               </div>
             ),
           },
+          ...tabsState.tabs.map((tab) => ({
+            key: tab.key,
+            label: tab.label,
+            closable: true,
+            children:
+              tab.kind === "set" ? (
+                <FlTestSetDetailPanel testSet={tab.testSet} onOpenRun={openRunTab} />
+              ) : (
+                <FlTestRunPanel runId={tab.runId} />
+              ),
+          })),
         ]}
       />
       <Modal
@@ -618,12 +686,6 @@ export function FlTestSetTab() {
           </Form.Item>
         </Form>
       </Modal>
-      <FlTestSetDetailDrawer
-        testSet={detailSet}
-        open={!!detailSet}
-        onClose={() => setDetailSet(null)}
-      />
-
       <Modal
         title={t("批量执行结果")}
         open={!!batchResult}
@@ -688,8 +750,9 @@ export function FlTestSetTab() {
                         size="small"
                         type="link"
                         onClick={() => {
+                          if (!row.run_id) return;
                           setBatchResult(null);
-                          setRunDrawerId(row.run_id);
+                          openRunTab(row.run_id, row.set_name);
                         }}
                       >
                         {t("查看结果")}
@@ -704,7 +767,6 @@ export function FlTestSetTab() {
           </>
         ) : null}
       </Modal>
-      <FlTestRunDrawer runId={runDrawerId} open={!!runDrawerId} onClose={() => setRunDrawerId(null)} />
     </div>
   );
 }

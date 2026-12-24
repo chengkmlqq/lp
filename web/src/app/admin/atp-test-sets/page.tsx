@@ -8,7 +8,7 @@
  * 防雷计算/改造页面默认不展示）。
  *
  * 布局对齐线路管理页：Tab 列表页 + 筛选栏 + 卡片/列表双视图 + 底部分页，
- * 详情仍以右侧抽屉打开。
+ * 测试集详情与执行详情在当前页以可关闭的动态选项卡打开。
  */
 import { useAuth } from "@/components/auth-provider";
 import { FlTestSetTab } from "@/components/fl-test-sets/fl-test-set-tab";

@@ -8094,6 +8094,48 @@ h5.ant-typography,
   padding: 12px;
 }
 
+/* LP-283: 测试集详情 / 执行详情动态选项卡内容区撑满，内部表格与分页滚动正常 */
+.admin-fl-test-sets-detail-pane {
+  overflow: hidden;
+}
+
+.admin-fl-test-sets-detail-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.admin-fl-test-sets-detail-pane > .ant-tabs {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.admin-fl-test-sets-detail-pane > .ant-tabs > .ant-tabs-body-holder,
+.admin-fl-test-sets-detail-pane > .ant-tabs > .ant-tabs-body-holder > .ant-tabs-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.admin-fl-test-sets-detail-pane > .ant-tabs .ant-tabs-content:not(.ant-tabs-content-hidden) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.admin-fl-test-sets-detail-pane > .ant-tabs .ant-tabs-content > div {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* 测试集卡片视图：对齐线路管理卡片口径（主题色渐变底、同系描边、柔和阴影） */
 .admin-fl-test-sets-card-scroll {
   display: flex;

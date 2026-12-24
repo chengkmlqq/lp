@@ -5,7 +5,7 @@
  *
  * 与「导出 HTML」共用 GET /api/v1/fl-test-sets/runs/{run_id}/report 的数据，
  * 在线视图渲染概览统计、元信息、用例明细与失败/待人工项说明；明细中的
- * 「日志」「详情」复用 run 详情抽屉已有的 TaskLogViewerDrawer 与展开详情能力。
+ * 「日志」「详情」复用 run 详情面板已有的 TaskLogViewerDrawer 与展开详情能力。
  */
 import { useMemo, useState, type CSSProperties } from "react";
 import {

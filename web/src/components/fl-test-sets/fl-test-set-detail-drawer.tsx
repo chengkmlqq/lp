@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 防雷测试集详情抽屉：用例管理 + 批量执行 + 执行历史。
+ * 防雷测试集详情面板（动态选项卡内容）：用例管理 + 批量执行 + 执行历史。
  *
  * 表单按集合类别切换：
  * - fl_calc  Tabs 分页：杆塔参数（照搬「编辑杆塔」表单）/ 计算参数
@@ -18,7 +18,6 @@ import {
   Checkbox,
   Col,
   Collapse,
-  Drawer,
   Empty,
   Form,
   Input,
@@ -49,7 +48,6 @@ import type {
 } from "@/types/fl-test-set";
 import { formatDateTime } from "@/lib/datetime";
 import { FlTestRunStatusTag } from "@/components/fl-test-sets/fl-test-set-tab";
-import { FlTestRunDrawer } from "@/components/fl-test-sets/fl-test-run-drawer";
 
 interface JobOption {
   id: string;
@@ -311,14 +309,13 @@ function pickFilled(values: Record<string, unknown>, fields: readonly string[]):
 
 const MEASURE_OPTIONS = ["加长绝缘子串", "降接地电阻", "调整保护角", "装设避雷器", "调整避雷线间距"];
 
-export function FlTestSetDetailDrawer({
+export function FlTestSetDetailPanel({
   testSet,
-  open,
-  onClose,
+  onOpenRun,
 }: {
-  testSet: FlTestSetSummary | null;
-  open: boolean;
-  onClose: () => void;
+  testSet: FlTestSetSummary;
+  /** 打开执行详情动态选项卡（由列表页统一维护 Tab 栈）。 */
+  onOpenRun: (runId: string, context?: string) => void;
 }) {
   const { t } = useI18n();
   const { user, hasPermission } = useAuth();
@@ -327,7 +324,6 @@ export function FlTestSetDetailDrawer({
   const [activeTab, setActiveTab] = useState("cases");
   const [caseModalOpen, setCaseModalOpen] = useState(false);
   const [editingCase, setEditingCase] = useState<FlTestCaseSummary | null>(null);
-  const [runDrawerId, setRunDrawerId] = useState<string | null>(null);
   const [launchOpen, setLaunchOpen] = useState(false);
   const [launchSelection, setLaunchSelection] = useState<string[]>([]);
 
@@ -337,10 +333,10 @@ export function FlTestSetDetailDrawer({
   const canRun = hasPermission("fl.start") || hasPermission("fl.create") || hasPermission("line.manage") || hasPermission("atp.manage");
   const canDelete = hasPermission("fl.delete") || hasPermission("line.manage") || hasPermission("atp.manage");
 
-  const setId = testSet?.id ?? "";
+  const setId = testSet.id;
   const casesQuery = useQuery({
     queryKey: ["/api/v1/fl-test-sets/cases", setId],
-    enabled: open && !!setId && !!user && canRead,
+    enabled: !!setId && !!user && canRead,
     queryFn: async () => {
       const response = await fetchWithAuth(`/api/v1/fl-test-sets/${setId}/cases`);
       if (!response.ok) throw new Error(await readApiError(response));
@@ -350,7 +346,7 @@ export function FlTestSetDetailDrawer({
 
   const runsQuery = useQuery({
     queryKey: ["/api/v1/fl-test-sets/runs", setId],
-    enabled: open && !!setId && !!user && canRead,
+    enabled: !!setId && !!user && canRead,
     queryFn: async () => {
       const response = await fetchWithAuth(`/api/v1/fl-test-sets/${setId}/runs?limit=20`);
       if (!response.ok) throw new Error(await readApiError(response));
@@ -387,7 +383,7 @@ export function FlTestSetDetailDrawer({
     onSuccess: (run) => {
       setLaunchOpen(false);
       invalidate();
-      setRunDrawerId(run.id);
+      onOpenRun(run.id, testSet.name);
     },
     onError: (error: Error) => modalApi.error({ title: t("发起执行失败"), content: error.message }),
   });
@@ -523,95 +519,88 @@ export function FlTestSetDetailDrawer({
         key: "actions",
         width: 90,
         render: (_: unknown, row) => (
-          <Button size="small" type="link" onClick={() => setRunDrawerId(row.id)}>
+          <Button size="small" type="link" onClick={() => onOpenRun(row.id, testSet.name)}>
             {t("查看")}
           </Button>
         ),
       },
     ],
-    [t],
+    [t, onOpenRun, testSet.name],
   );
 
   return (
-    <Drawer
-      title={
+    <div className="modo-page-card admin-fl-test-sets-pane admin-fl-test-sets-detail-pane">
+      <div className="admin-fl-test-sets-detail-header">
         <Space size={8} wrap>
-          <span>{testSet?.name}</span>
-          {testSet?.category === "retrofit" ? <Tag color="teal">{t("防雷改造")}</Tag> : <Tag color="blue">{t("防雷计算")}</Tag>}
+          <Typography.Text strong>{testSet.name}</Typography.Text>
+          {testSet.category === "retrofit" ? <Tag color="teal">{t("防雷改造")}</Tag> : <Tag color="blue">{t("防雷计算")}</Tag>}
         </Space>
-      }
-      open={open}
-      onClose={onClose}
-      width={960}
-      destroyOnClose
-    >
-      {!testSet ? null : (
-        <Tabs
-          activeKey={activeTab}
-          onChange={setActiveTab}
-          tabBarExtraContent={
-            <Space size={8}>
-              {activeTab === "cases" && canManage ? (
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => {
-                    setEditingCase(null);
-                    setCaseModalOpen(true);
-                  }}
-                >
-                  {t("新建用例")}
-                </Button>
-              ) : null}
-              {activeTab === "runs" && canRun ? (
-                <Button
-                  type="primary"
-                  icon={<PlayCircleOutlined />}
-                  disabled={enabledCases.length === 0}
-                  title={enabledCases.length === 0 ? t("暂无可执行的启用用例") : undefined}
-                  onClick={() => setLaunchOpen(true)}
-                >
-                  {t("发起执行")}
-                </Button>
-              ) : null}
-            </Space>
-          }
-          items={[
-            {
-              key: "cases",
-              label: `${t("用例")} (${cases.length})`,
-              children: (
-                <Table<FlTestCaseSummary>
-                  rowKey="id"
-                  size="small"
-                  columns={caseColumns}
-                  dataSource={cases}
-                  loading={casesQuery.isLoading}
-                  pagination={false}
-                  scroll={{ y: 480 }}
-                  locale={{ emptyText: <Empty description={t("暂无用例，点击右上角「新建用例」录入")} /> }}
-                />
-              ),
-            },
-            {
-              key: "runs",
-              label: `${t("执行历史")} (${runsQuery.data?.total ?? 0})`,
-              children: (
-                <Table<FlTestRunSummary>
-                  rowKey="id"
-                  size="small"
-                  columns={runColumns}
-                  dataSource={runsQuery.data?.items ?? []}
-                  loading={runsQuery.isLoading}
-                  pagination={false}
-                  scroll={{ y: 480 }}
-                  locale={{ emptyText: <Empty description={t("暂无执行记录")} /> }}
-                />
-              ),
-            },
-          ]}
-        />
-      )}
+      </div>
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        tabBarExtraContent={
+          <Space size={8}>
+            {activeTab === "cases" && canManage ? (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => {
+                  setEditingCase(null);
+                  setCaseModalOpen(true);
+                }}
+              >
+                {t("新建用例")}
+              </Button>
+            ) : null}
+            {activeTab === "runs" && canRun ? (
+              <Button
+                type="primary"
+                icon={<PlayCircleOutlined />}
+                disabled={enabledCases.length === 0}
+                title={enabledCases.length === 0 ? t("暂无可执行的启用用例") : undefined}
+                onClick={() => setLaunchOpen(true)}
+              >
+                {t("发起执行")}
+              </Button>
+            ) : null}
+          </Space>
+        }
+        items={[
+          {
+            key: "cases",
+            label: `${t("用例")} (${cases.length})`,
+            children: (
+              <Table<FlTestCaseSummary>
+                rowKey="id"
+                size="small"
+                columns={caseColumns}
+                dataSource={cases}
+                loading={casesQuery.isLoading}
+                pagination={false}
+                scroll={{ y: 480 }}
+                locale={{ emptyText: <Empty description={t("暂无用例，点击右上角「新建用例」录入")} /> }}
+              />
+            ),
+          },
+          {
+            key: "runs",
+            label: `${t("执行历史")} (${runsQuery.data?.total ?? 0})`,
+            children: (
+              <Table<FlTestRunSummary>
+                rowKey="id"
+                size="small"
+                columns={runColumns}
+                dataSource={runsQuery.data?.items ?? []}
+                loading={runsQuery.isLoading}
+                pagination={false}
+                scroll={{ y: 480 }}
+                locale={{ emptyText: <Empty description={t("暂无执行记录")} /> }}
+              />
+            ),
+          },
+        ]}
+      />
 
       <FlTestCaseModal
         testSet={testSet}
@@ -633,8 +622,13 @@ export function FlTestSetDetailDrawer({
         open={launchOpen}
         onCancel={() => setLaunchOpen(false)}
         confirmLoading={startRunMutation.isPending}
+        okButtonProps={{ disabled: startRunMutation.isPending || launchSelection.length === 0 }}
         okText={t("批量发起")}
-        onOk={() => startRunMutation.mutateAsync(launchSelection)}
+        onOk={() => {
+          // LP-282：防重复发起，提交中或空选时直接忽略连点
+          if (startRunMutation.isPending || launchSelection.length === 0) return;
+          return startRunMutation.mutateAsync(launchSelection);
+        }}
       >
         <Typography.Paragraph type="secondary">
           {t("将为勾选用例逐个创建并启动防雷计算任务（wine 队列串行执行），任务在测试集页内查看，不出现在防雷计算页面。")}
@@ -665,8 +659,7 @@ export function FlTestSetDetailDrawer({
         </div>
       </Modal>
 
-      <FlTestRunDrawer runId={runDrawerId} open={!!runDrawerId} onClose={() => setRunDrawerId(null)} />
-    </Drawer>
+    </div>
   );
 }
 

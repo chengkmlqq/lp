@@ -102,7 +102,29 @@ test("LP-271: 导出链接可通过 ?runId 打开对应执行详情", () => {
     tabSource.includes('new URLSearchParams(window.location.search).get("runId")'),
     "测试集页应识别导出链接中的 runId",
   );
-  assert.ok(tabSource.includes("setRunDrawerId(runId)"), "应打开对应执行的详情抽屉");
+  assert.ok(tabSource.includes("openRunTab(runId)"), "应打开对应执行的详情动态选项卡");
+});
+
+test("LP-283: 测试集与执行详情改为动态选项卡，不再出现详情抽屉", () => {
+  const tabSource = readFileSync(
+    join(SRC, "components/fl-test-sets/fl-test-set-tab.tsx"),
+    "utf-8",
+  );
+  const setPanelSource = readFileSync(
+    join(SRC, "components/fl-test-sets/fl-test-set-detail-drawer.tsx"),
+    "utf-8",
+  );
+  const runPanelSource = readFileSync(
+    join(SRC, "components/fl-test-sets/fl-test-run-drawer.tsx"),
+    "utf-8",
+  );
+  assert.ok(tabSource.includes('`set:${testSet.id}`'), "测试集详情 Tab 应按 setId 去重");
+  assert.ok(tabSource.includes('`run:${runId}`'), "执行详情 Tab 应按 runId 去重");
+  assert.ok(tabSource.includes("closable: false"), "列表 Tab 始终存在且不可关闭");
+  assert.ok(tabSource.includes("onEdit={handleTabsEdit}"), "应接管 Tab 关闭与激活态回退");
+  assert.ok(!setPanelSource.includes("<Drawer"), "测试集详情面板不应包含 Drawer 外壳");
+  assert.ok(!runPanelSource.includes("<Drawer"), "执行详情面板不应包含 Drawer 外壳");
+  assert.ok(runPanelSource.includes('variant="modal"'), "执行日志应改为 Modal，避免动态 Tab 内套抽屉");
 });
 
 test("LP-271: 在线报告与导出 HTML 共用后端报告接口", () => {

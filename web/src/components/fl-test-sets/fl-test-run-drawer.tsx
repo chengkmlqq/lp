@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 防雷测试执行详情抽屉（测试任务的查看入口）。
+ * 防雷测试执行详情面板（动态选项卡内容，测试任务的查看入口）。
  *
  * 展示一次批量执行（run）内逐用例的任务状态与评估结论；支持：
  * - 用例级重跑 / 人工判定（manual_pass / manual_fail）；
@@ -17,7 +17,6 @@ import {
   App,
   Button,
   Descriptions,
-  Drawer,
   Dropdown,
   Empty,
   Space,
@@ -60,15 +59,7 @@ function formatDuration(ms: number | null): string {
   return `${Math.floor(seconds / 60)}m${seconds % 60}s`;
 }
 
-export function FlTestRunDrawer({
-  runId,
-  open,
-  onClose,
-}: {
-  runId: string | null;
-  open: boolean;
-  onClose: () => void;
-}) {
+export function FlTestRunPanel({ runId }: { runId: string }) {
   const { t } = useI18n();
   const { hasPermission } = useAuth();
   const { modal: modalApi, message: messageApi } = App.useApp();
@@ -122,7 +113,7 @@ export function FlTestRunDrawer({
 
   const runQuery = useQuery({
     queryKey: ["/api/v1/fl-test-sets/runs", runId],
-    enabled: open && !!runId,
+    enabled: !!runId,
     refetchInterval: (query) => {
       const status = (query.state.data as FlTestRunSummary | undefined)?.status;
       return status === "running" || status === "pending" ? 8000 : false;
@@ -259,22 +250,21 @@ export function FlTestRunDrawer({
 
   return (
     <>
-      <Drawer
-        title={t("执行详情")}
-        open={open}
-        onClose={onClose}
-        width={960}
-        destroyOnClose
-        extra={
-          run && (run.status === "running" || run.status === "pending") && canRun ? (
+      <div className="modo-page-card admin-fl-test-sets-pane admin-fl-test-sets-detail-pane">
+        <div className="admin-fl-test-sets-detail-header">
+          <Space size={8} wrap>
+            <Typography.Text strong>{t("执行详情")}</Typography.Text>
+            <Typography.Text type="secondary">{runId}</Typography.Text>
+            {run ? <FlTestRunStatusTag status={run.status} /> : null}
+          </Space>
+          {run && (run.status === "running" || run.status === "pending") && canRun ? (
             <Button danger icon={<StopOutlined />} loading={cancelRunMutation.isPending} onClick={() => cancelRunMutation.mutateAsync()}>
               {t("取消整批执行")}
             </Button>
-          ) : null
-        }
-      >
+          ) : null}
+        </div>
         {!run ? (
-          <Spin />
+          <div className="flex flex-1 items-center justify-center"><Spin /></div>
         ) : (
           <Tabs
             activeKey={activeTab}
@@ -323,23 +313,24 @@ export function FlTestRunDrawer({
               {
                 key: "report",
                 label: t("测试报告"),
-                children: runId ? (
+                children: (
                   <FlTestRunReportView
                     runId={runId}
                     onOpenLog={openCaseLog}
                     onOpenDetail={openReportDetail}
                   />
-                ) : null,
+                ),
               },
             ]}
           />
         )}
-      </Drawer>
+      </div>
       <TaskLogViewerDrawer
         taskId={logTaskId}
         title={logTitle}
         open={logOpen}
         onClose={() => setLogOpen(false)}
+        variant="modal"
       />
     </>
   );
