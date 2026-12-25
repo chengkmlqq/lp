@@ -813,31 +813,27 @@ def _compute_tower_slope_pair(
     if neighbor is None or neighbor.longitude is None or neighbor.latitude is None:
         return None
 
-    dx_m = _longitude_distance_m(
-        lon_from=float(tower.longitude),
-        lon_to=float(neighbor.longitude),
-        latitude=float(tower.latitude),
-    )
-    dy_m = (float(neighbor.latitude) - float(tower.latitude)) * 111_320.0
-    vector_length = math.hypot(dx_m, dy_m)
-    if vector_length < 1e-6:
-        return None
+    lon0 = float(tower.longitude)
+    lat0 = float(tower.latitude)
+    d_lon = float(neighbor.longitude) - lon0
+    d_lat = float(neighbor.latitude) - lat0
+    # 完整复现 C# FormDiMianQingJiao.cs 的 atan 象限与 100000 米/度换算口径：
+    # 用 atan(dlat/dlon)（不改用 atan2），保留 C# 丢失象限导致 180° 反向的行为；
+    # 采样点按 lon = lon0 + off*sin(ang)/100000、lat = lat0 - off*cos(ang)/100000 计算。
+    if d_lon == 0.0:
+        if d_lat == 0.0:
+            return None
+        ang = math.copysign(math.pi / 2.0, d_lat)
+    else:
+        ang = math.atan(d_lat / d_lon)
 
-    unit_x = dx_m / vector_length
-    unit_y = dy_m / vector_length
-    # 与 C# 桌面版一致：沿线路法线方向采样，负偏移侧（-unit_y, unit_x）对应 slope_1，
-    # 正偏移侧（unit_y, -unit_x）对应 slope_2；坐标换算仍沿用 Web 的精确米制口径。
-    normal_x = unit_y
-    normal_y = -unit_x
+    sin_ang = math.sin(ang)
+    cos_ang = math.cos(ang)
     negative_samples: list[float] = []
     positive_samples: list[float] = []
     for offset_m in (-200.0, -150.0, -100.0, -50.0, 50.0, 100.0, 150.0, 200.0):
-        sample_lon = _offset_longitude(
-            lon=float(tower.longitude),
-            latitude=float(tower.latitude),
-            offset_m=offset_m * normal_x,
-        )
-        sample_lat = _offset_latitude(lat=float(tower.latitude), offset_m=offset_m * normal_y)
+        sample_lon = lon0 + offset_m * sin_ang / 100000.0
+        sample_lat = lat0 - offset_m * cos_ang / 100000.0
         altitude = sample_altitude(sample_lon, sample_lat)
         if altitude is None:
             return None
@@ -855,24 +851,6 @@ def _resolve_direction_neighbor(*, towers: list[LineTower], tower_index: int) ->
     if tower_index >= len(towers) - 1:
         return towers[tower_index - 1] if tower_index > 0 else None
     return towers[tower_index + 1]
-
-
-def _longitude_distance_m(*, lon_from: float, lon_to: float, latitude: float) -> float:
-    import math
-
-    km_per_degree = max(111.32 * abs(math.cos(math.radians(latitude))), 1e-6)
-    return (lon_to - lon_from) * km_per_degree * 1000.0
-
-
-def _offset_longitude(*, lon: float, latitude: float, offset_m: float) -> float:
-    import math
-
-    km_per_degree = max(111.32 * abs(math.cos(math.radians(latitude))), 1e-6)
-    return lon + offset_m / (km_per_degree * 1000.0)
-
-
-def _offset_latitude(*, lat: float, offset_m: float) -> float:
-    return lat + offset_m / 111_320.0
 
 
 def _detect_file_format(file_path: str) -> str:
