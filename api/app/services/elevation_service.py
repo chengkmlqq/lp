@@ -825,15 +825,19 @@ def _compute_tower_slope_pair(
 
     unit_x = dx_m / vector_length
     unit_y = dy_m / vector_length
+    # 与 C# 桌面版一致：沿线路法线方向采样，负偏移侧（-unit_y, unit_x）对应 slope_1，
+    # 正偏移侧（unit_y, -unit_x）对应 slope_2；坐标换算仍沿用 Web 的精确米制口径。
+    normal_x = unit_y
+    normal_y = -unit_x
     negative_samples: list[float] = []
     positive_samples: list[float] = []
     for offset_m in (-200.0, -150.0, -100.0, -50.0, 50.0, 100.0, 150.0, 200.0):
         sample_lon = _offset_longitude(
             lon=float(tower.longitude),
             latitude=float(tower.latitude),
-            offset_m=offset_m * unit_x,
+            offset_m=offset_m * normal_x,
         )
-        sample_lat = _offset_latitude(lat=float(tower.latitude), offset_m=offset_m * unit_y)
+        sample_lat = _offset_latitude(lat=float(tower.latitude), offset_m=offset_m * normal_y)
         altitude = sample_altitude(sample_lon, sample_lat)
         if altitude is None:
             return None
