@@ -8,6 +8,7 @@ import { Alert, Button, Card, Checkbox, Input, Space, Typography } from "antd";
 import { useAuth } from "@/components/auth-provider";
 import { getJson, postJson } from "@/lib/api";
 import { withBasePath } from "@/lib/base-path";
+import { DESKTOP_LANDING_PATH, DESKTOP_MODE } from "@/lib/desktop";
 import { useI18n } from "@/lib/i18n";
 import { LangSwitcher } from "@/components/lang-switcher";
 import type { MenuTreeItem } from "@/types/auth";
@@ -76,10 +77,17 @@ export default function LoginPage() {
 
   // 进入登录页时自动加载验证码
   useEffect(() => {
+    if (DESKTOP_MODE) {
+      return;
+    }
     void refreshCaptcha();
   }, [refreshCaptcha]);
 
   useEffect(() => {
+    if (DESKTOP_MODE) {
+      router.replace(DESKTOP_LANDING_PATH);
+      return;
+    }
     if (!initializing && user) {
       const redirectToFirstMenu = async () => {
         try {

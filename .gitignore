@@ -58,3 +58,6 @@ tmp/
 # Hermes agent local plans (not project content)
 .hermes/
 build-out.txt
+
+# 离线桌面版内置的 WebView2 固定版运行时（约 939MB，超过 GitHub 单文件限制，本地保留不入库）
+poc/offline-atp/webview2/

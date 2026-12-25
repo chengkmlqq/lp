@@ -13,6 +13,7 @@ import {
 
 import { useAuth } from "@/components/auth-provider";
 import { getApiBaseUrl } from "@/lib/api";
+import { DESKTOP_MODE } from "@/lib/desktop";
 import type { WsEventEnvelope, WsServerMessage, WsTicketResponse } from "@/types/ws";
 
 type TopicHandler = (event: WsEventEnvelope) => void;
@@ -89,6 +90,9 @@ export function WSProvider({ children }: { children: React.ReactNode }) {
   const hasSeenEvent = (eventId: string) => seenEventIdsRef.current.includes(eventId);
 
   const connect = useCallback(async () => {
+    if (DESKTOP_MODE) {
+      return;
+    }
     if (!userIdRef.current) {
       return;
     }
@@ -219,6 +223,9 @@ export function WSProvider({ children }: { children: React.ReactNode }) {
   }, [connect]);
 
   useEffect(() => {
+    if (DESKTOP_MODE) {
+      return;
+    }
     if (!user) {
       clearReconnectTimer();
       socketRef.current?.close();

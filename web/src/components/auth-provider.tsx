@@ -12,6 +12,7 @@ import {
 
 import { setAuthHooks, fetchWithAuth, postJson } from "@/lib/api";
 import { withBasePath } from "@/lib/base-path";
+import { DESKTOP_MODE } from "@/lib/desktop";
 import type { AuthTokenResponse, UserPublic } from "@/types/auth";
 
 const AUTH_SESSION_HINT_KEY = "auth.session_hint";
@@ -95,6 +96,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     const refreshTask = (async (): Promise<boolean> => {
+      if (DESKTOP_MODE) {
+        // 离线单机：免登录，直接向后端换取本地会话
+        try {
+          const payload = await postJson<AuthTokenResponse>(
+            "/api/v1/auth/desktop-session",
+            {},
+            false,
+          );
+          applyAuthPayload(payload);
+          return true;
+        } catch {
+          clearAuth();
+          return false;
+        }
+      }
       const response = await fetchWithAuth("/api/v1/auth/refresh", { method: "POST" }, false);
       if (!response.ok) {
         clearAuth();
@@ -172,6 +188,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const bootstrap = async () => {
+      if (DESKTOP_MODE) {
+        try {
+          await refreshAccessToken();
+        } finally {
+          setInitializing(false);
+        }
+        return;
+      }
       if (!hasSessionHint()) {
         setInitializing(false);
         return;

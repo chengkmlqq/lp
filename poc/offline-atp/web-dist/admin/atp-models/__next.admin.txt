@@ -1,0 +1,7 @@
+1:"$Sreact.fragment"
+2:I[78616,[],"ClientSegmentRoot"]
+3:I[38306,["805","static/chunks/805-d475a45902fc5701.js","23","static/chunks/23-90c9d05bd51e3b5a.js","497","static/chunks/497-2ed8c1b3bfd6a352.js","159","static/chunks/159-d181bf60eaf05794.js","558","static/chunks/558-5990c659c596cd80.js","854","static/chunks/854-2043b3df9f350629.js","581","static/chunks/app/admin/layout-a10f73a72f2c901e.js"],"default"]
+4:I[57121,[],""]
+5:I[74581,[],""]
+0:{"rsc":["$","$1","c",{"children":[null,["$","$L2",null,{"Component":"$3","slots":{"children":["$","$L4",null,{"parallelRouterKey":"children","template":["$","$L5",null,{}]}]},"serverProvidedParams":{"params":{},"promises":["$@6"]}}]]}],"isPartial":false,"staleTime":300,"varyParams":null,"buildId":"v59F41lZgkRlvOLmP7fTa"}
+6:"$0:rsc:props:children:1:props:serverProvidedParams:params"

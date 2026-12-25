@@ -56,6 +56,7 @@ import { normalizeAppRoutePath } from "@/lib/app-route-path";
 import { findFirstMenuPath } from "@/lib/menu-tree-path";
 import type { MenuTreeItem, SystemMessageListResponse, SystemMessageSummary } from "@/types/auth";
 import { withBasePath } from "@/lib/base-path";
+import { DESKTOP_MODE } from "@/lib/desktop";
 
 const { Header, Content } = AntLayout;
 const AntResult = Result as unknown as ComponentType<ResultProps>;
@@ -246,7 +247,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const menusQuery = useQuery({
     queryKey: menusQueryKey,
     queryFn: loadMenus,
-    enabled: !!user,
+    enabled: !!user && !DESKTOP_MODE,
   });
 
   useTopicSubscription("admin.menus", useCallback(() => {
@@ -378,7 +379,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }, [fetchWithAuth]);
 
   useEffect(() => {
-    if (user) {
+    if (user && !DESKTOP_MODE) {
       void loadUnreadCount();
     }
   }, [loadUnreadCount, user]);
@@ -508,6 +509,15 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       )}
     </div>
   );
+
+  if (DESKTOP_MODE) {
+    // 离线单机版：不渲染后台菜单外壳，直接承载业务页
+    return (
+      <div className="flex min-h-screen flex-col bg-[var(--ant-color-bg-layout)]">
+        {children}
+      </div>
+    );
+  }
 
   if (initializing || (user && menusQuery.isLoading)) {
     return (

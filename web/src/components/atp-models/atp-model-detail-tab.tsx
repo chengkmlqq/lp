@@ -38,6 +38,7 @@ import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { readApiError } from "@/lib/api";
+import { DESKTOP_MODE } from "@/lib/desktop";
 import { packModelFilesZip } from "@/lib/atp-model-pack";
 import { publishStateMeta, resolvePublishState } from "@/lib/atp-model-state";
 import type {
@@ -594,14 +595,16 @@ export function AtpModelDetailTab({
               >
                 {t("对比")}
               </Button>
-              <Button
-                type="link"
-                size="small"
-                style={{ padding: 0 }}
-                href={`/admin/atp-models/${item.id}`}
-              >
-                {t("查看详情")}
-              </Button>
+              {!DESKTOP_MODE ? (
+                <Button
+                  type="link"
+                  size="small"
+                  style={{ padding: 0 }}
+                  href={`/admin/atp-models/${item.id}`}
+                >
+                  {t("查看详情")}
+                </Button>
+              ) : null}
             </>
           ) : null}
           {item.id === assetId && !(canManage && item.is_published && !item.is_active) ? (
