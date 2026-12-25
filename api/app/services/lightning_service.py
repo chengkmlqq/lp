@@ -80,16 +80,40 @@ STANDARD_WAVE_SHAPES: tuple[tuple[str, float, float], ...] = (
 TOKEN_SPLIT_PATTERN = re.compile(r"[,\t; ]+")
 DEGREE_TO_KM = 111.32
 
+# C# 桌面版 banjin1/2/3.exe 已确认电压档（115/230 为设备额定电压，分别对应 110/220 系统）
+# 115 kV 属 110 kV 系统设备额定电压，归入 banjin1（半径 1km、2 基塔一组）
+BANJIN1_VOLTAGES = frozenset({35, 66, 110, 115})
+BANJIN2_VOLTAGES = frozenset({220, 330})
+BANJIN3_VOLTAGES = frozenset({500, 750, 800, 1000})
+CONFIRMED_BANJIN_VOLTAGES = BANJIN1_VOLTAGES | BANJIN2_VOLTAGES | BANJIN3_VOLTAGES
+
+
+def resolve_banjin_params(voltage_kv: int | None) -> tuple[int, float, int]:
+    """返回 (group_size, radius_km, num4)，对应 C# banjin1/2/3.exe。
+
+    已确认档位按显式枚举；未确认/未知电压沿用区间兜底（与历史绘图分组行为一致）：
+      banjin1: 35/66/110/115kV → group_size=2, radius=1km, num4=2
+      banjin2: 220/330kV       → group_size=3, radius=2km, num4=3
+      banjin3: 500~1000kV、直流 → group_size=5, radius=3km, num4=5
+    """
+    if voltage_kv is None:
+        return 2, 1.0, 2
+    v = int(voltage_kv)
+    if v in BANJIN1_VOLTAGES or v <= 115:
+        return 2, 1.0, 2
+    if v in BANJIN2_VOLTAGES or v <= 330:
+        return 3, 2.0, 3
+    return 5, 3.0, 5
+
+
 def recommend_radius_km(voltage_kv: int | None) -> float:
     """
-    根据线路电压等级推荐地闪密度计算的缓冲区半径。
+    根据线路电压等级推荐地闪密度计算的缓冲区半径（与 banjin 分组共用同一映射）。
 
-    参考规则（来自参考工程FormDiShanMiDu.cs / banjin1/2/3.exe）：
-    - 35/66/110kV → 1.0 km（banjin1: group_size=2, radius=1）
+    - 35/66/110/115kV → 1.0 km（banjin1: group_size=2, radius=1）
     - 220/330kV → 2.0 km（banjin2: group_size=3, radius=2）
     - 500/750/800/1000kV → 3.0 km（banjin3: group_size=5, radius=3）
-    - ±500/±800直流 → 3.0 km
-    - 默认（未知或无电压等级） → 1.0 km
+    - 未确认档位（如 230kV，需业务方确认）或未知/无电压等级 → 1.0 km
 
     Args:
         voltage_kv: 线路电压等级（kV）
@@ -99,15 +123,10 @@ def recommend_radius_km(voltage_kv: int | None) -> float:
     """
     if voltage_kv is None:
         return 1.0
-
-    if voltage_kv in (35, 66, 110):
+    v = int(voltage_kv)
+    if v not in CONFIRMED_BANJIN_VOLTAGES:
         return 1.0
-    elif voltage_kv in (220, 330):
-        return 2.0
-    elif voltage_kv in (500, 750, 800, 1000):
-        return 3.0
-    else:
-        return 1.0
+    return resolve_banjin_params(v)[1]
 
 @dataclass
 class ParsedSeries:
@@ -2535,13 +2554,7 @@ def _execute_line_lightning_density_backfill(
     # ── C# 口径（2026-10-01 对齐 banjin1/2/3.exe）─────────────
     # 每 N 座相邻塔一组（N=2/3/5）取组中心 → 组中心画 radius 圆并集 →
     # 相邻组中心中垂线切分 → 组内所有塔共享该组 Ng（不再逐塔画圆）。
-    v = int(line.voltage_kv) if line.voltage_kv else 0
-    if v <= 110:
-        group_size = 2
-    elif v <= 330:
-        group_size = 3
-    else:
-        group_size = 5
+    group_size, _, _ = resolve_banjin_params(line.voltage_kv)
 
     groups = []
     group_tower_lists: list[list[LineTower]] = []

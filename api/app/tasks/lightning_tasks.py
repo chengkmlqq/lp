@@ -18,6 +18,7 @@ from ..services.lightning_service import (
     LIGHTNING_AMPLITUDE_TOPIC,
     LIGHTNING_CURRENT_BACKFILL_TOPIC,
     LIGHTNING_DISTRIBUTION_TOPIC,
+    resolve_banjin_params,
 )
 
 
@@ -65,22 +66,8 @@ def _publish_amplitude_event(event_name: str, payload: dict[str, Any]) -> None:
 # 电压等级 -> 分组参数映射
 # ---------------------------------------------------------------------------
 def _resolve_params_for_voltage(voltage_kv: int | None) -> tuple[int, float, int]:
-    """
-    根据电压等级返回 (group_size, radius_km, num4).
-    对应桌面版 banjin 逻辑：
-      35/66/110kV → num2=1, banjin1, group_size=2, radius=1km, num4=2
-      220/330kV   → num2=2, banjin2, group_size=3, radius=2km, num4=3
-      500~1000kV  → num2=3, banjin3, group_size=5, radius=3km, num4=5
-    """
-    if voltage_kv is None:
-        return 2, 1.0, 2  # 默认最小
-    v = int(voltage_kv)
-    if v <= 110:
-        return 2, 1.0, 2
-    elif v <= 330:
-        return 3, 2.0, 3
-    else:
-        return 5, 3.0, 5
+    """根据电压等级返回 (group_size, radius_km, num4)；与回填共用 banjin 映射。"""
+    return resolve_banjin_params(voltage_kv)
 
 
 # ---------------------------------------------------------------------------
