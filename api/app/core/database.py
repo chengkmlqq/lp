@@ -1398,6 +1398,8 @@ def _sync_missing_columns() -> None:
 def init_db() -> None:
     # Import models so metadata includes every table before create_all.
     from ..models import (
+        ai_chat,
+        ai_model,
         atp_asset,
         atp_param_definition,
         audit_log,
@@ -1457,6 +1459,41 @@ def init_db() -> None:
     # 自动播种：维度种子 + 参数分类（幂等缺失补齐，不覆盖手动改动；表缺失时静默跳过）。
     # 挂启动链路，保证新部署/重启后枚举与分类自动就位（与 seed-defaults 端点同源）。
     _auto_seed_baseline()
+    try:
+        with SessionLocal() as db:
+            ensure_ai_models_menu(db)
+    except Exception:  # noqa: BLE001 —— 菜单补齐失败不阻断启动
+        pass
+
+
+def ensure_ai_models_menu(db) -> bool:  # noqa: ANN001
+    """幂等补齐「模型配置」菜单并授权给 admin 角色（存量库升级后无需手工加菜单）。"""
+    from sqlalchemy import select  # noqa: PLC0415
+
+    from ..models.menu import Menu  # noqa: PLC0415
+    from ..models.rbac import Role  # noqa: PLC0415
+
+    row = db.execute(select(Menu).where(Menu.code == "admin.ai_models")).scalars().first()
+    if row is None:
+        row = Menu(
+            code="admin.ai_models",
+            name="模型配置",
+            path="/admin/ai-models",
+            icon="RobotOutlined",
+            type="menu",
+            sort_order=97,
+            status="enabled",
+            visible=True,
+            cacheable=False,
+            permission_code="ai_chat.read",
+        )
+        db.add(row)
+        db.flush()
+    admin_role = db.execute(select(Role).where(Role.code == "admin")).scalars().first()
+    if admin_role is not None and row not in admin_role.menus:
+        admin_role.menus.append(row)
+    db.commit()
+    return True
 
 
 def purge_legacy_app_language_param(db) -> bool:  # noqa: ANN001

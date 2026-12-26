@@ -388,6 +388,19 @@ DEFAULT_MENUS: list[dict[str, object]] = [
         "cacheable": False,
         "permission_code": "",
     },
+    {
+        "code": "admin.ai_models",
+        "name": "模型配置",
+        "path": "/admin/ai-models",
+        "icon": "RobotOutlined",
+        "parent_code": None,
+        "type": "menu",
+        "sort_order": 97,
+        "status": "enabled",
+        "visible": True,
+        "cacheable": False,
+        "permission_code": "ai_chat.read",
+    },
 ]
 
 ROLE_MENU_BINDINGS: dict[str, list[str]] = {
@@ -404,6 +417,7 @@ ROLE_MENU_BINDINGS: dict[str, list[str]] = {
         "admin.users",
         "admin.roles",
         "admin.menus",
+        "admin.ai_models",
     ],
     "user": [],
 }

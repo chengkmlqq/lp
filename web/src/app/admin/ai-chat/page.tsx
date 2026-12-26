@@ -1,755 +1,1575 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Button,
-  Card,
-  Input,
-  List,
-  Modal,
-  Space,
-  Spin,
-  Tooltip,
-  Typography,
-} from "antd";
-import {
-  PlusOutlined,
-  SendOutlined,
-  DeleteOutlined,
-  BulbOutlined,
-  MessageOutlined,
-} from "@ant-design/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-
-import { useI18n } from "@/lib/i18n";
-import { useAuth } from "@/components/auth-provider";
-import { useToastFeedback } from "@/hooks/use-toast-feedback";
-import { readApiError, API_BASE_URL } from "@/lib/api";
+import Link from "next/link";
 import {
-  AI_CHAT_EXAMPLE_PROMPTS,
-  generateConversationTitle,
-  shouldShowAiChatGuide,
-} from "@/lib/ai-chat";
+  App,
+  Button,
+  Dropdown,
+  Empty,
+  Image,
+  Input,
+  Modal,
+  Select,
+  Spin,
+  Tag,
+  Tooltip,
+  Upload,
+} from "antd";
+import type { UploadProps } from "antd";
+import {
+  ArrowUpOutlined,
+  BulbOutlined,
+  CheckOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  DislikeOutlined,
+  DownOutlined,
+  EditOutlined,
+  LikeOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  PaperClipOutlined,
+  PictureOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  RobotOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  StopOutlined,
+} from "@ant-design/icons";
+
+import { useAuth } from "@/components/auth-provider";
+import { useI18n } from "@/lib/i18n";
+import {
+  apiCreateSession,
+  apiDeleteAttachment,
+  apiDeleteSession,
+  apiDeleteSessionMessage,
+  apiGenerateTitle,
+  apiGetAttachmentContent,
+  apiListAttachments,
+  apiListModels,
+  apiListSessions,
+  apiLoadSessionMessages,
+  apiRecommendQuestions,
+  apiSearchMessages,
+  apiSubmitMessageFeedback,
+  apiUpdateSession,
+  apiUploadAttachment,
+  resumeQaStream,
+  streamQa,
+} from "@/lib/ai-chat-api";
 import type {
-  AiChatConversation,
-  AiChatConversationListResponse,
-  AiChatMessage,
+  ChatAttachmentItem,
+  ChatImageItem,
+  ChatMessageItem,
+  ChatSessionItem,
+  ChatToolEvent,
+  ModelItem,
+  QaStreamEvent,
 } from "@/types/ai-chat";
+import MarkdownViewer from "@/components/ai-chat/MarkdownViewer";
+import ToolCalls from "@/components/ai-chat/ToolCalls";
+import RagPipelineProgress, { type RagStep } from "@/components/ai-chat/RagPipelineProgress";
 
-const { TextArea } = Input;
-const { Text } = Typography;
+interface UiMessage extends ChatMessageItem {
+  streaming?: boolean;
+  error?: boolean;
+  errorText?: string;
+  steps?: RagStep[];
+  toolEvents?: ChatToolEvent[];
+  agentStats?: { totalDurationMs?: number; thinkingRounds?: number; toolCalls?: number };
+}
 
-type ChatStreamEvent =
-  | { type: "message"; message: AiChatMessage }
-  | { type: "delta"; content: string }
-  | { type: "done"; reply: AiChatMessage };
+const QA_RESUME_KEY = (sid: string) => `qa-resume:${sid}`;
+const LOCAL_MSG_ID_RE = /^(local|resume)-/;
+const RESUME_ANCHOR_MAX_AGE_MS = 5 * 60 * 1000;
+
+interface StreamAcc {
+  full: string;
+  fullThinking: string;
+  refs: ChatMessageItem["refs"];
+  streamId: string;
+  eventCount: number;
+  anchorAssistantId: string;
+  streamDone: boolean;
+}
 
 export default function AiChatPage() {
+  const { message: toast } = App.useApp();
   const { t } = useI18n();
-  const { user, initializing, fetchWithAuth } = useAuth();
-  const queryClient = useQueryClient();
+  const { user, initializing } = useAuth();
 
-  const [selectedConvId, setSelectedConvId] = useState<number | null>(null);
-  const [messageInput, setMessageInput] = useState("");
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [streamingMessageId, setStreamingMessageId] = useState<number | null>(null);
-  const [optimisticMessages, setOptimisticMessages] = useState<Record<number, AiChatMessage[]>>({});
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
+  const [activeSession, setActiveSession] = useState<string>();
+  const [activeSessionTitle, setActiveSessionTitle] = useState("");
+  const [msgs, setMsgs] = useState<UiMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const [siderCollapsed, setSiderCollapsed] = useState(false);
 
-  useToastFeedback({
-    errorMessage: error,
-    successMessage: success,
-    errorTitle: t("操作失败"),
-    clearError: () => setError(""),
-    clearSuccess: () => setSuccess(""),
-  });
+  const [chatModels, setChatModels] = useState<ModelItem[]>([]);
+  const [defaultModelId, setDefaultModelId] = useState("");
+  const [modelId, setModelId] = useState("");
+  const [thinkingEnabled, setThinkingEnabled] = useState(false);
 
-  const { data: conversations, isLoading: convLoading } = useQuery({
-    queryKey: ["ai-chat-conversations"],
-    queryFn: async () => {
-      const response = await fetchWithAuth(
-        `${API_BASE_URL}/api/v1/ai-chat/conversations?limit=100`
-      );
-      if (!response.ok) {
-        throw new Error(await readApiError(response));
+  const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<
+    { file: File; status: "uploading" | "done" | "error"; att?: ChatAttachmentItem }[]
+  >([]);
+  const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
+  const [previewAtt, setPreviewAtt] = useState<ChatAttachmentItem | null>(null);
+  const [previewContent, setPreviewContent] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  const [renameTarget, setRenameTarget] = useState<ChatSessionItem | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchKeyword, setSearchKeyword] = useState("");
+  const [searchResults, setSearchResults] = useState<
+    Array<ChatMessageItem & { session_id: string; session_title: string }>
+  >([]);
+  const [searching, setSearching] = useState(false);
+  const [recommended, setRecommended] = useState<string[]>([]);
+  const [copiedId, setCopiedId] = useState("");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const resumeAbortRef = useRef<AbortController | null>(null);
+  const resumeSeqRef = useRef(0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const autoFollowRef = useRef(true);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const msgsRef = useRef<UiMessage[]>([]);
+  useEffect(() => {
+    msgsRef.current = msgs;
+  }, [msgs]);
+
+  const scrollBottom = useCallback((force = false) => {
+    if (force) autoFollowRef.current = true;
+    else if (!autoFollowRef.current) return;
+    requestAnimationFrame(() => {
+      const el = scrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }, []);
+
+  const updateScrollBtn = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (el.scrollHeight <= el.clientHeight + 2) {
+      setShowScrollBtn(false);
+      autoFollowRef.current = true;
+      return;
+    }
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    autoFollowRef.current = atBottom;
+    setShowScrollBtn(!atBottom);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (autoFollowRef.current) el.scrollTop = el.scrollHeight;
+    updateScrollBtn();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateScrollBtn);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [msgs, streaming, updateScrollBtn]);
+
+  // -------------------------------------------------------------------------
+  // 数据加载
+  // -------------------------------------------------------------------------
+
+  const loadSessions = useCallback(async () => {
+    try {
+      const res = await apiListSessions(1, 100);
+      if (res.success) setSessions(res.data?.items || []);
+    } catch {
+      // 忽略列表加载失败
+    }
+  }, []);
+
+  const loadModels = useCallback(async () => {
+    try {
+      const res = await apiListModels({ type: "chat" });
+      if (res.success) {
+        setChatModels(res.data?.items || []);
+        setDefaultModelId(res.data?.resolved_default_id || "");
       }
-      return (await response.json()) as AiChatConversationListResponse;
-    },
-    enabled: !!user,
-  });
-  const hasConversations = (conversations?.items?.length ?? 0) > 0;
+    } catch {
+      // 忽略模型加载失败
+    }
+  }, []);
 
-  const { data: currentConv, isLoading: convDetailLoading } = useQuery({
-    queryKey: ["ai-chat-conversation", selectedConvId],
-    queryFn: async () => {
-      if (!selectedConvId) return null;
-      const response = await fetchWithAuth(
-        `${API_BASE_URL}/api/v1/ai-chat/conversations/${selectedConvId}`
-      );
-      if (!response.ok) {
-        throw new Error(await readApiError(response));
-      }
-      return (await response.json()) as AiChatConversation;
-    },
-    enabled: !!selectedConvId,
-  });
+  const loadRecommended = useCallback(async () => {
+    try {
+      const res = await apiRecommendQuestions(3);
+      if (res.success) setRecommended(res.data?.questions || []);
+    } catch {
+      // 忽略推荐问题加载失败
+    }
+  }, []);
 
-  const createConvMutation = useMutation({
-    mutationFn: async (title: string) => {
-      const response = await fetchWithAuth(
-        `${API_BASE_URL}/api/v1/ai-chat/conversations`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title }),
-        }
-      );
-      if (!response.ok) {
-        throw new Error(await readApiError(response));
-      }
-      return (await response.json()) as AiChatConversation;
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["ai-chat-conversations"] });
-      setSelectedConvId(data.id);
-      setSuccess(t("创建对话成功"));
-    },
-    onError: (err: Error) => {
-      setError(`${t("创建对话失败")}: ${err.message}`);
-    },
-  });
+  useEffect(() => {
+    if (!user) return;
+    void loadSessions();
+    void loadModels();
+    void loadRecommended();
+  }, [user, loadSessions, loadModels, loadRecommended]);
 
-  const deleteConvMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const response = await fetchWithAuth(
-        `${API_BASE_URL}/api/v1/ai-chat/conversations/${id}`,
-        { method: "DELETE" }
-      );
-      if (!response.ok) {
-        throw new Error(await readApiError(response));
-      }
-    },
-    onSuccess: (_, deletedId) => {
-      queryClient.invalidateQueries({ queryKey: ["ai-chat-conversations"] });
-      // Only clear selection if we deleted the currently selected conversation
-      if (selectedConvId === deletedId) {
-        setSelectedConvId(null);
-      }
-      setSuccess(t("删除对话成功"));
-    },
-    onError: (err: Error) => {
-      setError(`${t("删除对话失败")}: ${err.message}`);
-    },
-  });
+  // 切页续传：挂载时检测未完成流锚点
+  useEffect(() => {
+    if (!user) return;
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith("qa-resume:")) keys.push(k);
+    }
+    if (keys.length === 0) return;
+    const lastKey = keys[keys.length - 1];
+    const sid = lastKey.slice("qa-resume:".length);
+    if (sid) void openSession(sid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
 
-  const currentMessages = useMemo(
-    () => (selectedConvId ? optimisticMessages[selectedConvId] ?? currentConv?.messages ?? [] : []),
-    [currentConv?.messages, optimisticMessages, selectedConvId],
-  );
-  const showGuide = shouldShowAiChatGuide(selectedConvId, convDetailLoading, currentMessages.length);
+  // -------------------------------------------------------------------------
+  // 消息状态辅助
+  // -------------------------------------------------------------------------
 
-  const updateOptimisticMessages = useCallback(
-    (convId: number, updater: (messages: AiChatMessage[]) => AiChatMessage[]) => {
-      setOptimisticMessages((current) => ({
-        ...current,
-        [convId]: updater(current[convId] ?? currentConv?.messages ?? []),
-      }));
-    },
-    [currentConv?.messages],
-  );
-
-  const readChatStream = useCallback(
-    async (convId: number, content: string) => {
-      const now = new Date().toISOString();
-      const assistantTempId = -Date.now();
-      const userTempId = assistantTempId - 1;
-      const userMessage: AiChatMessage = {
-        id: userTempId,
-        conversation_id: convId,
-        role: "user",
-        content,
-        created_at: now,
-      };
-      const assistantMessage: AiChatMessage = {
-        id: assistantTempId,
-        conversation_id: convId,
-        role: "assistant",
-        content: "",
-        created_at: now,
-      };
-
-      setStreamingMessageId(assistantTempId);
-      updateOptimisticMessages(convId, (messages) => [...messages, userMessage, assistantMessage]);
-
-      const response = await fetchWithAuth(
-        `${API_BASE_URL}/api/v1/ai-chat/conversations/${convId}/messages`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ content }),
-        },
-      );
-      if (!response.ok) {
-        throw new Error(await readApiError(response));
-      }
-      if (!response.body) {
-        throw new Error(t("浏览器未返回流式响应体"));
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      const applyStreamEvent = (event: ChatStreamEvent) => {
-        if (event.type === "message") {
-          updateOptimisticMessages(convId, (messages) =>
-            messages.map((msg) => (msg.id === userTempId ? event.message : msg)),
+  const finalizeRunningSteps = useCallback((msgId: string) => {
+    setMsgs((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        let updated = false;
+        let steps = m.steps;
+        if (steps) {
+          const next = steps.map((s) =>
+            s.status === "running"
+              ? { ...s, status: "done" as const, title: s.title.replace(/…$/, "") }
+              : s,
           );
-          return;
+          if (next.some((s, i) => s !== steps![i])) updated = true;
+          steps = next;
         }
-
-        if (event.type === "delta") {
-          updateOptimisticMessages(convId, (messages) =>
-            messages.map((msg) =>
-              msg.id === assistantTempId
-                ? { ...msg, content: `${msg.content}${event.content}` }
-                : msg,
-            ),
-          );
-          return;
+        let toolEvents = m.toolEvents;
+        if (toolEvents && toolEvents.some((x) => x.status === "running")) {
+          toolEvents = toolEvents
+            .filter((x) => !(x.name === "thinking" && x.status === "running" && !x.result))
+            .map((x) => {
+              if (x.status !== "running") return x;
+              if (x.name === "thinking") {
+                return {
+                  ...x,
+                  status: "done" as const,
+                  duration: x.duration ?? (x.startMs ? (Date.now() - x.startMs) / 1000 : undefined),
+                };
+              }
+              return { ...x, status: "done" as const, result: x.result ?? "（未返回结果）" };
+            });
+          updated = true;
         }
+        return updated ? { ...m, steps, toolEvents } : m;
+      }),
+    );
+  }, []);
 
-        updateOptimisticMessages(convId, (messages) =>
-          messages.map((msg) => (msg.id === assistantTempId ? event.reply : msg)),
-        );
-      };
-
-      const parseBufferedEvents = () => {
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed) continue;
-          applyStreamEvent(JSON.parse(trimmed) as ChatStreamEvent);
-        }
-      };
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        parseBufferedEvents();
-      }
-
-      buffer += decoder.decode();
-      if (buffer.trim()) {
-        applyStreamEvent(JSON.parse(buffer.trim()) as ChatStreamEvent);
-      }
-
-      await queryClient.invalidateQueries({ queryKey: ["ai-chat-conversations"] });
-      await queryClient.invalidateQueries({ queryKey: ["ai-chat-conversation", convId] });
+  const applyToolResults = useCallback(
+    (
+      msgId: string,
+      toolCalls: Array<{ id?: string; name?: string }>,
+      results: Array<{ result?: string; success?: boolean; error?: string; name?: string }>,
+      durations: number[],
+      cards?: Array<ChatToolEvent["card"]>,
+    ) => {
+      setMsgs((prev) =>
+        prev.map((m) => {
+          if (m.id !== msgId) return m;
+          const toolEvents = [...(m.toolEvents || [])];
+          (Array.isArray(toolCalls) ? toolCalls : []).forEach((tc, i) => {
+            const res = (Array.isArray(results) ? results : [])[i];
+            const dur = (Array.isArray(durations) ? durations : [])[i];
+            const card = (Array.isArray(cards) ? cards : [])[i] ?? null;
+            const tid = tc.id || "";
+            let idx = tid ? toolEvents.findIndex((x) => x.id === tid && x.status === "running") : -1;
+            if (idx < 0) idx = toolEvents.findIndex((x) => x.status === "running");
+            if (idx >= 0) {
+              toolEvents[idx] = {
+                ...toolEvents[idx],
+                status: "done" as const,
+                result: res?.result !== undefined ? String(res.result) : "",
+                success: res?.success !== undefined ? !!res.success : true,
+                error: res?.error ? String(res.error) : "",
+                duration: dur,
+                card,
+              };
+            } else {
+              toolEvents.push({
+                id: tid || `tool_done_${Date.now()}_${i}`,
+                name: tc.name || "unknown",
+                status: "done" as const,
+                result: res?.result !== undefined ? String(res.result) : "",
+                success: res?.success !== undefined ? !!res.success : true,
+                error: res?.error ? String(res.error) : "",
+                duration: dur,
+                card,
+              });
+            }
+          });
+          return { ...m, toolEvents };
+        }),
+      );
     },
-    [fetchWithAuth, queryClient, updateOptimisticMessages],
+    [],
   );
 
-  const sendMessageMutation = useMutation({
-    mutationFn: async ({ convId, content }: { convId: number; content: string }) => {
-      await readChatStream(convId, content);
-    },
-    onSuccess: (_, variables) => {
-      setMessageInput("");
-      setStreamingMessageId(null);
-      setOptimisticMessages((current) => {
-        const next = { ...current };
-        delete next[variables.convId];
-        return next;
-      });
-    },
-    onError: (err: Error, variables) => {
-      setStreamingMessageId(null);
-      setOptimisticMessages((current) => {
-        const next = { ...current };
-        delete next[variables.convId];
-        return next;
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["ai-chat-conversation", variables.convId],
-      });
-      setError(`${t("发送消息失败")}: ${err.message}`);
-    },
-  });
-
-  const handleSendMessage = useCallback(async () => {
-    const content = messageInput.trim();
-    if (!content) return;
-
-    if (!selectedConvId) {
-      try {
-        const newConv = await createConvMutation.mutateAsync(generateConversationTitle(content, t));
-        sendMessageMutation.mutate({
-          convId: newConv.id,
-          content,
+  const pushThinkingDelta = useCallback((msgId: string, text: string) => {
+    if (!text) return;
+    setMsgs((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        const toolEvents = [...(m.toolEvents || [])];
+        const idx = toolEvents.findIndex((x) => x.name === "thinking" && x.status === "running");
+        if (idx >= 0) {
+          toolEvents[idx] = { ...toolEvents[idx], result: (toolEvents[idx].result || "") + text };
+          return { ...m, toolEvents };
+        }
+        toolEvents.push({
+          id: `thinking_${Date.now()}_${toolEvents.length}`,
+          name: "thinking",
+          status: "running" as const,
+          result: text,
+          startMs: Date.now(),
         });
+        return { ...m, toolEvents };
+      }),
+    );
+  }, []);
+
+  const closeRunningThinking = useCallback((msgId: string) => {
+    setMsgs((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        if (!(m.toolEvents || []).some((x) => x.name === "thinking" && x.status === "running")) return m;
+        const cleaned = (m.toolEvents || []).filter(
+          (x) => !(x.name === "thinking" && x.status === "running" && !x.result),
+        );
+        return {
+          ...m,
+          toolEvents: cleaned.map((x) =>
+            x.name === "thinking" && x.status === "running"
+              ? {
+                  ...x,
+                  status: "done" as const,
+                  duration: x.duration ?? (x.startMs ? (Date.now() - x.startMs) / 1000 : undefined),
+                }
+              : x,
+          ),
+        };
+      }),
+    );
+  }, []);
+
+  const openThinkingPlaceholder = useCallback((msgId: string) => {
+    setMsgs((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId) return m;
+        const toolEvents = [...(m.toolEvents || [])];
+        if (toolEvents.some((x) => x.name === "thinking" && x.status === "running")) return m;
+        toolEvents.push({
+          id: `thinking_${Date.now()}_${toolEvents.length}`,
+          name: "thinking",
+          status: "running" as const,
+          result: "",
+          startMs: Date.now(),
+        });
+        return { ...m, toolEvents };
+      }),
+    );
+  }, []);
+
+  const saveAnchor = useCallback(
+    (sessionId: string | undefined, acc: StreamAcc) => {
+      if (!sessionId || !acc.streamId) return;
+      sessionStorage.setItem(
+        QA_RESUME_KEY(sessionId),
+        JSON.stringify({
+          stream_id: acc.streamId,
+          offset: acc.eventCount,
+          ts: Date.now(),
+          ...(acc.anchorAssistantId ? { assistant_message_id: acc.anchorAssistantId } : {}),
+        }),
+      );
+    },
+    [],
+  );
+
+  const handleStreamEvent = useCallback(
+    (ev: QaStreamEvent, applyId: string, acc: StreamAcc, sessionId?: string, userLocalId?: string) => {
+      if (ev.type === "delta") {
+        closeRunningThinking(applyId);
+        acc.full += ev.text || "";
+        setMsgs((prev) => prev.map((m) => (m.id === applyId ? { ...m, content: acc.full } : m)));
+        scrollBottom();
+      } else if (ev.type === "thinking") {
+        acc.fullThinking += ev.text || "";
+        setMsgs((prev) =>
+          prev.map((m) => (m.id === applyId ? { ...m, thinking: acc.fullThinking } : m)),
+        );
+        pushThinkingDelta(applyId, ev.text || "");
+      } else if (ev.type === "stage") {
+        setMsgs((prev) =>
+          prev.map((m) => {
+            if (m.id !== applyId) return m;
+            const steps = [...(m.steps || [])];
+            const idx = steps.findIndex((st) => st.stage === ev.stage);
+            const step: RagStep = {
+              stage: ev.stage || "",
+              status: ev.status === "done" ? "done" : "running",
+              title: ev.title || "",
+              summary: ev.summary,
+              hitsCount: ev.hits_count,
+            };
+            if (idx >= 0) steps[idx] = step;
+            else steps.push(step);
+            return { ...m, steps };
+          }),
+        );
+      } else if (ev.type === "tool_call") {
+        closeRunningThinking(applyId);
+        const pendingEvents: ChatToolEvent[] = (
+          (ev.tool_calls || []) as Array<{ id?: string; name?: string; arguments?: string }>
+        ).map((tc, i) => ({
+          id: tc.id || `tool_pending_${Date.now()}_${i}`,
+          name: tc.name || "unknown",
+          arguments: tc.arguments,
+          status: "running" as const,
+        }));
+        setMsgs((prev) =>
+          prev.map((m) =>
+            m.id === applyId ? { ...m, toolEvents: [...(m.toolEvents || []), ...pendingEvents] } : m,
+          ),
+        );
+      } else if (ev.type === "tool") {
+        applyToolResults(
+          applyId,
+          (ev.tool_calls || []) as Array<{ id?: string; name?: string }>,
+          (ev.results || []) as Array<{ result?: string; success?: boolean; error?: string; name?: string }>,
+          (ev.durations || []) as number[],
+          (ev.cards || []) as Array<ChatToolEvent["card"]>,
+        );
+        openThinkingPlaceholder(applyId);
+      } else if (ev.type === "stream_meta") {
+        acc.streamId = ev.stream_id || "";
+        saveAnchor(sessionId, acc);
+      } else if (ev.type === "assistant_message") {
+        acc.anchorAssistantId = (ev.message_id || "").trim();
+        saveAnchor(sessionId, acc);
+      } else if (ev.type === "error") {
+        const errMsg = ev.message || "问答失败";
+        toast.error(errMsg);
+        setMsgs((prev) =>
+          prev.map((m) =>
+            m.id === applyId
+              ? { ...m, content: "", streaming: false, error: true, errorText: errMsg }
+              : m,
+          ),
+        );
+      } else if (ev.type === "done") {
+        finalizeRunningSteps(applyId);
+        const serverAssistantId = (ev.message_id || "").trim();
+        const serverUserId = (ev.user_message_id || "").trim();
+        if (serverAssistantId && serverAssistantId !== applyId) {
+          setMsgs((prev) => prev.map((m) => (m.id === applyId ? { ...m, id: serverAssistantId } : m)));
+        }
+        if (serverUserId && userLocalId && serverUserId !== userLocalId) {
+          setMsgs((prev) => prev.map((m) => (m.id === userLocalId ? { ...m, id: serverUserId } : m)));
+        }
+        setMsgs((prev) =>
+          prev.map((m) =>
+            m.id === applyId || m.id === serverAssistantId
+              ? {
+                  ...m,
+                  agentStats: {
+                    totalDurationMs: ev.total_duration_ms ?? m.agentStats?.totalDurationMs,
+                    thinkingRounds: ev.thinking_rounds ?? m.agentStats?.thinkingRounds,
+                    toolCalls: ev.tool_calls_count ?? m.agentStats?.toolCalls,
+                  },
+                }
+              : m,
+          ),
+        );
+        acc.streamDone = true;
+      }
+      acc.eventCount += 1;
+      saveAnchor(sessionId, acc);
+    },
+    [
+      applyToolResults,
+      closeRunningThinking,
+      finalizeRunningSteps,
+      openThinkingPlaceholder,
+      pushThinkingDelta,
+      saveAnchor,
+      scrollBottom,
+      toast,
+    ],
+  );
+
+  // -------------------------------------------------------------------------
+  // 会话操作
+  // -------------------------------------------------------------------------
+
+  const tryResume = useCallback(
+    async (sessionId: string) => {
+      const raw = sessionStorage.getItem(QA_RESUME_KEY(sessionId));
+      if (!raw) return;
+      let anchor: { stream_id: string; offset: number; assistant_message_id?: string; ts?: number };
+      try {
+        anchor = JSON.parse(raw);
       } catch {
-        // Error already handled by createConvMutation
+        sessionStorage.removeItem(QA_RESUME_KEY(sessionId));
         return;
       }
-    } else {
-      // Send to existing conversation
-      sendMessageMutation.mutate({
-        convId: selectedConvId,
-        content,
-      });
-    }
-  }, [selectedConvId, messageInput, sendMessageMutation, createConvMutation]);
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [currentMessages]);
-
-  // Auto-select the most recent conversation when conversations load
-  useEffect(() => {
-    if (!convLoading && !selectedConvId && conversations?.items?.length) {
-      setSelectedConvId(conversations.items[0].id);
-    }
-  }, [convLoading, selectedConvId, conversations?.items]);
-
-  const handleExamplePromptClick = useCallback(
-    (prompt: string) => {
-      setMessageInput(prompt);
-      void (async () => {
-        if (selectedConvId) {
-          sendMessageMutation.mutate({
-            convId: selectedConvId,
-            content: prompt,
-          });
-          return;
+      if (anchor.ts && Date.now() - anchor.ts > RESUME_ANCHOR_MAX_AGE_MS) {
+        sessionStorage.removeItem(QA_RESUME_KEY(sessionId));
+        return;
+      }
+      resumeAbortRef.current?.abort();
+      const controller = new AbortController();
+      resumeAbortRef.current = controller;
+      const mySeq = ++resumeSeqRef.current;
+      setResuming(true);
+      try {
+        const lastMsg = msgsRef.current?.[msgsRef.current.length - 1];
+        const hitServerMsg =
+          !!anchor.assistant_message_id &&
+          !!lastMsg &&
+          lastMsg.role === "assistant" &&
+          lastMsg.id === anchor.assistant_message_id;
+        const placeholderId = `resume-ai-${Date.now()}`;
+        if (!hitServerMsg) {
+          setMsgs((prev) => [
+            ...prev,
+            {
+              id: placeholderId,
+              role: "assistant",
+              content: "",
+              refs: [],
+              streaming: true,
+              created_at: new Date().toISOString(),
+            },
+          ]);
         }
-
-        try {
-          const newConv = await createConvMutation.mutateAsync(generateConversationTitle(prompt, t));
-          sendMessageMutation.mutate({
-            convId: newConv.id,
-            content: prompt,
-          });
-        } catch {
-          return;
+        let applyId = hitServerMsg ? (lastMsg?.id ?? placeholderId) : placeholderId;
+        const acc: StreamAcc = {
+          full: hitServerMsg ? (lastMsg?.content || "") : "",
+          fullThinking: hitServerMsg ? (lastMsg?.thinking || "") : "",
+          refs: [],
+          streamId: anchor.stream_id,
+          eventCount: anchor.offset,
+          anchorAssistantId: anchor.assistant_message_id || "",
+          streamDone: false,
+        };
+        await resumeQaStream(
+          anchor.stream_id,
+          anchor.offset,
+          (ev) => {
+            if (mySeq !== resumeSeqRef.current) return;
+            if (ev.type === "done") {
+              const serverId = (ev.message_id || "").trim();
+              if (serverId && serverId !== applyId) {
+                const localId = applyId;
+                setMsgs((prev) => prev.map((m) => (m.id === localId ? { ...m, id: serverId } : m)));
+                applyId = serverId;
+              }
+            }
+            handleStreamEvent(ev, applyId, acc, sessionId, undefined);
+          },
+          controller.signal,
+        );
+        if (mySeq !== resumeSeqRef.current) return;
+        finalizeRunningSteps(applyId);
+        setMsgs((prev) =>
+          prev.map((m) =>
+            m.id === applyId
+              ? {
+                  ...m,
+                  content: acc.full,
+                  refs: acc.refs,
+                  thinking: acc.fullThinking || undefined,
+                  streaming: false,
+                }
+              : m,
+          ),
+        );
+        sessionStorage.removeItem(QA_RESUME_KEY(sessionId));
+        setStreaming(false);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError" && mySeq === resumeSeqRef.current) {
+          sessionStorage.removeItem(QA_RESUME_KEY(sessionId));
+          setStreaming(false);
         }
-      })();
+      } finally {
+        if (mySeq === resumeSeqRef.current) setResuming(false);
+      }
     },
-    [createConvMutation, selectedConvId, sendMessageMutation],
+    [finalizeRunningSteps, handleStreamEvent],
   );
+
+  const openSession = useCallback(
+    async (sessionId: string) => {
+      setActiveSession(sessionId);
+      setLoadingMsgs(true);
+      try {
+        const res = await apiLoadSessionMessages(sessionId);
+        const s = sessions.find((x) => x.id === sessionId);
+        if (s?.title) setActiveSessionTitle(s.title);
+        const loadedMsgs = (res.data?.items || []).map((m) => ({
+          ...m,
+          toolEvents: m.tool_events || [],
+          agentStats: m.agent_stats
+            ? {
+                totalDurationMs: m.agent_stats.total_duration_ms,
+                thinkingRounds: m.agent_stats.thinking_rounds,
+                toolCalls: m.agent_stats.tool_calls,
+              }
+            : undefined,
+        })) as UiMessage[];
+        msgsRef.current = loadedMsgs;
+        setMsgs(loadedMsgs);
+        const st = s?.last_request_state;
+        if (st?.model_id) setModelId(st.model_id);
+        if (st?.thinking != null) setThinkingEnabled(!!st.thinking);
+        const att = await apiListAttachments(sessionId);
+        if (att.success) setAttachments(att.data?.items || []);
+      } catch (e) {
+        toast.error((e as Error)?.message || "加载会话失败");
+      } finally {
+        setLoadingMsgs(false);
+        scrollBottom(true);
+        void tryResume(sessionId);
+      }
+    },
+    [sessions, scrollBottom, toast, tryResume],
+  );
+
+  const newSession = useCallback(async () => {
+    try {
+      const res = await apiCreateSession();
+      if (res.success && res.data) {
+        setActiveSession(res.data.id);
+        setActiveSessionTitle(res.data.title || "新对话");
+        setMsgs([]);
+        setAttachments([]);
+        setPendingFiles([]);
+        setImagePreviews([]);
+        await loadSessions();
+        scrollBottom(true);
+      }
+    } catch (e) {
+      toast.error((e as Error)?.message || "创建会话失败");
+    }
+  }, [loadSessions, scrollBottom, toast]);
+
+  const deleteSession = useCallback(
+    async (id: string) => {
+      try {
+        await apiDeleteSession(id);
+        if (activeSession === id) {
+          setActiveSession(undefined);
+          setMsgs([]);
+          setAttachments([]);
+          setActiveSessionTitle("");
+        }
+        await loadSessions();
+      } catch (e) {
+        toast.error((e as Error)?.message || "删除会话失败");
+      }
+    },
+    [activeSession, loadSessions, toast],
+  );
+
+  const submitRename = useCallback(async () => {
+    if (!renameTarget) return;
+    const title = renameValue.trim();
+    if (!title) return;
+    try {
+      await apiUpdateSession(renameTarget.id, { title });
+      setRenameTarget(null);
+      await loadSessions();
+      if (activeSession === renameTarget.id) setActiveSessionTitle(title);
+    } catch (e) {
+      toast.error((e as Error)?.message || "重命名失败");
+    }
+  }, [activeSession, loadSessions, renameTarget, renameValue, toast]);
+
+  const togglePin = useCallback(
+    async (s: ChatSessionItem) => {
+      try {
+        await apiUpdateSession(s.id, { pinned: !s.pinned });
+        await loadSessions();
+      } catch (e) {
+        toast.error((e as Error)?.message || "操作失败");
+      }
+    },
+    [loadSessions, toast],
+  );
+
+  // -------------------------------------------------------------------------
+  // 附件
+  // -------------------------------------------------------------------------
+
+  const uploadAttachment = useCallback(
+    async (file: File, sid?: string): Promise<ChatAttachmentItem | null> => {
+      let sessionId = sid ?? activeSession;
+      if (!sessionId) {
+        const created = await apiCreateSession();
+        if (created.success && created.data) {
+          sessionId = created.data.id;
+          setActiveSession(sessionId);
+          await loadSessions();
+        } else {
+          toast.error("创建会话失败，无法上传附件");
+          return null;
+        }
+      }
+      try {
+        const res = await apiUploadAttachment(sessionId, file);
+        if (res.success && res.data) return res.data;
+        toast.error(res.message || "附件上传失败");
+        return null;
+      } catch (e) {
+        toast.error((e as Error)?.message || "附件上传失败");
+        return null;
+      }
+    },
+    [activeSession, loadSessions, toast],
+  );
+
+  const handlePickFiles = useCallback(
+    async (files: File[]) => {
+      for (const file of files) {
+        const isImage = /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name);
+        if (isImage) {
+          const url = URL.createObjectURL(file);
+          setImagePreviews((prev) => [...prev, { file, url }]);
+          continue;
+        }
+        setPendingFiles((prev) => [...prev, { file, status: "uploading" }]);
+        const att = await uploadAttachment(file);
+        setPendingFiles((prev) =>
+          prev.map((p) =>
+            p.file === file
+              ? att
+                ? { ...p, status: "done", att }
+                : { ...p, status: "error" }
+              : p,
+          ),
+        );
+      }
+    },
+    [uploadAttachment],
+  );
+
+  const removePendingFile = useCallback((file: File) => {
+    setPendingFiles((prev) => prev.filter((p) => p.file !== file));
+  }, []);
+
+  const removeImagePreview = useCallback((file: File) => {
+    setImagePreviews((prev) => {
+      const hit = prev.find((p) => p.file === file);
+      if (hit) URL.revokeObjectURL(hit.url);
+      return prev.filter((p) => p.file !== file);
+    });
+  }, []);
+
+  const removeAttachment = useCallback(
+    async (attId: string) => {
+      if (!activeSession) return;
+      try {
+        await apiDeleteAttachment(activeSession, attId);
+        setAttachments((prev) => prev.filter((a) => a.id !== attId));
+      } catch (e) {
+        toast.error((e as Error)?.message || "删除附件失败");
+      }
+    },
+    [activeSession, toast],
+  );
+
+  const openAttachmentPreview = useCallback(
+    async (att: ChatAttachmentItem) => {
+      if (!activeSession) return;
+      setPreviewAtt(att);
+      setPreviewContent("");
+      setPreviewLoading(true);
+      try {
+        const res = await apiGetAttachmentContent(activeSession, att.id);
+        if (res.success) setPreviewContent(res.data?.content || "");
+      } catch (e) {
+        toast.error((e as Error)?.message || "读取附件内容失败");
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    [activeSession, toast],
+  );
+
+  // -------------------------------------------------------------------------
+  // 发送 / 停止 / 重新生成
+  // -------------------------------------------------------------------------
+
+  const send = useCallback(
+    async (textOverride?: string) => {
+      const question = (textOverride ?? input).trim();
+      if (!question || streaming) return;
+      const userMsg: UiMessage = {
+        id: `local-user-${Date.now()}`,
+        role: "user",
+        content: question,
+        created_at: new Date().toISOString(),
+      };
+      const placeholder: UiMessage = {
+        id: `local-ai-${Date.now()}`,
+        role: "assistant",
+        content: "",
+        refs: [],
+        streaming: true,
+        created_at: new Date().toISOString(),
+      };
+      setMsgs((prev) => [...prev, userMsg, placeholder]);
+      setInput("");
+      setStreaming(true);
+      scrollBottom(true);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      let sessionId = activeSession;
+      if (!sessionId) {
+        try {
+          const created = await apiCreateSession(question.slice(0, 30));
+          if (created.success && created.data) {
+            sessionId = created.data.id;
+            setActiveSession(sessionId);
+            setActiveSessionTitle(created.data.title || question.slice(0, 30));
+            await loadSessions();
+          } else {
+            toast.error(created.message || "创建会话失败");
+            setMsgs((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== placeholder.id));
+            setStreaming(false);
+            return;
+          }
+        } catch (e) {
+          toast.error(`创建会话失败: ${(e as Error)?.message || String(e)}`);
+          setMsgs((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== placeholder.id));
+          setStreaming(false);
+          return;
+        }
+      }
+
+      // 上传本轮图片
+      const turnImageIds: string[] = [];
+      const localImages: ChatImageItem[] = [];
+      if (imagePreviews.length) {
+        const pending = imagePreviews;
+        setImagePreviews([]);
+        for (const p of pending) {
+          const att = await uploadAttachment(p.file, sessionId);
+          if (att) {
+            turnImageIds.push(att.id);
+            localImages.push({ id: att.id, file_name: p.file.name, file_size: p.file.size, url: p.url });
+          } else {
+            URL.revokeObjectURL(p.url);
+          }
+        }
+        if (localImages.length) {
+          setMsgs((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, images: localImages } : m)));
+        }
+      }
+
+      // 本轮文档附件
+      const pendingDone = pendingFiles.filter((f) => f.status === "done" && f.att);
+      const turnAttachmentIds: string[] = [];
+      if (pendingDone.length) {
+        const doneAtts = pendingDone.map((f) => f.att!);
+        turnAttachmentIds.push(...doneAtts.map((a) => a.id));
+        setMsgs((prev) =>
+          prev.map((m) =>
+            m.id === userMsg.id ? { ...m, attachments: [...(m.attachments || []), ...doneAtts] } : m,
+          ),
+        );
+        setPendingFiles((prev) => prev.filter((f) => f.status !== "done"));
+      }
+
+      const acc: StreamAcc = {
+        full: "",
+        fullThinking: "",
+        refs: [],
+        streamId: "",
+        eventCount: 0,
+        anchorAssistantId: "",
+        streamDone: false,
+      };
+      let applyId = placeholder.id;
+
+      try {
+        await streamQa(
+          {
+            question,
+            session_id: sessionId,
+            model_id: modelId || undefined,
+            thinking: thinkingEnabled ? true : undefined,
+            image_attachment_ids: turnImageIds,
+            attachment_ids: turnAttachmentIds,
+          },
+          (ev) => {
+            if (ev.type === "done") {
+              const serverId = (ev.message_id || "").trim();
+              if (serverId && serverId !== applyId) {
+                const localId = applyId;
+                setMsgs((prev) => prev.map((m) => (m.id === localId ? { ...m, id: serverId } : m)));
+                applyId = serverId;
+              }
+            }
+            handleStreamEvent(ev, applyId, acc, sessionId, userMsg.id);
+          },
+          controller.signal,
+        );
+        finalizeRunningSteps(applyId);
+        setMsgs((prev) =>
+          prev.map((m) =>
+            m.id === applyId
+              ? {
+                  ...m,
+                  content: acc.full,
+                  refs: acc.refs,
+                  thinking: acc.fullThinking || undefined,
+                  streaming: false,
+                }
+              : m,
+          ),
+        );
+        setStreaming(false);
+        if (sessionId) sessionStorage.removeItem(QA_RESUME_KEY(sessionId));
+        if (sessionId) {
+          void apiUpdateSession(sessionId, {
+            last_request_state: { model_id: modelId || null, thinking: thinkingEnabled },
+          }).then(() => loadSessions());
+          void apiGenerateTitle(sessionId).then(() => loadSessions());
+        }
+      } catch (e) {
+        if ((e as Error).name === "AbortError") {
+          finalizeRunningSteps(applyId);
+          setMsgs((prev) => prev.map((m) => (m.id === applyId ? { ...m, streaming: false } : m)));
+          if (sessionId) sessionStorage.removeItem(QA_RESUME_KEY(sessionId));
+        } else {
+          toast.error((e as Error)?.message || "对话请求失败，请重试");
+          setMsgs((prev) =>
+            prev.map((m) =>
+              m.id === applyId ? { ...m, content: "", streaming: false, error: true } : m,
+            ),
+          );
+        }
+        setStreaming(false);
+        scrollBottom(true);
+      }
+    },
+    [
+      activeSession,
+      finalizeRunningSteps,
+      handleStreamEvent,
+      imagePreviews,
+      input,
+      loadSessions,
+      modelId,
+      pendingFiles,
+      scrollBottom,
+      streaming,
+      thinkingEnabled,
+      toast,
+      uploadAttachment,
+    ],
+  );
+
+  const stopGenerating = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  const regenerate = useCallback(
+    (list: UiMessage[], idx: number) => {
+      for (let k = idx - 1; k >= 0; k -= 1) {
+        const prev = list[k];
+        if (prev.role === "user" && prev.content) {
+          void send(prev.content);
+          return;
+        }
+      }
+      toast.warning("未找到可重新生成的问题");
+    },
+    [send, toast],
+  );
+
+  const toggleFeedback = useCallback(
+    async (m: UiMessage, type: "like" | "dislike") => {
+      if (!activeSession) return;
+      if (LOCAL_MSG_ID_RE.test(m.id)) {
+        toast.warning("该回答尚未保存，请稍后重试");
+        return;
+      }
+      const prev = m.feedback ?? null;
+      const next = prev === type ? null : type;
+      setMsgs((prevMsgs) => prevMsgs.map((x) => (x.id === m.id ? { ...x, feedback: next } : x)));
+      try {
+        const res = await apiSubmitMessageFeedback(activeSession, m.id, next);
+        if (!res.success) throw new Error(res.message || "反馈失败");
+      } catch (e) {
+        setMsgs((prevMsgs) => prevMsgs.map((x) => (x.id === m.id ? { ...x, feedback: prev } : x)));
+        toast.error((e as Error)?.message || "反馈失败，请稍后重试");
+      }
+    },
+    [activeSession, toast],
+  );
+
+  const deleteMessage = useCallback(
+    async (m: UiMessage) => {
+      if (!activeSession || LOCAL_MSG_ID_RE.test(m.id)) {
+        setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+        return;
+      }
+      try {
+        await apiDeleteSessionMessage(activeSession, m.id);
+        setMsgs((prev) => prev.filter((x) => x.id !== m.id));
+      } catch (e) {
+        toast.error((e as Error)?.message || "删除消息失败");
+      }
+    },
+    [activeSession, toast],
+  );
+
+  const copyMessage = useCallback(async (m: UiMessage) => {
+    try {
+      await navigator.clipboard.writeText(m.content || "");
+      setCopiedId(m.id);
+      setTimeout(() => setCopiedId(""), 1500);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const doSearch = useCallback(async () => {
+    const kw = searchKeyword.trim();
+    if (!kw) return;
+    setSearching(true);
+    try {
+      const res = await apiSearchMessages(kw, 20);
+      if (res.success) setSearchResults(res.data?.items || []);
+    } catch (e) {
+      toast.error((e as Error)?.message || "搜索失败");
+    } finally {
+      setSearching(false);
+    }
+  }, [searchKeyword, toast]);
+
+  // -------------------------------------------------------------------------
+  // 渲染
+  // -------------------------------------------------------------------------
+
+  const modelOptions = useMemo(() => {
+    const def = chatModels.find((m) => m.id === defaultModelId);
+    const opts = [
+      {
+        value: "",
+        label: def ? `默认模型（${def.display_name || def.name}）` : "默认模型",
+      },
+      ...chatModels.map((m) => ({
+        value: m.id,
+        label: `${m.display_name || m.name}${m.is_default ? "（默认）" : ""}`,
+      })),
+    ];
+    return opts;
+  }, [chatModels, defaultModelId]);
+
+  const uploadProps: UploadProps = {
+    showUploadList: false,
+    multiple: true,
+    beforeUpload: (file) => {
+      void handlePickFiles([file as unknown as File]);
+      return false;
+    },
+  };
+
+  const imageUploadProps: UploadProps = {
+    showUploadList: false,
+    multiple: true,
+    accept: "image/*",
+    beforeUpload: (file) => {
+      void handlePickFiles([file as unknown as File]);
+      return false;
+    },
+  };
 
   if (initializing) {
     return (
-      <div className="flex min-h-[240px] items-center justify-center">
-        <Spin />
+      <div className="ai-chat-loading">
+        <Spin size="large" />
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <Card
-        className="admin-ai-chat-page-card modo-page-card"
-        variant="borderless"
-        styles={{ body: { padding: 0 } }}
-      >
-        <div style={{ display: "flex", minHeight: 0, flex: 1 }}>
-          {/* Left Sidebar - Conversation List */}
-          <div
-            className="ai-chat-sidebar"
-            style={{
-              width: 280,
-              background: "var(--fquiz-theme-bg-elevated)",
-          display: "flex",
-          flexDirection: "column",
-          borderRight: "1px solid var(--ant-color-border-secondary)",
-        }}
-      >
-        {/* Header with new conversation button */}
-        <div
-          className="ai-chat-sidebar-header"
-          style={{
-            padding: "16px",
-            borderBottom: "1px solid var(--ant-color-border-secondary)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <Text strong style={{ fontSize: 16 }}>
-            {t("AI 问答助手")}
-          </Text>
-          <Button
-            type="text"
-            icon={<PlusOutlined />}
-            onClick={() => createConvMutation.mutate(t("新对话"))}
-            loading={createConvMutation.isPending}
-            aria-label={t("新建对话")}
-          />
-        </div>
-
-        {/* Conversation List */}
-        <div style={{ flex: 1, overflowY: "auto" }}>
-          {convLoading ? (
-            <div style={{ textAlign: "center", padding: "60px 20px" }}>
-              <Spin />
-            </div>
-          ) : conversations?.items.length === 0 ? (
-            <div style={{ padding: "60px 20px", textAlign: "center" }}>
-              <Text style={{ color: "var(--ant-color-text-secondary)", fontSize: 14 }}>
-                {t("暂无对话")}
-              </Text>
+    <div
+      className={`ai-chat-page${dragActive ? " is-drag" : ""}`}
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={() => setDragActive(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        const files = Array.from(e.dataTransfer.files || []);
+        if (files.length) void handlePickFiles(files);
+      }}
+    >
+      {!siderCollapsed && (
+        <aside className="ai-chat-sider">
+          <div className="ai-chat-sider-head">
+            <Button type="primary" icon={<PlusOutlined />} block onClick={() => void newSession()}>
+              {t("新建对话")}
+            </Button>
+            <Tooltip title={t("收起侧边栏")}>
+              <Button
+                type="text"
+                icon={<MenuFoldOutlined />}
+                onClick={() => setSiderCollapsed(true)}
+              />
+            </Tooltip>
+          </div>
+          <div className="ai-chat-sider-search">
+            <Input
+              allowClear
+              prefix={<SearchOutlined />}
+              placeholder={t("搜索历史消息")}
+              value={searchKeyword}
+              onChange={(e) => setSearchKeyword(e.target.value)}
+              onPressEnter={() => void doSearch()}
+              onFocus={() => setSearchOpen(true)}
+            />
+          </div>
+          {searchOpen && searchKeyword.trim() ? (
+            <div className="ai-chat-search-results">
+              <div className="ai-chat-search-head">
+                <span>{t("搜索结果")}</span>
+                <Button type="link" size="small" onClick={() => setSearchOpen(false)}>
+                  {t("返回会话")}
+                </Button>
+              </div>
+              {searching ? (
+                <div className="ai-chat-search-loading">
+                  <Spin size="small" />
+                </div>
+              ) : searchResults.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("无匹配消息")} />
+              ) : (
+                searchResults.map((item) => (
+                  <div
+                    key={`${item.session_id}-${item.id}`}
+                    className="ai-chat-search-item"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      void openSession(item.session_id);
+                    }}
+                  >
+                    <div className="ai-chat-search-item-title">{item.session_title || "会话"}</div>
+                    <div className="ai-chat-search-item-content">{item.content}</div>
+                  </div>
+                ))
+              )}
             </div>
           ) : (
-            <List
-              dataSource={conversations?.items || []}
-              renderItem={(conv) => (
-                <div
-                  key={conv.id}
-                  className={`ai-chat-conversation-item ${selectedConvId === conv.id ? "ai-chat-conversation-item-active" : ""}`}
-                  onClick={() => setSelectedConvId(conv.id)}
-                  style={{
-                    cursor: "pointer",
-                    background:
-                      selectedConvId === conv.id
-                        ? "var(--fquiz-theme-bg-active)"
-                        : "transparent",
-                    padding: "12px 16px",
-                    transition: "background 0.2s ease",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    borderLeft: selectedConvId === conv.id ? "3px solid var(--ant-color-primary)" : "3px solid transparent",
-                  }}
-                  onMouseEnter={(e) => {
-                    if (selectedConvId !== conv.id) {
-                      e.currentTarget.style.background = "var(--fquiz-theme-bg-soft)";
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (selectedConvId !== conv.id) {
-                      e.currentTarget.style.background = "transparent";
-                    }
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 14,
-                        fontWeight: 500,
-                        marginBottom: 4,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
+            <div className="ai-chat-session-list">
+              {sessions.length === 0 ? (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无会话")} />
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`ai-chat-session-item${activeSession === s.id ? " is-active" : ""}`}
+                    onClick={() => void openSession(s.id)}
+                  >
+                    <span className="ai-chat-session-title" title={s.title}>
+                      {s.pinned ? "📌 " : ""}
+                      {s.title || "新会话"}
+                    </span>
+                    <Dropdown
+                      trigger={["click"]}
+                      menu={{
+                        items: [
+                          {
+                            key: "rename",
+                            icon: <EditOutlined />,
+                            label: t("重命名"),
+                            onClick: () => {
+                              setRenameTarget(s);
+                              setRenameValue(s.title || "");
+                            },
+                          },
+                          {
+                            key: "pin",
+                            label: s.pinned ? t("取消置顶") : t("置顶"),
+                            onClick: () => void togglePin(s),
+                          },
+                          {
+                            key: "delete",
+                            danger: true,
+                            icon: <DeleteOutlined />,
+                            label: t("删除"),
+                            onClick: () => void deleteSession(s.id),
+                          },
+                        ],
                       }}
                     >
-                      {conv.title}
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--ant-color-text-secondary)" }}>
-                      {conv.message_count || 0} {t("条消息")}
-                    </div>
+                      <Button
+                        type="text"
+                        size="small"
+                        icon={<DownOutlined />}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </Dropdown>
                   </div>
-                  <Tooltip title={t("删除对话")}>
-                  <Button
-                    danger
-                    size="small"
-                    type="text"
-                    icon={<DeleteOutlined />}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      Modal.confirm({
-                        title: t("确认删除"),
-                        content: t("删除后将无法恢复，确定删除此对话吗？"),
-                        okText: t("确定"),
-                        cancelText: t("取消"),
-                        onOk: () => {
-                          deleteConvMutation.mutate(conv.id);
-                        },
-                      });
-                    }}
-                  />
-                </Tooltip>
+                ))
+              )}
+            </div>
+          )}
+        </aside>
+      )}
+
+      <section className="ai-chat-main">
+        <header className="ai-chat-header">
+          <div className="ai-chat-header-left">
+            {siderCollapsed && (
+              <Button
+                type="text"
+                icon={<MenuUnfoldOutlined />}
+                onClick={() => setSiderCollapsed(false)}
+              />
+            )}
+            <span className="ai-chat-header-title">
+              {activeSession ? activeSessionTitle || "智能问答" : "智能问答"}
+            </span>
+            {resuming && <Tag color="processing">正在续传…</Tag>}
+          </div>
+          <div className="ai-chat-header-right">
+            <Select
+              value={modelId}
+              options={modelOptions}
+              onChange={(v) => setModelId(v)}
+              style={{ minWidth: 200 }}
+              size="small"
+              placeholder="默认模型"
+            />
+            <Tooltip title="开启后模型会输出思考过程（需模型支持）">
+              <Button
+                size="small"
+                type={thinkingEnabled ? "primary" : "default"}
+                icon={<BulbOutlined />}
+                onClick={() => setThinkingEnabled((v) => !v)}
+              >
+                深度思考
+              </Button>
+            </Tooltip>
+            <Link href="/admin/ai-models">
+              <Button size="small" icon={<SettingOutlined />}>
+                模型配置
+              </Button>
+            </Link>
+          </div>
+        </header>
+
+        <div className="ai-chat-messages" ref={scrollRef} onScroll={updateScrollBtn}>
+          {loadingMsgs ? (
+            <div className="ai-chat-loading">
+              <Spin />
+            </div>
+          ) : msgs.length === 0 ? (
+            <div className="ai-chat-welcome">
+              <div className="ai-chat-welcome-icon">
+                <RobotOutlined />
+              </div>
+              <h2>智能问答</h2>
+              <p>基于系统内的线路、杆塔、ATP 模型、系统参数等业务数据，为你提供智能问答。</p>
+              {recommended.length > 0 && (
+                <div className="ai-chat-recommend">
+                  {recommended.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="ai-chat-recommend-item"
+                      onClick={() => void send(q)}
+                    >
+                      {q}
+                    </button>
+                  ))}
                 </div>
               )}
-            />
+            </div>
+          ) : (
+            <div className="ai-chat-message-list">
+              {msgs.map((m, idx) => (
+                <div
+                  key={m.id}
+                  className={`ai-chat-msg-row ${m.role === "user" ? "is-user" : "is-assistant"}`}
+                >
+                  {m.role === "assistant" && (
+                    <div className="ai-chat-avatar">
+                      <RobotOutlined />
+                    </div>
+                  )}
+                  <div className={`ai-chat-bubble ${m.role === "user" ? "is-user" : "is-assistant"}`}>
+                    {m.role === "user" ? (
+                      <>
+                        {m.images && m.images.length > 0 && (
+                          <div className="ai-chat-msg-images">
+                            <Image.PreviewGroup>
+                              {m.images.map((img) => (
+                                <Image
+                                  key={img.id}
+                                  src={img.url}
+                                  alt={img.file_name || "图片"}
+                                  width={96}
+                                  height={96}
+                                  style={{ objectFit: "cover", borderRadius: 6 }}
+                                />
+                              ))}
+                            </Image.PreviewGroup>
+                          </div>
+                        )}
+                        {m.attachments && m.attachments.length > 0 && (
+                          <div className="ai-chat-msg-attachments">
+                            {m.attachments.map((att) => (
+                              <button
+                                key={att.id}
+                                type="button"
+                                className="ai-chat-att-chip"
+                                onClick={() => void openAttachmentPreview(att)}
+                              >
+                                <PaperClipOutlined /> {att.file_name}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <div className="ai-chat-user-text">{m.content}</div>
+                      </>
+                    ) : (
+                      <>
+                        {m.thinking && (
+                          <details className="ai-chat-thinking">
+                            <summary>思考过程</summary>
+                            <div className="ai-chat-thinking-body">{m.thinking}</div>
+                          </details>
+                        )}
+                        {m.steps && m.steps.length > 0 && <RagPipelineProgress steps={m.steps} />}
+                        {m.toolEvents && m.toolEvents.length > 0 && (
+                          <ToolCalls
+                            events={m.toolEvents}
+                            stats={m.agentStats}
+                            answerStreaming={!!m.streaming}
+                          />
+                        )}
+                        {m.error ? (
+                          <div className="ai-chat-error">
+                            <span>{m.errorText || "回答生成失败"}</span>
+                            <Button
+                              size="small"
+                              icon={<ReloadOutlined />}
+                              onClick={() => regenerate(msgs, idx)}
+                            >
+                              重试
+                            </Button>
+                          </div>
+                        ) : m.content ? (
+                          <MarkdownViewer text={m.content} streaming={!!m.streaming} />
+                        ) : m.streaming ? (
+                          <div className="ai-chat-typing">
+                            <Spin size="small" /> 正在思考…
+                          </div>
+                        ) : null}
+                        {!m.streaming && !m.error && m.content && (
+                          <div className="ai-chat-msg-actions">
+                            <Tooltip title={copiedId === m.id ? "已复制" : "复制"}>
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={copiedId === m.id ? <CheckOutlined /> : <CopyOutlined />}
+                                onClick={() => void copyMessage(m)}
+                              />
+                            </Tooltip>
+                            <Tooltip title="有帮助">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<LikeOutlined />}
+                                className={m.feedback === "like" ? "is-active" : ""}
+                                onClick={() => void toggleFeedback(m, "like")}
+                              />
+                            </Tooltip>
+                            <Tooltip title="没帮助">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<DislikeOutlined />}
+                                className={m.feedback === "dislike" ? "is-active" : ""}
+                                onClick={() => void toggleFeedback(m, "dislike")}
+                              />
+                            </Tooltip>
+                            <Tooltip title="重新生成">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<ReloadOutlined />}
+                                onClick={() => regenerate(msgs, idx)}
+                              />
+                            </Tooltip>
+                            <Tooltip title="删除">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<DeleteOutlined />}
+                                onClick={() => void deleteMessage(m)}
+                              />
+                            </Tooltip>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {showScrollBtn && (
+            <button
+              type="button"
+              className="ai-chat-scroll-btn"
+              onClick={() => scrollBottom(true)}
+            >
+              <DownOutlined /> 回到最新
+            </button>
           )}
         </div>
-      </div>
 
-      {/* Right Side - Chat Area */}
-      <div
-        className="ai-chat-main-area"
-        style={{
-          flex: 1,
-          display: "flex",
-          flexDirection: "column",
-          background: "var(--fquiz-theme-bg-layout)",
-          overflow: "hidden",
-        }}
-      >
-        {showGuide ? (
-          <>
-            <div
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "32px 24px",
-                overflowY: "auto",
-              }}
-            >
-              <div style={{ width: "min(720px, 100%)" }}>
-                <div style={{ marginBottom: 24 }}>
-                  <Text style={{ display: "block", fontSize: 14, color: "var(--ant-color-text-secondary)", marginBottom: 8 }}>
-                    {t("AI 问答助手")}
-                  </Text>
-                  <Text strong style={{ display: "block", fontSize: 28, lineHeight: 1.2, marginBottom: 12 }}>
-                    {t("欢迎开始提问")}
-                  </Text>
-                  <Text style={{ display: "block", fontSize: 14, color: "var(--ant-color-text-secondary)", lineHeight: 1.8 }}>
-                    {hasConversations
-                      ? t("选择左侧对话继续，或点击下方示例问题快速开始。")
-                      : t("左侧列表保持可用。点击示例问题即可自动创建会话并发送，也可以直接输入你的问题。")}
-                  </Text>
+        <div className="ai-chat-input-area">
+          {(pendingFiles.length > 0 || imagePreviews.length > 0 || attachments.length > 0) && (
+            <div className="ai-chat-pending">
+              {imagePreviews.map((p) => (
+                <div key={p.url} className="ai-chat-pending-image">
+                  <img src={p.url} alt={p.file.name} />
+                  <button type="button" onClick={() => removeImagePreview(p.file)}>
+                    ×
+                  </button>
                 </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                    gap: 12,
-                    marginBottom: 20,
-                  }}
-                >
-                  {AI_CHAT_EXAMPLE_PROMPTS.map((prompt) => (
-                    <Button
-                      key={prompt}
-                      icon={<MessageOutlined />}
-                      onClick={() => handleExamplePromptClick(prompt)}
-                      loading={sendMessageMutation.isPending || createConvMutation.isPending}
-                      style={{
-                        height: "auto",
-                        minHeight: 56,
-                        padding: "12px 16px",
-                        borderRadius: 12,
-                        justifyContent: "flex-start",
-                        textAlign: "left",
-                        whiteSpace: "normal",
-                      }}
-                    >
-                      {t(prompt)}
-                    </Button>
-                  ))}
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gap: 12,
-                    padding: 16,
-                    border: "1px solid var(--ant-color-border-secondary)",
-                    borderRadius: 12,
-                    background: "var(--fquiz-theme-bg-container)",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <BulbOutlined />
-                    <Text strong style={{ fontSize: 14 }}>
-                      {t("你可以这样开始")}
-                    </Text>
-                  </div>
-                  <Text style={{ color: "var(--ant-color-text-secondary)", lineHeight: 1.8 }}>
-                    {t("输入问题后直接发送，系统会在首次问答时创建会话并保留上下文。")}
-                  </Text>
-                </div>
-              </div>
+              ))}
+              {pendingFiles.map((p) => (
+                <span key={p.file.name + p.file.size} className="ai-chat-pending-file">
+                  <PaperClipOutlined /> {p.file.name}
+                  {p.status === "uploading" ? "（上传中…）" : p.status === "error" ? "（失败）" : ""}
+                  <button type="button" onClick={() => removePendingFile(p.file)}>
+                    ×
+                  </button>
+                </span>
+              ))}
+              {attachments.map((att) => (
+                <span key={att.id} className="ai-chat-pending-file">
+                  <PaperClipOutlined /> {att.file_name}
+                  <button type="button" onClick={() => void removeAttachment(att.id)}>
+                    ×
+                  </button>
+                </span>
+              ))}
             </div>
-
-            {/* Input Area for new conversation */}
-            <div
-              className="ai-chat-input-area"
-              style={{
-                padding: "16px 24px",
-                borderTop: "1px solid var(--ant-color-border-secondary)",
-                background: "var(--fquiz-theme-bg-container)",
+          )}
+          <div className="ai-chat-input-box">
+            <Input.TextArea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="输入你的问题，Enter 发送，Shift+Enter 换行"
+              autoSize={{ minRows: 1, maxRows: 6 }}
+              variant="borderless"
+              onPressEnter={(e) => {
+                if (!e.shiftKey) {
+                  e.preventDefault();
+                  void send();
+                }
               }}
-            >
-              <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
-                <TextArea
-                  className="ai-chat-textarea"
-                  value={messageInput}
-                  onChange={(e) => setMessageInput(e.target.value)}
-                  placeholder={t("输入您的问题...（Shift + Enter 换行，Enter 发送）")}
-                  autoSize={{ minRows: 1, maxRows: 4 }}
-                  onPressEnter={(e) => {
-                    if (!e.shiftKey) {
-                      e.preventDefault();
-                      handleSendMessage();
-                    }
-                  }}
-                  disabled={sendMessageMutation.isPending || createConvMutation.isPending}
-                  style={{
-                    flex: 1,
-                    borderRadius: 12,
-                    padding: "10px 14px",
-                  }}
-                />
-                <Button
-                  className="ai-chat-send-button"
-                  type="primary"
-                  icon={<SendOutlined />}
-                  loading={sendMessageMutation.isPending || createConvMutation.isPending}
-                  onClick={handleSendMessage}
-                  disabled={!messageInput.trim()}
-                  style={{
-                    height: "auto",
-                    minHeight: 40,
-                    borderRadius: 12,
-                    paddingLeft: 20,
-                    paddingRight: 20,
-                  }}
-                >
-                  {t("发送")}
+            />
+            <div className="ai-chat-input-actions">
+              <div className="ai-chat-input-left">
+                <Upload {...uploadProps}>
+                  <Tooltip title="上传文档">
+                    <Button type="text" icon={<PaperClipOutlined />} />
+                  </Tooltip>
+                </Upload>
+                <Upload {...imageUploadProps}>
+                  <Tooltip title="上传图片">
+                    <Button type="text" icon={<PictureOutlined />} />
+                  </Tooltip>
+                </Upload>
+              </div>
+              {streaming ? (
+                <Button danger icon={<StopOutlined />} onClick={stopGenerating}>
+                  停止
                 </Button>
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Chat Header */}
-            <div
-              className="ai-chat-header"
-              style={{
-                padding: "16px 24px",
-                borderBottom: "1px solid var(--ant-color-border-secondary)",
-                background: "var(--fquiz-theme-bg-container)",
-              }}
-            >
-              <Text strong style={{ fontSize: 16 }}>
-                {currentConv ? currentConv.title : t("AI 对话")}
-              </Text>
-            </div>
-
-            {/* Messages Area */}
-            <div
-              className="ai-chat-messages-area"
-              style={{
-                flex: 1,
-                overflowY: "auto",
-                padding: "24px",
-                background: "var(--fquiz-theme-bg-layout)",
-              }}
-            >
-              {convDetailLoading ? (
-                <div style={{ textAlign: "center", padding: 40 }}>
-                  <Spin />
-                </div>
               ) : (
-                <Space direction="vertical" style={{ width: "100%" }} size={16}>
-                  {currentMessages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      style={{
-                        display: "flex",
-                        justifyContent: msg.role === "user" ? "flex-end" : "flex-start",
-                      }}
-                    >
-                      <div
-                        className={msg.role === "user" ? "ai-chat-message-bubble-user" : "ai-chat-message-bubble-assistant"}
-                        style={{
-                          maxWidth: "70%",
-                          background: msg.role === "user" ? "var(--ant-color-primary)" : "var(--fquiz-theme-bg-container)",
-                          color: msg.role === "user" ? "var(--accent-contrast)" : "var(--ant-color-text)",
-                          padding: "12px 16px",
-                          borderRadius: 18,
-                          boxShadow: "0 1px 2px rgba(0, 0, 0, 0.08)",
-                        }}
-                      >
-                        <div
-                          style={{
-                            whiteSpace: "pre-wrap",
-                            wordBreak: "break-word",
-                            lineHeight: 1.6,
-                            fontSize: 14,
-                          }}
-                        >
-                          {msg.content || (msg.id === streamingMessageId ? t("正在回复...") : "")}
-                        </div>
-                        <div
-                          className="ai-chat-message-timestamp"
-                          style={{
-                            fontSize: 11,
-                            marginTop: 6,
-                            opacity: 0.6,
-                          }}
-                        >
-                          {new Date(msg.created_at).toLocaleTimeString("zh-CN")}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  <div ref={messagesEndRef} />
-                </Space>
+                <Button
+                  type="primary"
+                  icon={<ArrowUpOutlined />}
+                  disabled={!input.trim()}
+                  onClick={() => void send()}
+                >
+                  发送
+                </Button>
               )}
             </div>
+          </div>
+        </div>
+      </section>
 
-            {/* Input Area */}
-            <div
-              className="ai-chat-input-area"
-              style={{
-                padding: "16px 24px",
-                borderTop: "1px solid var(--ant-color-border-secondary)",
-                background: "var(--fquiz-theme-bg-container)",
-              }}
-            >
-              <div style={{ display: "flex", gap: 12, alignItems: "flex-end" }}>
-                <TextArea
-                  className="ai-chat-textarea"
-                  value={messageInput}
-                  onChange={(e) => setMessageInput(e.target.value)}
-                  placeholder={t("输入消息...（Shift + Enter 换行，Enter 发送）")}
-                  autoSize={{ minRows: 1, maxRows: 4 }}
-                  onPressEnter={(e) => {
-                    if (!e.shiftKey) {
-                      e.preventDefault();
-                      handleSendMessage();
-                    }
-                  }}
-                  disabled={sendMessageMutation.isPending}
-                  style={{
-                    flex: 1,
-                    borderRadius: 12,
-                    padding: "10px 14px",
-                  }}
-                />
-                <Button
-                  className="ai-chat-send-button"
-                  type="primary"
-                  icon={<SendOutlined />}
-                  loading={sendMessageMutation.isPending}
-                  onClick={handleSendMessage}
-                  disabled={!messageInput.trim()}
-                  style={{
-                    height: "auto",
-                    minHeight: 40,
-                    borderRadius: 12,
-                    paddingLeft: 20,
-                    paddingRight: 20,
-                  }}
-                >
-                  {t("发送")}
-                </Button>
-              </div>
-            </div>
-          </>
+      <Modal
+        open={!!renameTarget}
+        title={t("重命名会话")}
+        onOk={() => void submitRename()}
+        onCancel={() => setRenameTarget(null)}
+        okText={t("确定")}
+        cancelText={t("取消")}
+      >
+        <Input
+          value={renameValue}
+          onChange={(e) => setRenameValue(e.target.value)}
+          maxLength={100}
+          onPressEnter={() => void submitRename()}
+        />
+      </Modal>
+
+      <Modal
+        open={!!previewAtt}
+        title={previewAtt?.file_name || "附件预览"}
+        footer={null}
+        width={800}
+        onCancel={() => setPreviewAtt(null)}
+      >
+        {previewLoading ? (
+          <div className="ai-chat-loading">
+            <Spin />
+          </div>
+        ) : (
+          <pre className="ai-chat-attachment-preview">{previewContent || "（无文本内容）"}</pre>
         )}
-      </div>
-      </div>
-      </Card>
+      </Modal>
     </div>
   );
 }

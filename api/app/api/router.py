@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from .v1.admin import router as admin_router
 from .v1.admin_files import router as admin_files_router
 from .v1.ai_chat import router as ai_chat_router
+from .v1.ai_models import router as ai_models_router
 from .v1.atp_assets import router as atp_assets_router
 from .v1.atp_param_definitions import router as atp_param_definitions_router
 from .v1.atp_param_templates import router as atp_param_templates_router
@@ -50,6 +51,7 @@ v1_router.include_router(admin_router)
 v1_router.include_router(overview_router)
 v1_router.include_router(admin_files_router)
 v1_router.include_router(ai_chat_router)
+v1_router.include_router(ai_models_router)
 v1_router.include_router(atp_assets_router)
 v1_router.include_router(atp_param_definitions_router)
 v1_router.include_router(atp_param_templates_router)
