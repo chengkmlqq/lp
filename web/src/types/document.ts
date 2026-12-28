@@ -32,6 +32,49 @@ export interface DocumentChapterUpdateRequest {
   sort_order?: number;
 }
 
+export interface DocumentLink {
+  source_doc_id: number;
+  target_doc_id: number;
+  link_text: string;
+  source_title: string;
+  target_title: string;
+  created_at: string;
+}
+
+export interface DocumentTitleItem {
+  id: number;
+  title: string;
+  status: "draft" | "published";
+}
+
+export interface DocumentTitleListResponse {
+  items: DocumentTitleItem[];
+}
+
+export interface DocumentGraphNode {
+  id: number;
+  title: string;
+  status: "draft" | "published";
+  distance: number;
+  relation: "center" | "outgoing" | "backlink" | "both";
+  via: string[];
+}
+
+export interface DocumentGraphEdge {
+  source_doc_id: number;
+  target_doc_id: number;
+  source_title: string;
+  target_title: string;
+  link_text: string;
+  distance: number;
+}
+
+export interface DocumentGraphResponse {
+  center: DocumentGraphNode;
+  nodes: DocumentGraphNode[];
+  edges: DocumentGraphEdge[];
+}
+
 export interface Document {
   id: number;
   title: string;
@@ -41,6 +84,8 @@ export interface Document {
   status: "draft" | "published";
   created_at: string;
   updated_at: string;
+  outgoing_links?: DocumentLink[];
+  backlinks?: DocumentLink[];
 }
 
 export interface DocumentListResponse {

@@ -35,6 +35,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type RefAttributes } from "react";
 import type { DataNode } from "antd/es/tree";
+import type { TextAreaRef } from "antd/es/input/TextArea";
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -51,11 +52,14 @@ import type {
   DocumentChapterTreeItem,
   DocumentChapterUpdateRequest,
   DocumentCreateRequest,
+  DocumentGraphResponse,
   DocumentListResponse,
+  DocumentTitleListResponse,
   DocumentUpdateRequest,
 } from "@/types/document";
 import Link from "next/link";
 import { measureTableScrollY } from "@/lib/table-scroll-y";
+import { parseWikiLinkTokens, resolveWikiTarget } from "@/lib/wiki-links";
 
 const { TextArea } = Input;
 const AntCard = Card as unknown as ComponentType<CardProps & RefAttributes<HTMLDivElement>>;
@@ -105,6 +109,16 @@ export default function AdminDocumentsPage() {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
   const [viewModeOverride, setViewModeOverride] = useState<"card" | "table" | null>(null);
   const viewMode: "table" | "card" = viewModeOverride ?? (isMobile ? "card" : "table");
+
+  // LP-290: 双链补全与断链检测
+  const [wikiSuggestion, setWikiSuggestion] = useState<{
+    query: string;
+    start: number;
+    end: number;
+  } | null>(null);
+  const [wikiActiveIndex, setWikiActiveIndex] = useState(0);
+  const contentTextareaRef = useRef<TextAreaRef | null>(null);
+  const [editingDocumentDetail, setEditingDocumentDetail] = useState<Document | null>(null);
 
   // LP-230: 与系统参数/维度管理页一致的左侧栏拖拽宽度
   const [leftPanelWidth, setLeftPanelWidth] = useState(240);
@@ -191,6 +205,90 @@ export default function AdminDocumentsPage() {
   });
 
   const documents = useMemo(() => documentsData?.items ?? [], [documentsData?.items]);
+
+  const { data: titleIndexData } = useQuery({
+    queryKey: ["/api/v1/documents/titles"],
+    queryFn: async () => {
+      const response = await fetchWithAuth("/api/v1/documents/titles");
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<DocumentTitleListResponse>;
+    },
+    enabled: !!user && canRead,
+  });
+  const wikiDocIndex = useMemo(
+    () =>
+      (titleIndexData?.items ?? []).map((item) => ({
+        id: item.id,
+        title: item.title,
+        status: item.status,
+      })),
+    [titleIndexData?.items],
+  );
+
+  const { data: editingGraph } = useQuery({
+    queryKey: ["/api/v1/documents", editingDocumentId, "graph", 1],
+    queryFn: async () => {
+      const response = await fetchWithAuth(`/api/v1/documents/${editingDocumentId}/graph?hops=1`);
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<DocumentGraphResponse>;
+    },
+    enabled: !!editingDocumentId && documentDrawerOpen && !!user && canRead,
+  });
+
+  const currentEditorContent = Form.useWatch("content", documentForm) ?? "";
+  const wikiSuggestions = useMemo(() => {
+    if (!wikiSuggestion) return [];
+    const keyword = wikiSuggestion.query.toLowerCase();
+    return wikiDocIndex
+      .filter((doc) => !keyword || doc.title.toLowerCase().includes(keyword))
+      .slice(0, 8);
+  }, [wikiSuggestion, wikiDocIndex]);
+
+  const brokenWikiLinks = useMemo(() => {
+    const tokens = parseWikiLinkTokens(currentEditorContent);
+    const seen = new Set<string>();
+    return tokens
+      .filter((token) => {
+        if (seen.has(token.target)) return false;
+        seen.add(token.target);
+        return !resolveWikiTarget(token.target, wikiDocIndex);
+      })
+      .map((token) => token.target);
+  }, [currentEditorContent, wikiDocIndex]);
+
+  const updateWikiSuggestion = useCallback((value: string, cursor: number) => {
+    const match = /\[\[([^\[\]\n|]*)$/.exec(value.slice(0, cursor));
+    if (!match) {
+      setWikiSuggestion(null);
+      return;
+    }
+    setWikiSuggestion({
+      query: match[1].trim(),
+      start: cursor - match[0].length,
+      end: cursor,
+    });
+    setWikiActiveIndex(0);
+  }, []);
+
+  const insertWikiLink = useCallback(
+    (title: string) => {
+      if (!wikiSuggestion) return;
+      const content: string = documentForm.getFieldValue("content") || "";
+      const before = content.slice(0, wikiSuggestion.start);
+      const after = content.slice(wikiSuggestion.end);
+      const tail = after.startsWith("]]") ? after.slice(2) : after;
+      const inserted = `[[${title}]]`;
+      documentForm.setFieldValue("content", before + inserted + tail);
+      setWikiSuggestion(null);
+      const caret = before.length + inserted.length;
+      requestAnimationFrame(() => {
+        const textarea = contentTextareaRef.current?.nativeElement as HTMLTextAreaElement | null;
+        textarea?.focus();
+        textarea?.setSelectionRange(caret, caret);
+      });
+    },
+    [documentForm, wikiSuggestion],
+  );
 
   const refreshData = useCallback(async () => {
     await queryClient.invalidateQueries({
@@ -379,17 +477,31 @@ export default function AdminDocumentsPage() {
     }
   }, [chapterForm, editingChapterId, updateChapterMutation, createChapterMutation]);
 
-  const handleCreateDocument = useCallback(() => {
-    setEditingDocumentId(null);
-    documentForm.resetFields();
-    if (selectedChapterId !== null) {
-      documentForm.setFieldValue("chapter_id", selectedChapterId);
-    }
-    setDocumentDrawerOpen(true);
-  }, [documentForm, selectedChapterId]);
+  const handleCreateDocument = useCallback(
+    (prefillTitle?: string) => {
+      setEditingDocumentId(null);
+      setEditingDocumentDetail(null);
+      setWikiSuggestion(null);
+      documentForm.resetFields();
+      if (selectedChapterId !== null) {
+        documentForm.setFieldValue("chapter_id", selectedChapterId);
+      }
+      if (prefillTitle) {
+        documentForm.setFieldsValue({
+          title: prefillTitle,
+          content: `# ${prefillTitle}\n\n`,
+          status: "published",
+        });
+      }
+      setDocumentDrawerOpen(true);
+    },
+    [documentForm, selectedChapterId],
+  );
 
   const handleEditDocument = useCallback((document: Document) => {
     setEditingDocumentId(document.id);
+    setEditingDocumentDetail(document);
+    setWikiSuggestion(null);
     documentForm.setFieldsValue({
       title: document.title,
       content: document.content,
@@ -399,6 +511,19 @@ export default function AdminDocumentsPage() {
     });
     setDocumentDrawerOpen(true);
   }, [documentForm]);
+
+  const openDocumentForEditById = useCallback(
+    async (docId: number) => {
+      try {
+        const response = await fetchWithAuth(`/api/v1/documents/${docId}`);
+        if (!response.ok) throw new Error(await readApiError(response));
+        handleEditDocument((await response.json()) as Document);
+      } catch (candidate) {
+        setError(new ApiError(candidate instanceof Error ? candidate.message : t("加载文档失败")));
+      }
+    },
+    [fetchWithAuth, handleEditDocument, t],
+  );
 
   const handleDocumentFormSubmit = useCallback(async () => {
     try {
@@ -758,7 +883,7 @@ export default function AdminDocumentsPage() {
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                onClick={handleCreateDocument}
+                onClick={() => handleCreateDocument()}
               >
                 {t("新建文档")}
               </Button>
@@ -1079,6 +1204,8 @@ export default function AdminDocumentsPage() {
         onClose={() => {
           setDocumentDrawerOpen(false);
           setEditingDocumentId(null);
+          setEditingDocumentDetail(null);
+          setWikiSuggestion(null);
           documentForm.resetFields();
         }}
         extra={
@@ -1087,6 +1214,8 @@ export default function AdminDocumentsPage() {
               onClick={() => {
                 setDocumentDrawerOpen(false);
                 setEditingDocumentId(null);
+                setEditingDocumentDetail(null);
+                setWikiSuggestion(null);
                 documentForm.resetFields();
               }}
             >
@@ -1116,9 +1245,157 @@ export default function AdminDocumentsPage() {
             name="content"
             label={t("文档内容")}
             rules={[{ required: true, message: t("请输入文档内容") }]}
+            extra={t("支持 Obsidian 双链：输入 [[ 可补全文档标题，支持 [[标题|别名]] 与 [[ID]]")}
           >
-            <TextArea rows={15} placeholder={t("请输入文档内容，支持 Markdown 格式")} />
+            <TextArea
+              ref={(node) => {
+                contentTextareaRef.current = node;
+              }}
+              rows={15}
+              placeholder={t("请输入文档内容，支持 Markdown 与 [[双链]]")}
+              onChange={(event) =>
+                updateWikiSuggestion(
+                  event.target.value,
+                  event.target.selectionStart ?? event.target.value.length,
+                )
+              }
+              onClick={(event) =>
+                updateWikiSuggestion(
+                  event.currentTarget.value,
+                  event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+                )
+              }
+              onKeyUp={(event) => {
+                if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+                  updateWikiSuggestion(
+                    event.currentTarget.value,
+                    event.currentTarget.selectionStart ?? event.currentTarget.value.length,
+                  );
+                }
+              }}
+              onKeyDown={(event) => {
+                if (!wikiSuggestion) return;
+                if (event.key === "Escape") {
+                  setWikiSuggestion(null);
+                  return;
+                }
+                if (!wikiSuggestions.length) return;
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setWikiActiveIndex((prev) => (prev + 1) % wikiSuggestions.length);
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setWikiActiveIndex((prev) => (prev - 1 + wikiSuggestions.length) % wikiSuggestions.length);
+                } else if (event.key === "Enter" || event.key === "Tab") {
+                  event.preventDefault();
+                  insertWikiLink(wikiSuggestions[wikiActiveIndex]?.title);
+                }
+              }}
+            />
           </Form.Item>
+          {wikiSuggestion && (
+              <div className="admin-documents-wiki-suggestions">
+                {wikiSuggestions.map((doc, index) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    className={index === wikiActiveIndex ? "active" : ""}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => insertWikiLink(doc.title)}
+                  >
+                    <span>{doc.title}</span>
+                    <span className="admin-documents-wiki-suggestion-id">#{doc.id}</span>
+                  </button>
+                ))}
+                {wikiSuggestions.length === 0 && wikiSuggestion.query && (
+                  <button
+                    type="button"
+                    onClick={() => handleCreateDocument(wikiSuggestion.query)}
+                  >
+                    {t("待创建")}：[[{wikiSuggestion.query}]] · {t("点击新建文档")}
+                  </button>
+                )}
+              </div>
+            )}
+            {brokenWikiLinks.length > 0 && (
+              <div className="admin-documents-wiki-broken">
+                <Typography.Text type="secondary">{t("待创建链接")}：</Typography.Text>
+                {brokenWikiLinks.map((target) => (
+                  <Tag
+                    key={target}
+                    color="warning"
+                    style={{ cursor: "pointer" }}
+                    onClick={() => handleCreateDocument(target)}
+                  >
+                    [[{target}]] · {t("点击新建")}
+                  </Tag>
+                ))}
+              </div>
+          )}
+          {editingDocumentId && editingDocumentDetail && (
+            <div className="admin-documents-wiki-relations">
+              <div>
+                <Typography.Text strong>{t("关联文档（出链）")}</Typography.Text>
+                <div className="admin-documents-wiki-relation-tags">
+                  {editingDocumentDetail.outgoing_links?.length ? (
+                    editingDocumentDetail.outgoing_links.map((link) => (
+                      <Tag
+                        key={link.target_doc_id}
+                        color="blue"
+                        style={{ cursor: "pointer" }}
+                        onClick={() => void openDocumentForEditById(link.target_doc_id)}
+                      >
+                        → {link.target_title || `[[${link.link_text}]]`}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Typography.Text type="secondary">{t("暂无出链")}</Typography.Text>
+                  )}
+                </div>
+              </div>
+              <div>
+                <Typography.Text strong>{t("反向链接（被引用）")}</Typography.Text>
+                <div className="admin-documents-wiki-relation-tags">
+                  {editingDocumentDetail.backlinks?.length ? (
+                    editingDocumentDetail.backlinks.map((link) => (
+                      <Tag
+                        key={link.source_doc_id}
+                        color="purple"
+                        style={{ cursor: "pointer" }}
+                        onClick={() => void openDocumentForEditById(link.source_doc_id)}
+                      >
+                        ← {link.source_title || `#${link.source_doc_id}`}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Typography.Text type="secondary">{t("暂无反向链接")}</Typography.Text>
+                  )}
+                </div>
+              </div>
+              {editingGraph && editingGraph.nodes.length > 1 && (
+                <div>
+                  <Typography.Text strong>{t("1 跳关系图")}</Typography.Text>
+                  <div className="admin-documents-wiki-relation-tags">
+                    {editingGraph.nodes.slice(1).map((node) => (
+                      <Tag
+                        key={node.id}
+                        color={node.relation === "outgoing" ? "cyan" : "geekblue"}
+                        style={{ cursor: "pointer" }}
+                        onClick={() => void openDocumentForEditById(node.id)}
+                      >
+                        {node.relation === "outgoing"
+                          ? "→"
+                          : node.relation === "backlink"
+                            ? "←"
+                            : "↔"}{" "}
+                        {node.title}
+                      </Tag>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <Form.Item name="chapter_id" label={t("所属章节")}>
             <Select placeholder={t("选择所属章节（可选）")} allowClear>
               {treeData &&

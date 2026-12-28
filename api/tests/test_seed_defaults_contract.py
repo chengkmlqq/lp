@@ -164,7 +164,7 @@ class SeedDefaultsServiceTest(DatabaseFixtureTestCase):
         self._run_seed()
 
         roots = [menu for menu in self.session.scalars(select(Menu)).all() if menu.parent_id is None]
-        self.assertEqual(len(roots), 8)
+        self.assertEqual(len(roots), 11)
         self.assertEqual(
             {menu.code for menu in roots},
             {
@@ -175,6 +175,9 @@ class SeedDefaultsServiceTest(DatabaseFixtureTestCase):
                 "admin.lightning_distribution",
                 "admin.elevation",
                 "admin.task_monitor",
+                "admin.documents",
+                "admin.docs_view",
+                "admin.ai_models",
                 "admin.system",
             },
         )

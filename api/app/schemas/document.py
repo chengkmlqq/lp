@@ -40,6 +40,25 @@ class DocumentChapterUpdateRequest(BaseModel):
     sort_order: int | None = None
 
 
+class DocumentLinkPublic(BaseModel):
+    source_doc_id: int
+    target_doc_id: int
+    link_text: str
+    source_title: str
+    target_title: str
+    created_at: datetime
+
+
+class DocumentTitleItem(BaseModel):
+    id: int
+    title: str
+    status: str
+
+
+class DocumentTitleListResponse(BaseModel):
+    items: list[DocumentTitleItem]
+
+
 class DocumentPublic(BaseModel):
     id: int
     title: str
@@ -49,6 +68,32 @@ class DocumentPublic(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+    outgoing_links: list[DocumentLinkPublic] = Field(default_factory=list)
+    backlinks: list[DocumentLinkPublic] = Field(default_factory=list)
+
+
+class DocumentGraphNode(BaseModel):
+    id: int
+    title: str
+    status: str
+    distance: int
+    relation: Literal["center", "outgoing", "backlink", "both"] = "center"
+    via: list[str] = Field(default_factory=list)
+
+
+class DocumentGraphEdge(BaseModel):
+    source_doc_id: int
+    target_doc_id: int
+    source_title: str
+    target_title: str
+    link_text: str
+    distance: int
+
+
+class DocumentGraphResponse(BaseModel):
+    center: DocumentGraphNode
+    nodes: list[DocumentGraphNode]
+    edges: list[DocumentGraphEdge]
 
 
 class DocumentListResponse(BaseModel):

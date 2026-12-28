@@ -122,6 +122,8 @@ MENU_CODE_PERMISSION_MAP: dict[str, set[str]] = {
     "admin.power_lines": {"line.read", "line.manage"},
     "admin.fl_analysis": {"line.read", "line.manage"},
     "admin.files": {"file.read", "file.manage"},
+    "admin.documents": {"file.read", "file.manage"},
+    "admin.docs_view": {"file.read", "file.manage"},
     "admin.elevation": {"elevation.read", "elevation.manage"},
     "admin.tower_models": {"tower_model.read", "tower_model.manage"},
     "admin.workers": {"celery.read", "celery.manage"},
@@ -133,6 +135,7 @@ MENU_CODE_PERMISSION_MAP: dict[str, set[str]] = {
     "admin.fault_recurrence": {"line.read", "line.manage", "tower.read", "tower.manage"},
     "admin.lightning_currents": {"lightning.read", "lightning.manage"},
     "admin.lightning_distribution": {"lightning.read", "lightning.manage"},
+    "admin.lightning_retrofit": {"lightning.read", "lightning.manage"},
 }
 
 SYNTHETIC_LEGACY_MENU_ROWS: list[dict[str, Any]] = [

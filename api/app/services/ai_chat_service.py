@@ -34,6 +34,7 @@ from ..models.ai_chat import (
 )
 from .ai_chat_trace import trace_ui_payloads
 from .ai_model_service import resolve_model_config
+from .document_graph_service import build_knowledge_context
 from .tool_cards import build_card
 
 logger = logging.getLogger(__name__)
@@ -212,11 +213,15 @@ def build_messages(
     image_urls: list[str] | None = None,
     image_description: str = "",
     language: str = "zh-CN",
+    knowledge_context: str = "",
 ) -> list[ChatMessage]:
     system = SYSTEM_PROMPT
     if extra_context:
         system += "\n\n以下为本次会话上传的附件文档内容：\n" + extra_context
     system = render_prompt_placeholders(system, query=question, language=language)
+    # LP-290：命中已发布知识文档及其双链关联关系时，注入 system 上下文供模型引用。
+    if knowledge_context:
+        system += "\n\n" + knowledge_context
     lang_instr = language_instructions(language)
     if lang_instr and lang_instr not in system:
         system = system + "\n\n" + lang_instr
@@ -517,12 +522,22 @@ def answer_question(
     else:
         normalized = []
 
+    knowledge_context = ""
+    try:
+        knowledge = build_knowledge_context(db, question)
+        if not knowledge.is_empty:
+            knowledge_context = knowledge.text
+    except Exception:  # noqa: BLE001
+        # 知识库不可用/未建表时降级为原有问答，不阻断主链路
+        logger.debug("knowledge context lookup skipped", exc_info=True)
+
     messages = build_messages(
         question,
         normalized,
         extra_context=extra_context,
         image_urls=image_urls,
         image_description=image_description,
+        knowledge_context=knowledge_context,
     )
     client = ChatClient(chat_cfg)
 

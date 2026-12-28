@@ -401,6 +401,34 @@ DEFAULT_MENUS: list[dict[str, object]] = [
         "cacheable": False,
         "permission_code": "ai_chat.read",
     },
+    {
+        # LP-290：Obsidian 风格双链 Wiki 知识库编辑入口（复用 file.read/file.manage）
+        "code": "admin.documents",
+        "name": "文档管理",
+        "path": "/admin/documents",
+        "icon": "BookOutlined",
+        "parent_code": None,
+        "type": "menu",
+        "sort_order": 56,
+        "status": "enabled",
+        "visible": True,
+        "cacheable": False,
+        "permission_code": "file.read",
+    },
+    {
+        # LP-290：已发布知识文档阅读入口（双链跳转目标）
+        "code": "admin.docs_view",
+        "name": "操作文档",
+        "path": "/admin/docs-view",
+        "icon": "FileTextOutlined",
+        "parent_code": None,
+        "type": "menu",
+        "sort_order": 57,
+        "status": "enabled",
+        "visible": True,
+        "cacheable": False,
+        "permission_code": "file.read",
+    },
 ]
 
 ROLE_MENU_BINDINGS: dict[str, list[str]] = {
@@ -413,6 +441,8 @@ ROLE_MENU_BINDINGS: dict[str, list[str]] = {
         "admin.elevation",
         "admin.platform_data.import",
         "admin.task_monitor",
+        "admin.documents",
+        "admin.docs_view",
         "admin.system",
         "admin.users",
         "admin.roles",

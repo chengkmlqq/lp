@@ -71,6 +71,9 @@ import type {
 } from "@/types/ai-chat";
 import MarkdownViewer from "@/components/ai-chat/MarkdownViewer";
 import ToolCalls from "@/components/ai-chat/ToolCalls";
+import { fetchWithAuth } from "@/lib/api";
+import type { WikiDocRef } from "@/lib/wiki-links";
+import type { DocumentTitleListResponse } from "@/types/document";
 import RagPipelineProgress, { type RagStep } from "@/components/ai-chat/RagPipelineProgress";
 
 interface UiMessage extends ChatMessageItem {
@@ -122,6 +125,25 @@ export default function AiChatPage() {
   >([]);
   const [imagePreviews, setImagePreviews] = useState<{ file: File; url: string }[]>([]);
   const [previewAtt, setPreviewAtt] = useState<ChatAttachmentItem | null>(null);
+  // LP-290：用于把回答中的《知识文档标题》渲染为可跳转链接
+  const [docRefs, setDocRefs] = useState<WikiDocRef[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchWithAuth("/api/v1/documents/titles")
+      .then((resp) => (resp.ok ? (resp.json() as Promise<DocumentTitleListResponse>) : null))
+      .then((data) => {
+        if (active && data?.items) {
+          setDocRefs(data.items.map((item) => ({ id: item.id, title: item.title })));
+        }
+      })
+      .catch(() => {
+        // 知识库索引暂不可用时保留纯文本回答
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [previewContent, setPreviewContent] = useState("");
   const [previewLoading, setPreviewLoading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -1393,7 +1415,7 @@ export default function AiChatPage() {
                             </Button>
                           </div>
                         ) : m.content ? (
-                          <MarkdownViewer text={m.content} streaming={!!m.streaming} />
+                          <MarkdownViewer text={m.content} streaming={!!m.streaming} docRefs={docRefs} />
                         ) : m.streaming ? (
                           <div className="ai-chat-typing">
                             <Spin size="small" /> 正在思考…

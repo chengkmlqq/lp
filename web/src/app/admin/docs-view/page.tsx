@@ -1,13 +1,17 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Card,
   Drawer,
   Empty,
+  Form,
   Input,
   Menu,
+  Modal,
+  Select,
   Skeleton,
+  Tag,
   Typography,
   Button,
   Image,
@@ -34,17 +38,24 @@ import {
   type RefAttributes,
 } from "react";
 import type { MenuProps } from "antd";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeSlug from "rehype-slug";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
-import { readApiError } from "@/lib/api";
+import { ApiError, readApiError } from "@/lib/api";
+import {
+  parseWikiLinkTokens,
+  renderWikiLinksAsMarkdown,
+  resolveWikiTarget,
+} from "@/lib/wiki-links";
 import type {
   Document,
   DocumentChapterTreeItem,
+  DocumentGraphResponse,
+  DocumentTitleListResponse,
 } from "@/types/document";
 
 const { Title, Paragraph, Text } = Typography;
@@ -76,7 +87,10 @@ export default function DocsViewPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [copiedCodeBlockId, setCopiedCodeBlockId] = useState<string | null>(null);
+  const [createLinkTitle, setCreateLinkTitle] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
+  const [createDocForm] = Form.useForm<{ title: string; content: string; status: "draft" | "published" }>();
 
   // 后端 admin_files.py 的权限码是 file.read / file.manage（document.* 是无效码）
   const canRead = hasPermission("file.read") || hasPermission("file.manage");
@@ -102,7 +116,87 @@ export default function DocsViewPage() {
     enabled: !!selectedDocumentId && !!user && canRead,
   });
 
+  const { data: titleIndexData } = useQuery({
+    queryKey: ["/api/v1/documents/titles"],
+    queryFn: async () => {
+      const response = await fetchWithAuth("/api/v1/documents/titles");
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<DocumentTitleListResponse>;
+    },
+    enabled: !!user && canRead,
+  });
+
+  const { data: graphData } = useQuery({
+    queryKey: ["/api/v1/documents", selectedDocumentId, "graph", 1],
+    queryFn: async () => {
+      const response = await fetchWithAuth(`/api/v1/documents/${selectedDocumentId}/graph?hops=1`);
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<DocumentGraphResponse>;
+    },
+    enabled: !!selectedDocumentId && !!user && canRead,
+  });
+
+  const createMissingDocMutation = useMutation({
+    mutationFn: async (payload: { title: string; content: string; status: "draft" | "published" }) => {
+      const response = await fetchWithAuth("/api/v1/documents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) throw new ApiError(await readApiError(response));
+      return response.json() as Promise<Document>;
+    },
+    onSuccess: (created) => {
+      void queryClient.invalidateQueries({
+        predicate: (query) =>
+          Array.isArray(query.queryKey) &&
+          typeof query.queryKey[0] === "string" &&
+          query.queryKey[0].startsWith("/api/v1/documents"),
+      });
+      setCreateLinkTitle(null);
+      createDocForm.resetFields();
+      setSelectedDocumentId(created.id);
+    },
+  });
+
   const documentIndex = useMemo(() => (treeData ? flattenDocuments(treeData) : []), [treeData]);
+  const allDocTitles = useMemo(
+    () => [
+      ...documentIndex.map((doc) => ({ id: doc.id, title: doc.title, status: "published" })),
+      ...(titleIndexData?.items ?? []).map((item) => ({
+        id: item.id,
+        title: item.title,
+        status: item.status,
+      })),
+    ],
+    [documentIndex, titleIndexData?.items],
+  );
+  const publishedDocRefs = useMemo(
+    () => documentIndex.map((doc) => ({ id: doc.id, title: doc.title, status: "published" })),
+    [documentIndex],
+  );
+
+  const wikiMarkdown = useMemo(
+    () => (selectedDocument ? renderWikiLinksAsMarkdown(selectedDocument.content, publishedDocRefs) : ""),
+    [selectedDocument, publishedDocRefs],
+  );
+
+  const brokenWikiLinks = useMemo(() => {
+    if (!selectedDocument) return [];
+    const seen = new Set<string>();
+    return parseWikiLinkTokens(selectedDocument.content)
+      .filter((token) => {
+        if (seen.has(token.target)) return false;
+        seen.add(token.target);
+        return !resolveWikiTarget(token.target, allDocTitles);
+      })
+      .map((token) => token.target);
+  }, [selectedDocument, allDocTitles]);
+
+  const openCreateLinkDoc = useCallback((title: string) => {
+    setCreateLinkTitle(title);
+    createDocForm.setFieldsValue({ title, content: `# ${title}\n\n`, status: "published" });
+  }, [createDocForm]);
 
   const filteredMenuItems = useMemo(() => {
     if (!treeData) return [];
@@ -211,6 +305,16 @@ export default function DocsViewPage() {
   useEffect(() => {
     selectFirstDocument();
   }, [selectFirstDocument]);
+
+  // 支持从 AI 助手引用或双链外部跳转 ?doc=<id>
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const docParam = new URLSearchParams(window.location.search).get("doc");
+    if (docParam && /^\d+$/.test(docParam)) {
+      const targetId = Number(docParam);
+      queueMicrotask(() => setSelectedDocumentId(targetId));
+    }
+  }, []);
 
   const handleCopyCode = async (code: string, blockId: string) => {
     try {
@@ -359,6 +463,9 @@ export default function DocsViewPage() {
                 <div className="admin-docs-view-markdown-content">
                   <ReactMarkdown
                     rehypePlugins={[rehypeSlug, rehypeHighlight]}
+                    urlTransform={(url) =>
+                      url.startsWith("wiki:") ? url : defaultUrlTransform(url)
+                    }
                     components={{
                       h1: ({ children, id }) => (
                         <Title level={2} className="admin-docs-view-heading-anchor" id={id}>
@@ -438,6 +545,45 @@ export default function DocsViewPage() {
                           <table className="admin-docs-view-table">{children}</table>
                         </div>
                       ),
+                      a: ({ href, children }) => {
+                        if (href?.startsWith("wiki:doc/")) {
+                          const targetId = Number(href.slice("wiki:doc/".length));
+                          return (
+                            <a
+                              href={`/admin/docs-view?doc=${targetId}`}
+                              className="admin-docs-view-wiki-link"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                setSelectedDocumentId(targetId);
+                                contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                            >
+                              {children}
+                            </a>
+                          );
+                        }
+                        if (href?.startsWith("wiki:new/")) {
+                          const targetTitle = decodeURIComponent(href.slice("wiki:new/".length));
+                          return (
+                            <a
+                              href="#"
+                              className="admin-docs-view-wiki-link admin-docs-view-wiki-link-broken"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                openCreateLinkDoc(targetTitle);
+                              }}
+                            >
+                              {children}
+                              <sup> {t("待创建")}</sup>
+                            </a>
+                          );
+                        }
+                        return (
+                          <a href={href} target="_blank" rel="noreferrer">
+                            {children}
+                          </a>
+                        );
+                      },
                       img: ({ src, alt }) => (
                         <div className="admin-docs-view-image-wrapper">
                           <Image
@@ -462,9 +608,91 @@ export default function DocsViewPage() {
                       ),
                     }}
                   >
-                    {selectedDocument.content}
+                    {wikiMarkdown}
                   </ReactMarkdown>
                 </div>
+                <div className="admin-docs-view-wiki-panels">
+                  <div>
+                    <div className="admin-docs-view-wiki-panel-title">{t("关联文档（出链）")}</div>
+                    <div className="admin-docs-view-wiki-panel-tags">
+                      {selectedDocument.outgoing_links?.length ? (
+                        selectedDocument.outgoing_links.map((link) => (
+                          <Tag
+                            key={link.target_doc_id}
+                            color="blue"
+                            style={{ cursor: "pointer" }}
+                            onClick={() => setSelectedDocumentId(link.target_doc_id)}
+                          >
+                            → {link.target_title || `[[${link.link_text}]]`}
+                          </Tag>
+                        ))
+                      ) : (
+                        <Typography.Text type="secondary">{t("暂无出链")}</Typography.Text>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="admin-docs-view-wiki-panel-title">{t("反向链接（被引用）")}</div>
+                    <div className="admin-docs-view-wiki-panel-tags">
+                      {selectedDocument.backlinks?.length ? (
+                        selectedDocument.backlinks.map((link) => (
+                          <Tag
+                            key={link.source_doc_id}
+                            color="purple"
+                            style={{ cursor: "pointer" }}
+                            onClick={() => setSelectedDocumentId(link.source_doc_id)}
+                          >
+                            ← {link.source_title || `#${link.source_doc_id}`}
+                          </Tag>
+                        ))
+                      ) : (
+                        <Typography.Text type="secondary">{t("暂无反向链接")}</Typography.Text>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                {graphData && graphData.nodes.length > 1 && (
+                  <div className="admin-docs-view-wiki-graph">
+                    <Typography.Text strong>{t("1 跳关系图")}</Typography.Text>
+                    <div className="admin-docs-view-wiki-graph-row">
+                      <Tag color="geekblue">{graphData.center.title}</Tag>
+                    </div>
+                    <div className="admin-docs-view-wiki-graph-row">
+                      {graphData.nodes.slice(1).map((node) => (
+                        <Tag
+                          key={node.id}
+                          color={node.relation === "outgoing" ? "cyan" : "purple"}
+                          style={{ cursor: "pointer" }}
+                          onClick={() => setSelectedDocumentId(node.id)}
+                        >
+                          {node.relation === "outgoing"
+                            ? "→"
+                            : node.relation === "backlink"
+                              ? "←"
+                              : "↔"}{" "}
+                          {node.title}
+                        </Tag>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {brokenWikiLinks.length > 0 && (
+                  <div className="admin-docs-view-wiki-graph">
+                    <Typography.Text strong>{t("待创建链接")}</Typography.Text>
+                    <div className="admin-docs-view-wiki-graph-row">
+                      {brokenWikiLinks.map((target) => (
+                        <Tag
+                          key={target}
+                          color="warning"
+                          style={{ cursor: "pointer" }}
+                          onClick={() => openCreateLinkDoc(target)}
+                        >
+                          [[{target}]] · {t("点击新建")}
+                        </Tag>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </AntCard>
             ) : (
               <div className="admin-docs-view-empty">
@@ -507,6 +735,36 @@ export default function DocsViewPage() {
           />
         </div>
       </Drawer>
+
+      <Modal
+        title={`${t("新建待创建文档")}：${createLinkTitle || ""}`}
+        open={!!createLinkTitle}
+        onCancel={() => {
+          setCreateLinkTitle(null);
+          createDocForm.resetFields();
+        }}
+        onOk={() => void createDocForm.validateFields().then((values) => createMissingDocMutation.mutate(values))}
+        okText={t("创建")}
+        cancelText={t("取消")}
+        confirmLoading={createMissingDocMutation.isPending}
+      >
+        <Form form={createDocForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form.Item name="title" label={t("文档标题")} rules={[{ required: true, message: t("请输入文档标题") }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="content" label={t("文档内容")} rules={[{ required: true, message: t("请输入文档内容") }]}>
+            <Input.TextArea rows={8} />
+          </Form.Item>
+          <Form.Item name="status" label={t("状态")}>
+            <Select
+              options={[
+                { value: "published", label: t("已发布") },
+                { value: "draft", label: t("草稿") },
+              ]}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

@@ -1454,6 +1454,68 @@ body {
   align-items: baseline;
 }
 
+/* LP-290: Obsidian 双链编辑补全、待创建链接与关联面板 */
+.admin-documents-wiki-suggestions {
+  display: flex;
+  flex-direction: column;
+  max-height: 200px;
+  margin-top: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--fquiz-theme-bg-container);
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--fquiz-theme-text-primary) 10%, transparent);
+}
+
+.admin-documents-wiki-suggestions button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ant-color-text);
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.admin-documents-wiki-suggestions button.active,
+.admin-documents-wiki-suggestions button:hover {
+  background: color-mix(in srgb, var(--fquiz-theme-primary) 10%, transparent);
+}
+
+.admin-documents-wiki-suggestion-id {
+  color: var(--ant-color-text-tertiary);
+  flex-shrink: 0;
+}
+
+.admin-documents-wiki-broken,
+.admin-documents-wiki-relations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fquiz-theme-primary) 4%, transparent);
+}
+
+.admin-documents-wiki-relations {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.admin-documents-wiki-relation-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 /* LP-258: 文档管理页移除外层 Card 改为 editable-card Tabs 后，
    用 list-pane 容器替代 ant-card-body 职责（padding/滚动/flex 布局） */
 .admin-documents-list-pane {
@@ -5925,6 +5987,52 @@ body {
 .admin-docs-view-markdown-content a:hover {
   color: var(--ant-color-primary-hover);
   text-decoration: underline;
+}
+
+/* LP-290: 双链 wiki 链接、反链面板与 1 跳关系图 */
+.admin-docs-view-wiki-link {
+  border-bottom: 1px dashed currentColor;
+  cursor: pointer;
+}
+
+.admin-docs-view-wiki-link-broken {
+  color: var(--ant-color-warning) !important;
+}
+
+.admin-docs-view-wiki-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.admin-docs-view-wiki-panel-title {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.admin-docs-view-wiki-panel-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-docs-view-wiki-graph {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fquiz-theme-primary) 4%, transparent);
+}
+
+.admin-docs-view-wiki-graph-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
 }
 
 .admin-docs-view-markdown-content img {

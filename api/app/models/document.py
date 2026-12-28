@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, Integer, String, Text, DateTime
+from sqlalchemy import ForeignKey, Integer, String, Text, DateTime, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -73,4 +73,49 @@ class Document(Base):
         "DocumentChapter",
         back_populates="documents",
         lazy="selectin",
+    )
+    outgoing_links: Mapped[list["DocumentLink"]] = relationship(
+        "DocumentLink",
+        foreign_keys="DocumentLink.source_doc_id",
+        back_populates="source",
+        cascade="all, delete-orphan",
+    )
+    incoming_links: Mapped[list["DocumentLink"]] = relationship(
+        "DocumentLink",
+        foreign_keys="DocumentLink.target_doc_id",
+        back_populates="target",
+        cascade="all, delete-orphan",
+    )
+
+
+class DocumentLink(Base):
+    """Obsidian 风格双链：source 正文中的 ``[[target]]`` 指向 target。
+
+    反向链接不冗余落库，查询时按 ``target_doc_id`` 反向检索本表。
+    """
+
+    __tablename__ = "document_links"
+    __table_args__ = (
+        UniqueConstraint("source_doc_id", "target_doc_id", name="uq_document_links_pair"),
+        Index("ix_document_links_target_doc_id", "target_doc_id"),
+    )
+
+    source_doc_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    target_doc_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True
+    )
+    link_text: Mapped[str] = mapped_column(String(512), default="", server_default="")
+    created_at: Mapped[DateTime] = mapped_column(DateTime, server_default=func.now())
+
+    source: Mapped[Document] = relationship(
+        "Document",
+        foreign_keys=[source_doc_id],
+        back_populates="outgoing_links",
+    )
+    target: Mapped[Document] = relationship(
+        "Document",
+        foreign_keys=[target_doc_id],
+        back_populates="incoming_links",
     )

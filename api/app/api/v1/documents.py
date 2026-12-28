@@ -14,10 +14,14 @@ from ...schemas.document import (
     DocumentChapterTreeItem,
     DocumentChapterUpdateRequest,
     DocumentCreateRequest,
+    DocumentGraphResponse,
     DocumentListResponse,
     DocumentPublic,
+    DocumentTitleListResponse,
     DocumentUpdateRequest,
 )
+from ...services.document_graph_service import get_document_graph
+from ...services.document_link_service import DocumentLinkAmbiguityError
 from ...services.document_service import (
     create_document,
     create_document_chapter,
@@ -27,9 +31,10 @@ from ...services.document_service import (
     get_document_chapter_by_id,
     get_document_chapter_tree,
     list_document_chapters,
+    list_document_titles,
     list_documents,
-    serialize_document,
     serialize_document_chapter,
+    serialize_document_with_links,
     update_document,
     update_document_chapter,
 )
@@ -160,6 +165,18 @@ def get_documents(
 
 
 @router.get(
+    "/titles",
+    response_model=DocumentTitleListResponse,
+    dependencies=[Depends(require_enabled_menu_route)],
+)
+def get_document_titles(
+    _: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DocumentTitleListResponse:
+    return list_document_titles(db)
+
+
+@router.get(
     "/{document_id}",
     response_model=DocumentPublic,
     dependencies=[Depends(require_enabled_menu_route)],
@@ -175,7 +192,27 @@ def get_document_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="文档不存在",
         )
-    return serialize_document(document)
+    return serialize_document_with_links(db, document)
+
+
+@router.get(
+    "/{document_id}/graph",
+    response_model=DocumentGraphResponse,
+    dependencies=[Depends(require_enabled_menu_route)],
+)
+def get_document_relation_graph(
+    document_id: int,
+    hops: int = Query(default=1, ge=1, le=2),
+    _: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DocumentGraphResponse:
+    graph = get_document_graph(db, document_id, hops=hops)
+    if graph is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="文档不存在",
+        )
+    return graph
 
 
 @router.post(
@@ -188,8 +225,11 @@ def create_document_endpoint(
     _: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentPublic:
-    document = create_document(db, payload)
-    return serialize_document(document)
+    try:
+        document = create_document(db, payload)
+    except DocumentLinkAmbiguityError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return serialize_document_with_links(db, document)
 
 
 @router.patch(
@@ -203,13 +243,16 @@ def update_document_endpoint(
     _: CurrentUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentPublic:
-    document = update_document(db, document_id, payload)
+    try:
+        document = update_document(db, document_id, payload)
+    except DocumentLinkAmbiguityError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if not document:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="文档不存在",
         )
-    return serialize_document(document)
+    return serialize_document_with_links(db, document)
 
 
 @router.delete(

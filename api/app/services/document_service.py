@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..models.document import Document, DocumentChapter
+from ..models.document import Document, DocumentChapter, DocumentLink
 from ..schemas.document import (
     DocumentChapterCreateRequest,
     DocumentChapterListResponse,
@@ -11,10 +11,23 @@ from ..schemas.document import (
     DocumentChapterTreeItem,
     DocumentChapterUpdateRequest,
     DocumentCreateRequest,
+    DocumentLinkPublic,
     DocumentListResponse,
     DocumentPublic,
+    DocumentTitleItem,
+    DocumentTitleListResponse,
     DocumentUpdateRequest,
 )
+from .document_link_service import (
+    refresh_incoming_links_for_document,
+    sync_document_links,
+    validate_unique_title,
+)
+
+LinkMaps = tuple[
+    dict[int, list[DocumentLinkPublic]],
+    dict[int, list[DocumentLinkPublic]],
+]
 
 
 def serialize_document_chapter(chapter: DocumentChapter) -> DocumentChapterPublic:
@@ -29,7 +42,59 @@ def serialize_document_chapter(chapter: DocumentChapter) -> DocumentChapterPubli
     )
 
 
-def serialize_document(document: Document) -> DocumentPublic:
+def load_document_link_maps(db: Session, doc_ids: list[int]) -> LinkMaps:
+    """一次批量查询出多个文档的 outlinks 与 backlinks，避免 N+1。"""
+    outgoing: dict[int, list[DocumentLinkPublic]] = {doc_id: [] for doc_id in doc_ids}
+    backlinks: dict[int, list[DocumentLinkPublic]] = {doc_id: [] for doc_id in doc_ids}
+    if not doc_ids:
+        return outgoing, backlinks
+
+    out_rows = db.execute(
+        select(DocumentLink, Document.title)
+        .join(Document, Document.id == DocumentLink.target_doc_id)
+        .where(DocumentLink.source_doc_id.in_(doc_ids))
+        .order_by(DocumentLink.created_at, DocumentLink.target_doc_id)
+    ).all()
+    for link, target_title in out_rows:
+        outgoing[link.source_doc_id].append(
+            DocumentLinkPublic(
+                source_doc_id=link.source_doc_id,
+                target_doc_id=link.target_doc_id,
+                link_text=link.link_text,
+                source_title="",
+                target_title=target_title,
+                created_at=link.created_at,
+            )
+        )
+
+    in_rows = db.execute(
+        select(DocumentLink, Document.title)
+        .join(Document, Document.id == DocumentLink.source_doc_id)
+        .where(DocumentLink.target_doc_id.in_(doc_ids))
+        .order_by(DocumentLink.created_at, DocumentLink.source_doc_id)
+    ).all()
+    for link, source_title in in_rows:
+        backlinks[link.target_doc_id].append(
+            DocumentLinkPublic(
+                source_doc_id=link.source_doc_id,
+                target_doc_id=link.target_doc_id,
+                link_text=link.link_text,
+                source_title=source_title,
+                target_title="",
+                created_at=link.created_at,
+            )
+        )
+
+    return outgoing, backlinks
+
+
+def serialize_document(
+    document: Document,
+    *,
+    link_maps: LinkMaps | None = None,
+) -> DocumentPublic:
+    outgoing = link_maps[0].get(document.id, []) if link_maps else []
+    backlinks = link_maps[1].get(document.id, []) if link_maps else []
     return DocumentPublic(
         id=document.id,
         title=document.title,
@@ -39,11 +104,21 @@ def serialize_document(document: Document) -> DocumentPublic:
         status=document.status,
         created_at=document.created_at,
         updated_at=document.updated_at,
+        outgoing_links=outgoing,
+        backlinks=backlinks,
     )
 
 
-def build_chapter_tree(chapters: list[DocumentChapter]) -> list[DocumentChapterTreeItem]:
-    chapter_map = {c.id: c for c in chapters}
+def serialize_document_with_links(db: Session, document: Document) -> DocumentPublic:
+    outgoing, backlinks = load_document_link_maps(db, [document.id])
+    return serialize_document(document, link_maps=(outgoing, backlinks))
+
+
+def build_chapter_tree(
+    chapters: list[DocumentChapter],
+    *,
+    link_maps: LinkMaps | None = None,
+) -> list[DocumentChapterTreeItem]:
     tree = []
 
     for chapter in chapters:
@@ -57,7 +132,7 @@ def build_chapter_tree(chapters: list[DocumentChapter]) -> list[DocumentChapterT
                 created_at=chapter.created_at,
                 updated_at=chapter.updated_at,
                 children=[],
-                documents=[serialize_document(d) for d in chapter.documents],
+                documents=[serialize_document(d, link_maps=link_maps) for d in chapter.documents],
             )
             tree.append(tree_item)
 
@@ -73,7 +148,7 @@ def build_chapter_tree(chapters: list[DocumentChapter]) -> list[DocumentChapterT
                     created_at=chapter.created_at,
                     updated_at=chapter.updated_at,
                     children=[],
-                    documents=[serialize_document(d) for d in chapter.documents],
+                    documents=[serialize_document(d, link_maps=link_maps) for d in chapter.documents],
                 )
                 node.children.append(child_item)
                 add_children(child_item)
@@ -113,7 +188,8 @@ def list_document_chapters(
 def get_document_chapter_tree(db: Session) -> list[DocumentChapterTreeItem]:
     stmt = select(DocumentChapter).order_by(DocumentChapter.sort_order, DocumentChapter.id)
     chapters = list(db.scalars(stmt).all())
-    return build_chapter_tree(chapters)
+    doc_ids = [d.id for c in chapters for d in c.documents]
+    return build_chapter_tree(chapters, link_maps=load_document_link_maps(db, doc_ids))
 
 
 def get_document_chapter_by_id(db: Session, chapter_id: int) -> DocumentChapter | None:
@@ -174,9 +250,17 @@ def list_documents(
     chapter_id: int | None = None,
     status: str | None = None,
 ) -> DocumentListResponse:
+    keyword_filter = (
+        or_(
+            Document.title.ilike(f"%{keyword}%"),
+            Document.content.ilike(f"%{keyword}%"),
+        )
+        if keyword
+        else None
+    )
     stmt = select(Document)
-    if keyword:
-        stmt = stmt.where(Document.title.ilike(f"%{keyword}%"))
+    if keyword_filter is not None:
+        stmt = stmt.where(keyword_filter)
     if chapter_id is not None:
         stmt = stmt.where(Document.chapter_id == chapter_id)
     if status:
@@ -185,8 +269,8 @@ def list_documents(
     stmt = stmt.limit(limit).offset(offset)
 
     total_stmt = select(func.count()).select_from(Document)
-    if keyword:
-        total_stmt = total_stmt.where(Document.title.ilike(f"%{keyword}%"))
+    if keyword_filter is not None:
+        total_stmt = total_stmt.where(keyword_filter)
     if chapter_id is not None:
         total_stmt = total_stmt.where(Document.chapter_id == chapter_id)
     if status:
@@ -194,10 +278,23 @@ def list_documents(
 
     total = db.scalar(total_stmt) or 0
     documents = list(db.scalars(stmt).all())
+    link_maps = load_document_link_maps(db, [d.id for d in documents])
 
     return DocumentListResponse(
-        items=[serialize_document(d) for d in documents],
+        items=[serialize_document(d, link_maps=link_maps) for d in documents],
         total=total,
+    )
+
+
+def list_document_titles(db: Session) -> DocumentTitleListResponse:
+    rows = db.execute(
+        select(Document.id, Document.title, Document.status).order_by(Document.id)
+    ).all()
+    return DocumentTitleListResponse(
+        items=[
+            DocumentTitleItem(id=int(doc_id), title=title, status=status)
+            for doc_id, title, status in rows
+        ]
     )
 
 
@@ -206,6 +303,7 @@ def get_document_by_id(db: Session, document_id: int) -> Document | None:
 
 
 def create_document(db: Session, payload: DocumentCreateRequest) -> Document:
+    validate_unique_title(db, payload.title)
     document = Document(
         title=payload.title,
         content=payload.content,
@@ -214,6 +312,10 @@ def create_document(db: Session, payload: DocumentCreateRequest) -> Document:
         status=payload.status,
     )
     db.add(document)
+    db.flush()
+    sync_document_links(db, document)
+    # 其它文档中原本「待创建」的 [[本标题]] 在新建后自动连上关联关系
+    refresh_incoming_links_for_document(db, document)
     db.commit()
     db.refresh(document)
     return document
@@ -226,6 +328,10 @@ def update_document(
     if not document:
         return None
 
+    title_changed = payload.title is not None and payload.title.strip() != document.title.strip()
+    if title_changed and payload.title is not None:
+        validate_unique_title(db, payload.title, exclude_doc_id=document_id)
+
     if payload.title is not None:
         document.title = payload.title
     if payload.content is not None:
@@ -237,6 +343,9 @@ def update_document(
     if payload.status is not None:
         document.status = payload.status
 
+    sync_document_links(db, document)
+    if title_changed:
+        refresh_incoming_links_for_document(db, document)
     db.commit()
     db.refresh(document)
     return document

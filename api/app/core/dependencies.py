@@ -47,13 +47,16 @@ MENU_ROUTE_PREFIXES: tuple[tuple[str, str], ...] = (
     ("/api/v1/atp", "/admin/atp-models"),
     ("/api/v1/tower-models", "/admin/tower-models"),
     ("/api/v1/admin/files", "/admin/files"),
+    ("/api/v1/documents", "/admin/documents"),
     ("/api/v1/elevation", "/admin/elevation"),
     ("/api/v1/fault-matlab", "/admin/matlab-engine"),
 )
 
 # 同一 API 前缀可以被多个菜单"持有"时，用这里补可选菜单路径（任一个启用即放行）。
 # 当前无额外映射（测试线路管理已下线）。
-MENU_ROUTE_ALTERNATES: dict[str, tuple[str, ...]] = {}
+MENU_ROUTE_ALTERNATES: dict[str, tuple[str, ...]] = {
+    "/api/v1/documents": ("/admin/docs-view",),
+}
 
 
 def _load_user_with_rbac(db: Session, user_id: str) -> User | None:

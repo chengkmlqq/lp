@@ -1711,6 +1711,17 @@ def _auto_seed_baseline() -> None:
                 except Exception:  # noqa: BLE001
                     db.rollback()
                     logger.debug("ZV impedance param rename skipped", exc_info=True)
+                # LP-290：幂等回填存量 documents.content 中的 [[双链]] 到 document_links。
+                try:
+                    from ..services.document_link_service import backfill_document_links
+
+                    stats = backfill_document_links(db)
+                    db.commit()
+                    if stats["links"]:
+                        logger.info("backfilled document_links: %s", stats)
+                except Exception:  # noqa: BLE001
+                    db.rollback()
+                    logger.debug("document_links backfill skipped", exc_info=True)
             finally:
                 # PG 用事务级 advisory lock，随 commit/rollback 自动释放，无需显式 RELEASE。
                 # MySQL 需显式释放 GET_LOCK。

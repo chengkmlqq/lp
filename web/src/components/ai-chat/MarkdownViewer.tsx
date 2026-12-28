@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import { CheckOutlined, CopyOutlined } from "@ant-design/icons";
+import { splitCitedDocumentTitles, type WikiDocRef } from "@/lib/wiki-links";
 
 interface Props {
   text: string;
   streaming?: boolean;
+  docRefs?: WikiDocRef[];
 }
 
 function looksLikeEChartsOption(code: string): boolean {
@@ -97,7 +99,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   );
 }
 
-export default function MarkdownViewer({ text, streaming }: Props) {
+export default function MarkdownViewer({ text, streaming, docRefs }: Props) {
   const content = useMemo(() => {
     if (!streaming) return text || "";
     // 流式生成中：未闭合的代码围栏补一个闭合，避免整段代码块不渲染
@@ -105,12 +107,32 @@ export default function MarkdownViewer({ text, streaming }: Props) {
     return fences % 2 === 1 ? `${text}\n\`\`\`` : text;
   }, [text, streaming]);
 
+  // LP-290：把回答中引用的《文档标题》转成可跳转文档链接（跳过代码块）
+  const citedContent = useMemo(() => {
+    if (!docRefs?.length) return content;
+    return content
+      .split(/(```[\s\S]*?```)/g)
+      .map((part, index) => {
+        if (index % 2 === 1) return part;
+        return splitCitedDocumentTitles(part, docRefs)
+          .map((segment) =>
+            segment.type === "citation"
+              ? segment.docId !== null
+                ? `[《${segment.title}》](/admin/docs-view?doc=${segment.docId})`
+                : `《${segment.title}》`
+              : segment.value,
+          )
+          .join("");
+      })
+      .join("");
+  }, [content, docRefs]);
+
   return (
     <div className="ai-chat-md">
       <ReactMarkdown
         components={{
           a: ({ children, href }) => (
-            <a href={href} target="_blank" rel="noreferrer">
+            <a href={href} target={href?.startsWith("/") ? undefined : "_blank"} rel="noreferrer">
               {children}
             </a>
           ),
@@ -131,7 +153,7 @@ export default function MarkdownViewer({ text, streaming }: Props) {
           ),
         }}
       >
-        {content}
+        {citedContent}
       </ReactMarkdown>
     </div>
   );

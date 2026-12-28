@@ -6,6 +6,8 @@
 - query_users：查询系统用户
 - query_system_params：查询系统参数
 - query_atp_models：查询 ATP 模型资产
+- search_knowledge_docs：检索已发布知识文档及其双链关联上下文
+- get_related_docs：查询指定知识文档的 1~2 跳双链关联文档
 """
 from __future__ import annotations
 
@@ -97,6 +99,41 @@ def get_tool_definitions() -> list[dict[str, Any]]:
                         "limit": {"type": "integer", "description": "返回结果数量限制，默认10", "default": 10},
                     },
                     "required": [],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_knowledge_docs",
+                "description": "检索 LP 平台已发布知识文档及其双链关联文档，用于回答平台业务知识类问题。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "keyword": {"type": "string", "description": "检索关键词或用户问题"},
+                        "limit": {"type": "integer", "description": "最多返回的关联文档数，默认5", "default": 5},
+                    },
+                    "required": ["keyword"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_related_docs",
+                "description": "按文档 ID 查询该已发布知识文档的 1~2 跳双链关联文档。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "document_id": {"type": "integer", "description": "中心知识文档 ID"},
+                        "hops": {
+                            "type": "integer",
+                            "description": "关联跳数，1 或 2，默认1",
+                            "default": 1,
+                            "enum": [1, 2],
+                        },
+                    },
+                    "required": ["document_id"],
                 },
             },
         },
@@ -208,6 +245,38 @@ def execute_tool(db: Session, function_name: str, arguments: dict[str, Any]) -> 
                     f"状态: {item.status}, 发布: {item.publish_state or ('已发布' if item.is_published else '未发布')}"
                 )
             return f"找到 {result.total} 个 ATP 模型（显示前{len(result.items)}个）:\n" + "\n".join(lines)
+
+        if function_name == "search_knowledge_docs":
+            from .document_graph_service import (
+                KnowledgeBudget,
+                build_knowledge_context,
+                format_knowledge_tool_result,
+            )
+
+            keyword = str(arguments.get("keyword") or "").strip()
+            try:
+                limit = max(1, min(20, int(arguments.get("limit") or 5)))
+            except (TypeError, ValueError):
+                limit = 5
+            context = build_knowledge_context(db, keyword)
+            if context.is_empty and keyword:
+                context = build_knowledge_context(
+                    db, keyword, budget=KnowledgeBudget(max_docs=limit, seed_limit=limit)
+                )
+            return format_knowledge_tool_result(context)
+
+        if function_name == "get_related_docs":
+            from .document_graph_service import format_related_docs_tool_result
+
+            try:
+                document_id = int(arguments.get("document_id"))
+            except (TypeError, ValueError):
+                return "缺少有效的知识文档 ID。"
+            try:
+                hops = max(1, min(2, int(arguments.get("hops") or 1)))
+            except (TypeError, ValueError):
+                hops = 1
+            return format_related_docs_tool_result(db, document_id, hops=hops)
 
         return f"未知的函数: {function_name}"
     except Exception as exc:  # noqa: BLE001
