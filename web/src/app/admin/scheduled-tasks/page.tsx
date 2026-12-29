@@ -702,11 +702,6 @@ export default function AdminScheduledTasksPage() {
             closable: false,
             children: (
               <div className="modo-page-card admin_scheduled_tasks_list_pane">
-                <div className="mb-3">
-                  <Typography.Text type="secondary" className="text-xs">
-                    {t("系统内置定时任务，不可新增，仅可调整 Cron、保留天数与启用状态，或手动触发执行。")}
-                  </Typography.Text>
-                </div>
                 <div className="admin-filter-bar">
                   <Form layout="inline">
                     <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
