@@ -28,6 +28,7 @@ import {
 import {
   DeleteOutlined,
   EditOutlined,
+  EyeOutlined,
   PlusOutlined,
   FolderOutlined,
   SearchOutlined,
@@ -36,6 +37,9 @@ import type { ColumnsType } from "antd/es/table";
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type RefAttributes } from "react";
 import type { DataNode } from "antd/es/tree";
 import type { TextAreaRef } from "antd/es/input/TextArea";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
+import rehypeSlug from "rehype-slug";
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -59,7 +63,7 @@ import type {
 } from "@/types/document";
 import Link from "next/link";
 import { measureTableScrollY } from "@/lib/table-scroll-y";
-import { parseWikiLinkTokens, resolveWikiTarget } from "@/lib/wiki-links";
+import { parseWikiLinkTokens, renderWikiLinksAsMarkdown, resolveWikiTarget } from "@/lib/wiki-links";
 
 const { TextArea } = Input;
 const AntCard = Card as unknown as ComponentType<CardProps & RefAttributes<HTMLDivElement>>;
@@ -120,6 +124,12 @@ export default function AdminDocumentsPage() {
   const contentTextareaRef = useRef<TextAreaRef | null>(null);
   const [editingDocumentDetail, setEditingDocumentDetail] = useState<Document | null>(null);
 
+  // 文档查看（只读预览 + 双链跳转）
+  const [viewDocumentId, setViewDocumentId] = useState<number | null>(null);
+  const [viewDocument, setViewDocument] = useState<Document | null>(null);
+  const [viewDocumentOpen, setViewDocumentOpen] = useState(false);
+  const [viewDocumentLoading, setViewDocumentLoading] = useState(false);
+
   // LP-230: 与系统参数/维度管理页一致的左侧栏拖拽宽度
   const [leftPanelWidth, setLeftPanelWidth] = useState(240);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -172,6 +182,22 @@ export default function AdminDocumentsPage() {
     },
     enabled: !!user && canRead,
   });
+
+  // 左侧章节树首次加载后默认全部展开（受控 expandedKeys 会覆盖 defaultExpandAll）
+  const expandInitializedRef = useRef(false);
+  useEffect(() => {
+    if (expandInitializedRef.current || !treeData || treeData.length === 0) return;
+    const keys: React.Key[] = [];
+    const walk = (items: DocumentChapterTreeItem[]) => {
+      for (const item of items) {
+        keys.push(`chapter-${item.id}`);
+        if (item.children?.length) walk(item.children);
+      }
+    };
+    walk(treeData);
+    setExpandedKeys(keys);
+    expandInitializedRef.current = true;
+  }, [treeData]);
 
   const trimmedKeyword = searchKeyword.trim();
   const documentsQueryParams = useMemo(() => {
@@ -235,6 +261,16 @@ export default function AdminDocumentsPage() {
     enabled: !!editingDocumentId && documentDrawerOpen && !!user && canRead,
   });
 
+  const { data: viewGraph } = useQuery({
+    queryKey: ["/api/v1/documents", viewDocumentId, "graph", 1],
+    queryFn: async () => {
+      const response = await fetchWithAuth(`/api/v1/documents/${viewDocumentId}/graph?hops=1`);
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<DocumentGraphResponse>;
+    },
+    enabled: !!viewDocumentId && viewDocumentOpen && !!user && canRead,
+  });
+
   const currentEditorContent = Form.useWatch("content", documentForm) ?? "";
   const wikiSuggestions = useMemo(() => {
     if (!wikiSuggestion) return [];
@@ -255,6 +291,11 @@ export default function AdminDocumentsPage() {
       })
       .map((token) => token.target);
   }, [currentEditorContent, wikiDocIndex]);
+
+  const viewWikiMarkdown = useMemo(
+    () => (viewDocument ? renderWikiLinksAsMarkdown(viewDocument.content, wikiDocIndex) : ""),
+    [viewDocument, wikiDocIndex],
+  );
 
   const updateWikiSuggestion = useCallback((value: string, cursor: number) => {
     const match = /\[\[([^\[\]\n|]*)$/.exec(value.slice(0, cursor));
@@ -525,6 +566,38 @@ export default function AdminDocumentsPage() {
     [fetchWithAuth, handleEditDocument, t],
   );
 
+  const closeViewDocument = useCallback(() => {
+    setViewDocumentOpen(false);
+    setViewDocumentId(null);
+    setViewDocument(null);
+  }, []);
+
+  const openDocumentViewById = useCallback(
+    async (docId: number) => {
+      setViewDocumentOpen(true);
+      setViewDocumentId(docId);
+      setViewDocumentLoading(true);
+      try {
+        const response = await fetchWithAuth(`/api/v1/documents/${docId}`);
+        if (!response.ok) throw new Error(await readApiError(response));
+        setViewDocument((await response.json()) as Document);
+      } catch (candidate) {
+        setViewDocument(null);
+        setError(new ApiError(candidate instanceof Error ? candidate.message : t("加载文档失败")));
+      } finally {
+        setViewDocumentLoading(false);
+      }
+    },
+    [fetchWithAuth, t],
+  );
+
+  const handleViewDocument = useCallback(
+    (document: Document) => {
+      void openDocumentViewById(document.id);
+    },
+    [openDocumentViewById],
+  );
+
   const handleDocumentFormSubmit = useCallback(async () => {
     try {
       const values = await documentForm.validateFields();
@@ -712,6 +785,11 @@ export default function AdminDocumentsPage() {
           <ModoActionGroup
             actions={[
               {
+                key: "view",
+                label: t("查看"),
+                onClick: () => handleViewDocument(record),
+              },
+              {
                 key: "edit",
                 label: t("编辑"),
                 disabled: rowBusy || !canManage,
@@ -738,7 +816,7 @@ export default function AdminDocumentsPage() {
         );
       },
     },
-  ], [canManage, handleEditDocument, deleteDocumentMutation, deletingDocumentId]);
+  ], [canManage, handleEditDocument, handleViewDocument, deleteDocumentMutation, deletingDocumentId]);
 
   const renderDocumentCard = (doc: Document) => {
     const deleteLoading = deletingDocumentId === doc.id;
@@ -781,6 +859,17 @@ export default function AdminDocumentsPage() {
         <div className="admin-documents-document-card-actions flex items-center justify-between px-4 py-2 border-t border-gray-200">
           <div />
           <Space size="small" className="shrink-0">
+            <Tooltip title={t("查看")}>
+              <Button
+                type="text"
+                size="small"
+                icon={<EyeOutlined />}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleViewDocument(doc);
+                }}
+              />
+            </Tooltip>
             <Tooltip title={t("编辑")}>
               <Button
                 type="text"
@@ -1201,6 +1290,152 @@ export default function AdminDocumentsPage() {
           </Form.Item>
         </Form>
       </Modal>
+
+      <Drawer
+        title={viewDocument?.title || t("查看文档")}
+        width={760}
+        open={viewDocumentOpen}
+        onClose={closeViewDocument}
+        extra={
+          <Space>
+            {canManage && viewDocument && (
+              <Button
+                icon={<EditOutlined />}
+                onClick={() => {
+                  const doc = viewDocument;
+                  closeViewDocument();
+                  handleEditDocument(doc);
+                }}
+              >
+                {t("编辑")}
+              </Button>
+            )}
+            <Button onClick={closeViewDocument}>{t("关闭")}</Button>
+          </Space>
+        }
+      >
+        {viewDocumentLoading ? (
+          <Skeleton active paragraph={{ rows: 8 }} />
+        ) : viewDocument ? (
+          <>
+            <div className="admin-docs-view-markdown-content">
+              <ReactMarkdown
+                rehypePlugins={[rehypeSlug, rehypeHighlight]}
+                urlTransform={(url) =>
+                  url.startsWith("wiki:") ? url : defaultUrlTransform(url)
+                }
+                components={{
+                  a: ({ href, children }) => {
+                    if (href?.startsWith("wiki:doc/")) {
+                      const targetId = Number(href.slice("wiki:doc/".length));
+                      return (
+                        <a
+                          href={`#doc-${targetId}`}
+                          className="admin-docs-view-wiki-link"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            void openDocumentViewById(targetId);
+                          }}
+                        >
+                          {children}
+                        </a>
+                      );
+                    }
+                    if (href?.startsWith("wiki:new/")) {
+                      const targetTitle = decodeURIComponent(href.slice("wiki:new/".length));
+                      return (
+                        <a
+                          href="#"
+                          className="admin-docs-view-wiki-link admin-docs-view-wiki-link-broken"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            closeViewDocument();
+                            handleCreateDocument(targetTitle);
+                          }}
+                        >
+                          {children}
+                          <sup> {t("待创建")}</sup>
+                        </a>
+                      );
+                    }
+                    return (
+                      <a href={href} target="_blank" rel="noreferrer">
+                        {children}
+                      </a>
+                    );
+                  },
+                }}
+              >
+                {viewWikiMarkdown}
+              </ReactMarkdown>
+            </div>
+            <div className="admin-documents-wiki-relations">
+              <div>
+                <Typography.Text strong>{t("关联文档（出链）")}</Typography.Text>
+                <div className="admin-documents-wiki-relation-tags">
+                  {viewDocument.outgoing_links?.length ? (
+                    viewDocument.outgoing_links.map((link) => (
+                      <Tag
+                        key={link.target_doc_id}
+                        color="blue"
+                        style={{ cursor: "pointer" }}
+                        onClick={() => void openDocumentViewById(link.target_doc_id)}
+                      >
+                        → {link.target_title || `[[${link.link_text}]]`}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Typography.Text type="secondary">{t("暂无出链")}</Typography.Text>
+                  )}
+                </div>
+              </div>
+              <div>
+                <Typography.Text strong>{t("反向链接（被引用）")}</Typography.Text>
+                <div className="admin-documents-wiki-relation-tags">
+                  {viewDocument.backlinks?.length ? (
+                    viewDocument.backlinks.map((link) => (
+                      <Tag
+                        key={link.source_doc_id}
+                        color="purple"
+                        style={{ cursor: "pointer" }}
+                        onClick={() => void openDocumentViewById(link.source_doc_id)}
+                      >
+                        ← {link.source_title || `#${link.source_doc_id}`}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Typography.Text type="secondary">{t("暂无反向链接")}</Typography.Text>
+                  )}
+                </div>
+              </div>
+              {viewGraph && viewGraph.nodes.length > 1 && (
+                <div>
+                  <Typography.Text strong>{t("1 跳关系图")}</Typography.Text>
+                  <div className="admin-documents-wiki-relation-tags">
+                    {viewGraph.nodes.slice(1).map((node) => (
+                      <Tag
+                        key={node.id}
+                        color={node.relation === "outgoing" ? "cyan" : "geekblue"}
+                        style={{ cursor: "pointer" }}
+                        onClick={() => void openDocumentViewById(node.id)}
+                      >
+                        {node.relation === "outgoing"
+                          ? "→"
+                          : node.relation === "backlink"
+                            ? "←"
+                            : "↔"}{" "}
+                        {node.title}
+                      </Tag>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <Empty description={t("未找到文档")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        )}
+      </Drawer>
 
       <Drawer
         title={editingDocumentId ? t("编辑文档") : t("新建文档")}
