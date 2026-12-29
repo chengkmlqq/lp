@@ -542,6 +542,12 @@ export default function AdminDocumentsPage() {
     setKeywordInput(value);
   };
 
+  const countChapterDocuments = (chapter: DocumentChapterTreeItem): number => {
+    const direct = chapter.documents?.length || 0;
+    const children = chapter.children || [];
+    return direct + children.reduce((sum, child) => sum + countChapterDocuments(child), 0);
+  };
+
   const convertToTreeData = (chapters: DocumentChapterTreeItem[]): DataNode[] => {
     return chapters.map((chapter) => ({
       key: `chapter-${chapter.id}`,
@@ -550,7 +556,7 @@ export default function AdminDocumentsPage() {
           <FolderOutlined />
           <span>{chapter.name}</span>
           <span style={{ color: "#999", fontSize: "12px" }}>
-            ({chapter.documents?.length || 0})
+            ({countChapterDocuments(chapter)})
           </span>
         </Space>
       ),
