@@ -36,6 +36,7 @@ import type { ColumnsType } from "antd/es/table";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { readApiError } from "@/lib/api";
 import { DESKTOP_MODE } from "@/lib/desktop";
@@ -183,6 +184,30 @@ export function AtpModelDetailTab({
 
   const asset = assetQuery.data;
   const files = useMemo(() => filesQuery.data?.items ?? [], [filesQuery.data?.items]);
+
+  // 全局智能助手页面上下文：当前 ATP 模型详情
+  useAssistantPageContext({
+    page_title: "ATP 模型管理",
+    summary: asset
+      ? `正在查看 ATP 模型「${asset.name || asset.code}」（编码：${asset.code}，版本：${asset.version}，电压等级：${asset.voltage_level_label || asset.voltage_level || "-"}，塔型：${asset.tower_type_label || asset.tower_type || "-"}）`
+      : "ATP 模型详情",
+    data: asset
+      ? {
+          asset_id: asset.id,
+          code: asset.code,
+          name: asset.name,
+          version: asset.version,
+          status: asset.status,
+          publish_state: asset.publish_state,
+          voltage_level: asset.voltage_level_label || asset.voltage_level,
+          tower_type: asset.tower_type_label || asset.tower_type,
+          scene_type: asset.scene_type_label || asset.scene_type,
+          arrester_config: asset.arrester_config_label || asset.arrester_config,
+          test_status: asset.test_status,
+          description: asset.description,
+        }
+      : { asset_id: assetId },
+  });
 
   // ===== 版本历史（2026-11-10）：同维度组合的全部版本，含发布状态/描述/文件数 =====
   const versionsQuery = useQuery({

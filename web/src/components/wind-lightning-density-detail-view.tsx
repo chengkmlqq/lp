@@ -24,6 +24,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
@@ -214,6 +215,32 @@ export function WindLightningDensityDetailView({
   });
 
   const detail = detailQuery.data;
+
+  // 全局智能助手页面上下文：当前风电场雷电密度批次详情
+  useAssistantPageContext({
+    page_title: "风电场雷电密度",
+    summary: detail
+      ? `正在查看风电场雷电密度批次「${detail.batch_name || batchId}」（风电场：${detail.wind_farm_name || "-"}，状态：${detail.status}，风机数：${detail.turbine_count}，平均密度：${detail.overall_density ?? "-"}）`
+      : "风电场雷电密度批次详情",
+    data: detail
+      ? {
+          batch_id: detail.id,
+          batch_name: detail.batch_name,
+          wind_farm_name: detail.wind_farm_name,
+          status: detail.status,
+          progress: detail.progress,
+          turbine_count: detail.turbine_count,
+          total_records: detail.total_records,
+          valid_records: detail.valid_records,
+          data_years: detail.data_years,
+          density_standard: detail.density_standard,
+          overall_density: detail.overall_density,
+          peak_density: detail.peak_density,
+          area_km2: detail.area_km2,
+          error_message: detail.error_message,
+        }
+      : { batch_id: batchId },
+  });
 
   const cellsQuery = useQuery({
     queryKey: ["wind-lightning-density-cells", batchId, cellPage, cellPageSize],

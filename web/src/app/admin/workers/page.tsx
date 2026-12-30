@@ -45,6 +45,7 @@ import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { readApiError } from "@/lib/api";
 import { getTaskDisplayName } from "@/lib/celery-task-display";
@@ -487,6 +488,18 @@ export default function AdminWorkersPage() {
     },
     [detailTabs, activeTabKey],
   );
+
+  // 全局智能助手页面上下文：Worker 监控
+  const activeWorkerTab = detailTabs.find((tab) => tab.key === activeTabKey) ?? null;
+  useAssistantPageContext({
+    page_title: "Worker 监控",
+    summary: activeWorkerTab
+      ? `正在查看 Worker「${activeWorkerTab.key}」的任务明细`
+      : `Worker 监控页面，共 ${overviewQuery.data?.workers?.length ?? 0} 个 Worker，可查看在线状态、队列与任务明细`,
+    data: activeWorkerTab
+      ? { worker: activeWorkerTab.key }
+      : { worker_count: overviewQuery.data?.workers?.length ?? 0 },
+  });
 
   const handleWorkerSearch = useCallback(() => {
     setWorkerKeyword(pendingWorkerKeyword);

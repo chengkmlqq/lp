@@ -48,6 +48,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { Card } from "@/components/ui-antd";
 import { ElevationBackfillHistoryTable } from "@/components/elevation-backfill-history";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
@@ -276,6 +277,8 @@ export default function ElevationRecordsPage() {
   // 动态详情 Tab（参照 lightning-distribution LP-264 的 detailTabs 机制）
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的业务记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<Record<string, ElevationFileRecordSummary>>({});
 
   // Fetch file records
   const { data: recordsData, isLoading, isFetching: recordsFetching } = useQuery<FileRecordListResponse>({
@@ -663,6 +666,7 @@ export default function ElevationRecordsPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: record }));
     setActiveTabKey(key);
   }, []);
 
@@ -674,11 +678,41 @@ export default function ElevationRecordsPage() {
     const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
     const next = detailTabs.filter((tab) => tab.key !== key);
     setDetailTabs(next);
+    setDetailRecordMap((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
     if (activeTabKey === key) {
       const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
       setActiveTabKey(fallback);
     }
   }, [detailTabs, activeTabKey]);
+
+  // 全局智能助手页面上下文：当前查看的高程文件记录
+  const activeRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "高程数据管理",
+    summary: activeRecord
+      ? `正在查看高程文件「${activeRecord.file_name}」（格式：${activeRecord.file_format}，分辨率：${activeRecord.resolution_m ?? "-"} m，状态：${activeRecord.status}，关联线路数：${activeRecord.linked_line_count}）`
+      : "高程数据管理页面，可上传、查看高程文件及其回填线路与地形瓦片",
+    data: activeRecord
+      ? {
+          record_id: activeRecord.id,
+          file_name: activeRecord.file_name,
+          file_format: activeRecord.file_format,
+          resolution_m: activeRecord.resolution_m,
+          status: activeRecord.status,
+          data_source_type: activeRecord.data_source_type,
+          linked_line_count: activeRecord.linked_line_count,
+          sample_count: activeRecord.sample_count,
+          analysis_status: activeRecord.analysis_status,
+          terrain_status: activeRecord.terrain_status,
+          notes: activeRecord.notes,
+        }
+      : null,
+  });
 
   const handleKeywordChange = (value: string) => {
     setKeywordInput(value);

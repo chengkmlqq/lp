@@ -32,6 +32,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -168,6 +169,24 @@ export default function AdminRolesPage() {
 
   const roles = useMemo(() => rolesQuery.data?.roles ?? [], [rolesQuery.data?.roles]);
   const menus = useMemo(() => rolesQuery.data?.menus ?? [], [rolesQuery.data?.menus]);
+
+  // 全局智能助手页面上下文：角色管理
+  const activeRole = editingRole ?? editingPermissionRole;
+  useAssistantPageContext({
+    page_title: "角色管理",
+    summary: activeRole
+      ? `正在查看角色「${activeRole.name}」（编码：${activeRole.code}，权限数：${activeRole.permission_codes.length}，菜单数：${activeRole.menu_ids.length}）`
+      : `角色管理页面，共 ${roles.length} 个角色，可管理角色及其权限与菜单`,
+    data: activeRole
+      ? {
+          role_id: activeRole.id,
+          code: activeRole.code,
+          name: activeRole.name,
+          permission_codes: activeRole.permission_codes,
+          menu_ids: activeRole.menu_ids,
+        }
+      : { total: roles.length },
+  });
 
   const refreshData = async () => {
     await queryClient.refetchQueries({ queryKey: ["admin.roles"] });

@@ -24,6 +24,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
@@ -474,6 +475,30 @@ export function WindDataPrepDetailView(props: {
   });
   const detail = detailQuery.data;
   const completed = detail?.status === "completed";
+
+  // 全局智能助手页面上下文：当前风电场数据准备批次详情
+  useAssistantPageContext({
+    page_title: "风电场数据准备",
+    summary: detail
+      ? `正在查看风电场数据准备批次「${detail.name || batchId}」（风电场：${detail.wind_farm_name || "-"}，状态：${detail.status}，风机数：${detail.turbine_count}，数据年数：${detail.data_years}）`
+      : "风电场数据准备批次详情",
+    data: detail
+      ? {
+          batch_id: detail.id,
+          name: detail.name,
+          wind_farm_name: detail.wind_farm_name,
+          status: detail.status,
+          progress: detail.progress,
+          turbine_count: detail.turbine_count,
+          data_years: detail.data_years,
+          terrain_mode: detail.terrain_mode,
+          lightning_total: detail.lightning_total,
+          lightning_valid: detail.lightning_valid,
+          lightning_in_scope: detail.lightning_in_scope,
+          error_message: detail.error_message,
+        }
+      : { batch_id: batchId },
+  });
 
   const turbineQuery = useQuery({
     queryKey: ["wind-data-prep-detail", batchId, "turbines", turbinePage, turbinePageSize],

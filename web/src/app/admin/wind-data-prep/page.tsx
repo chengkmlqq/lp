@@ -51,6 +51,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { WindDataPrepDetailView } from "@/components/wind-data-prep-detail-view";
 import { WindModelMappingPanel } from "@/components/wind-model-mapping";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
@@ -282,6 +283,32 @@ export default function WindDataPrepListPage() {
     },
     [closeDetailTab],
   );
+
+  // 全局智能助手页面上下文：当前查看的风电场数据准备批次
+  const activeTab = detailTabsData.find((tab) => tab.key === activeTabKey) ?? null;
+  const activeRecord = activeTab ? records.find((item) => item.id === activeTab.key) ?? null : null;
+  useAssistantPageContext({
+    page_title: "风电场数据准备",
+    summary: activeTab
+      ? `正在查看风电场数据准备批次「${activeRecord?.name || activeTab.title}」（风电场：${activeRecord?.wind_farm_name || "-"}，状态：${activeRecord?.status ?? "-"}，风机数：${activeRecord?.turbine_count ?? "-"}，数据年数：${activeRecord?.data_years ?? "-"}）`
+      : "风电场数据准备页面，可创建、查看风电场数据准备批次及其网格与雷电数据",
+    data: activeTab
+      ? {
+          batch_id: activeTab.key,
+          name: activeRecord?.name ?? activeTab.title,
+          wind_farm_name: activeRecord?.wind_farm_name,
+          status: activeRecord?.status,
+          progress: activeRecord?.progress,
+          turbine_count: activeRecord?.turbine_count,
+          data_years: activeRecord?.data_years,
+          terrain_mode: activeRecord?.terrain_mode,
+          lightning_total: activeRecord?.lightning_total,
+          lightning_valid: activeRecord?.lightning_valid,
+          lightning_in_scope: activeRecord?.lightning_in_scope,
+          error_message: activeRecord?.error_message,
+        }
+      : null,
+  });
 
   const detailTabs = useMemo<NonNullable<TabsProps["items"]>>(
     () =>

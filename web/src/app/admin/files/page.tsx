@@ -36,6 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import { useI18n, translatePlainText } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { resolveFilesUploadDisabledReason } from "@/lib/files-upload";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
@@ -141,6 +142,17 @@ export default function AdminFilesPage() {
   });
 
   const activeMountCode = filesQuery.data?.current_mount.code ?? "";
+
+  // 全局智能助手页面上下文：文件管理
+  useAssistantPageContext({
+    page_title: "文件管理",
+    summary: `文件管理页面，当前目录「${filesQuery.data?.current_path ?? currentPath}」（存储挂载：${activeMountCode || "-"}，共 ${filesQuery.data?.total ?? 0} 项）`,
+    data: {
+      mount_code: activeMountCode || null,
+      current_path: filesQuery.data?.current_path ?? currentPath,
+      total: filesQuery.data?.total ?? 0,
+    },
+  });
 
   const refreshCurrentPath = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: [filesPath] });

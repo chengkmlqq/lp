@@ -39,6 +39,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -698,6 +699,25 @@ export default function AdminSystemParamsPage() {
     return rawItems;
   }, [listQuery.data?.total, paginationCurrent, paginationPageSize, rawItems]);
   const listError = listQuery.error instanceof Error ? listQuery.error.message : "";
+
+  // 全局智能助手页面上下文：系统参数管理
+  useAssistantPageContext({
+    page_title: "系统参数管理",
+    summary: editingItem
+      ? `正在编辑系统参数「${editingItem.param_name}」（键：${editingItem.param_key}，状态：${editingItem.status}）`
+      : `系统参数管理页面，共 ${listQuery.data?.total ?? items.length} 个参数，可管理参数分类与参数值`,
+    data: editingItem
+      ? {
+          param_id: editingItem.id,
+          param_key: editingItem.param_key,
+          param_name: editingItem.param_name,
+          status: editingItem.status,
+          is_encrypted: editingItem.is_encrypted,
+          category_id: editingItem.category_id,
+          description: editingItem.description,
+        }
+      : { total: listQuery.data?.total ?? items.length, selected_category_id: selectedCategoryId },
+  });
 
   useToastFeedback({
     errorMessage: error || listError,

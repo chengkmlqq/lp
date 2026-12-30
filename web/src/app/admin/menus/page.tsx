@@ -37,6 +37,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { IconPicker } from "@/components/icon-picker";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
@@ -361,6 +362,26 @@ export default function AdminMenusPage() {
     () => menus.find((menu) => menu.id === editingMenuId) ?? null,
     [editingMenuId, menus],
   );
+
+  // 全局智能助手页面上下文：菜单管理
+  useAssistantPageContext({
+    page_title: "菜单管理",
+    summary: editingMenu
+      ? `正在编辑菜单「${editingMenu.name}」（编码：${editingMenu.code}，路径：${editingMenu.path || "-"}，状态：${editingMenu.status}）`
+      : `菜单管理页面，共 ${menus.length} 个菜单，可管理菜单结构、路由与权限标识`,
+    data: editingMenu
+      ? {
+          menu_id: editingMenu.id,
+          code: editingMenu.code,
+          name: editingMenu.name,
+          path: editingMenu.path,
+          parent_id: editingMenu.parent_id,
+          type: editingMenu.type,
+          status: editingMenu.status,
+          permission_code: editingMenu.permission_code,
+        }
+      : { total: menus.length, selected_tree_key: selectedTreeKey },
+  });
 
   useTopicSubscription(
     "admin.menus",

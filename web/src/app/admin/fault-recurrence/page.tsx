@@ -26,6 +26,7 @@ import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { Card } from "@/components/ui-antd";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { getApiBaseUrl, readApiError } from "@/lib/api";
@@ -105,6 +106,8 @@ export default function AdminFaultRecurrencePage() {
   const [uploadError, setUploadError] = useState("");
   const [resultTabs, setResultTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>("");
+  // 结果 Tab 对应的复现结果（供全局智能助手读取当前查看的数据）
+  const [resultMap, setResultMap] = useState<Record<string, FaultRecurrenceAnalyzeResponse>>({});
   const [error, setError] = useState("");
   const [messageApi, contextHolder] = message.useMessage();
 
@@ -163,6 +166,7 @@ export default function AdminFaultRecurrencePage() {
           ),
         },
       ]);
+      setResultMap((prev) => ({ ...prev, [tabKey]: payload }));
       setActiveTabKey(tabKey);
       setError("");
       messageApi.success(t("故障复现计算完成"));
@@ -256,6 +260,12 @@ export default function AdminFaultRecurrencePage() {
     const removedIndex = resultTabs.findIndex((tab) => tab.key === key);
     const next = resultTabs.filter((tab) => tab.key !== key);
     setResultTabs(next);
+    setResultMap((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
     if (activeTabKey === key) {
       const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? "";
       setActiveTabKey(fallback);
@@ -265,8 +275,34 @@ export default function AdminFaultRecurrencePage() {
   const handleReset = () => {
     setError("");
     setResultTabs([]);
+    setResultMap({});
     setActiveTabKey("");
   };
+
+  // 全局智能助手页面上下文：当前查看的故障复现结果
+  const activeResult = resultMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "故障复现",
+    summary: activeResult
+      ? `正在查看故障复现结果「${activeResult.source_file_name || activeResult.curve_label}」（曲线：${activeResult.curve_label}，雷击模式：${activeResult.stroke_label}，耐雷水平：${activeResult.withstand_level_ka} kA，结论：${activeResult.result.status === "no_need" ? "无需复现" : "已匹配"}）`
+      : "故障复现页面，可上传基础数据文件并计算故障复现结果",
+    data: activeResult
+      ? {
+          source_file_name: activeResult.source_file_name,
+          curve_no: activeResult.curve_no,
+          curve_label: activeResult.curve_label,
+          stroke_mode: activeResult.stroke_mode,
+          stroke_label: activeResult.stroke_label,
+          withstand_level_ka: activeResult.withstand_level_ka,
+          point_count: activeResult.point_count,
+          result_status: activeResult.result.status,
+          result_message: activeResult.result.message,
+          head_time_us: activeResult.result.head_time_us,
+          tail_time_us: activeResult.result.tail_time_us,
+          probability_density: activeResult.result.probability_density,
+        }
+      : null,
+  });
 
   if (initializing) {
     return (

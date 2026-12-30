@@ -38,6 +38,7 @@ import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { getApiBaseUrl, readApiError } from "@/lib/api";
@@ -170,6 +171,27 @@ export default function AdminPowerLineTowersPage() {
   });
 
   const towers = useMemo(() => towersQuery.data?.items ?? [], [towersQuery.data?.items]);
+
+  // 全局智能助手页面上下文：当前线路及其杆塔
+  useAssistantPageContext({
+    page_title: "杆塔管理",
+    summary: lineDetail
+      ? `正在查看线路「${lineDetail.name || lineDetail.code}」的杆塔列表（编码：${lineDetail.code}，共 ${towers.length} 基杆塔）`
+      : "杆塔管理页面，可查看、导入线路杆塔及其明细",
+    data: {
+      line_id: lineId,
+      line_code: lineDetail?.code,
+      line_name: lineDetail?.name,
+      tower_count: towers.length,
+      selected_tower: selectedTowerForDetail
+        ? {
+            tower_id: selectedTowerForDetail.id,
+            tower_no: selectedTowerForDetail.tower_no,
+            tower_type: selectedTowerForDetail.tower_type,
+          }
+        : null,
+    },
+  });
 
   const handleSearch = () => {
     // 输入框当前值同步为「已生效」关键词后，与分页/nonce 一起构成新 queryKey：

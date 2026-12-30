@@ -38,6 +38,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -543,6 +544,36 @@ export default function AdminDimensionsPage() {
     return rawItems;
   }, [listQuery.data?.total, paginationCurrent, paginationPageSize, rawItems]);
   const listError = listQuery.error instanceof Error ? listQuery.error.message : "";
+
+  // 全局智能助手页面上下文：维度管理
+  const selectedTypeNode = selectedTypeId ? findType(typeTreeQuery.data ?? [], selectedTypeId) : null;
+  useAssistantPageContext({
+    page_title: "维度管理",
+    summary: editingDimension
+      ? `正在编辑维度项「${editingDimension.name}」（编码：${editingDimension.code}，类型：${editingDimension.type_name || editingDimension.dimension_type}）`
+      : selectedTypeNode
+        ? `正在查看维度类型「${selectedTypeNode.name}」（编码：${selectedTypeNode.code}，共 ${items.length} 个维度项）`
+        : `维度管理页面，共 ${items.length} 个维度项，可管理维度类型与维度项`,
+    data: editingDimension
+      ? {
+          dimension_id: editingDimension.id,
+          code: editingDimension.code,
+          name: editingDimension.name,
+          dimension_type: editingDimension.dimension_type,
+          type_id: editingDimension.type_id,
+          type_name: editingDimension.type_name,
+          is_enabled: editingDimension.is_enabled,
+          description: editingDimension.description,
+        }
+      : selectedTypeNode
+        ? {
+            type_id: selectedTypeNode.id,
+            code: selectedTypeNode.code,
+            name: selectedTypeNode.name,
+            item_count: items.length,
+          }
+        : { total: items.length },
+  });
 
   useToastFeedback({
     errorMessage: error || listError,

@@ -36,6 +36,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -196,6 +197,24 @@ export default function AdminUsersPage() {
   );
 
   const users = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data?.items]);
+
+  // 全局智能助手页面上下文：用户管理
+  const activeUser = editingUser ?? assigningRolesUser ?? resetPasswordTarget;
+  useAssistantPageContext({
+    page_title: "用户管理",
+    summary: activeUser
+      ? `正在查看用户「${activeUser.username}」（用户 ID：${activeUser.id}，状态：${activeUser.status}，角色：${activeUser.role_codes.join("、") || "-"}）`
+      : `用户管理页面，共 ${usersQuery.data?.total ?? users.length} 个用户，可管理用户账号、角色与状态`,
+    data: activeUser
+      ? {
+          user_id: activeUser.id,
+          username: activeUser.username,
+          email: activeUser.email,
+          status: activeUser.status,
+          role_codes: activeUser.role_codes,
+        }
+      : { total: usersQuery.data?.total ?? users.length },
+  });
   const roles = useMemo<RoleItem[]>(() => {
     if (canReadRoles) return rolesQuery.data?.items ?? [];
     return Array.from(new Set(users.flatMap((item) => item.role_codes))).map((code, index) => ({

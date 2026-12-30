@@ -24,6 +24,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
@@ -116,6 +117,29 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
   });
 
   const detail = detailQuery.data;
+
+  // 全局智能助手页面上下文：当前风机计算任务详情
+  useAssistantPageContext({
+    page_title: "风机雷击风险评估",
+    summary: detail
+      ? `正在查看风机计算任务「${detail.name || jobId}」（状态：${detail.status}，轮毂高度：${detail.hub_height} m，平均失效概率：${detail.mean_failure_rate ?? "-"}）`
+      : "风机计算任务详情",
+    data: detail
+      ? {
+          job_id: detail.id,
+          name: detail.name,
+          status: detail.status,
+          progress: detail.progress,
+          hub_height: detail.hub_height,
+          blade_length: detail.blade_length,
+          start_current: detail.start_current,
+          mean_failure_rate: detail.mean_failure_rate,
+          min_failure_rate: detail.min_failure_rate,
+          max_failure_rate: detail.max_failure_rate,
+          error_message: detail.error_message,
+        }
+      : { job_id: jobId },
+  });
 
   // 3D 预览复用的逐角度失效率数据：与逐角度结果 Tab 同源，不新增接口。
   const ratePoints = useMemo<WindTurbineRatePoint[]>(

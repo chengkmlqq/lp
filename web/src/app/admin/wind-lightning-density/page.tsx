@@ -46,6 +46,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { WindLightningDensityDetailView } from "@/components/wind-lightning-density-detail-view";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { useI18n } from "@/lib/i18n";
@@ -334,6 +335,34 @@ export default function WindLightningDensityListPage() {
     },
     [closeDetailTab],
   );
+
+  // 全局智能助手页面上下文：当前查看的风电场雷电密度批次
+  const activeTab = detailTabsData.find((tab) => tab.key === activeTabKey) ?? null;
+  const activeRecord = activeTab ? records.find((item) => item.id === activeTab.key) ?? null : null;
+  useAssistantPageContext({
+    page_title: "风电场雷电密度",
+    summary: activeTab
+      ? `正在查看风电场雷电密度批次「${activeRecord?.batch_name || activeTab.title}」（风电场：${activeRecord?.wind_farm_name || "-"}，状态：${activeRecord?.status ?? "-"}，风机数：${activeRecord?.turbine_count ?? "-"}，平均密度：${activeRecord?.overall_density ?? "-"}）`
+      : "风电场雷电密度页面，可创建、查看风电场雷电密度批次及其网格密度结果",
+    data: activeTab
+      ? {
+          batch_id: activeTab.key,
+          batch_name: activeRecord?.batch_name ?? activeTab.title,
+          wind_farm_name: activeRecord?.wind_farm_name,
+          status: activeRecord?.status,
+          progress: activeRecord?.progress,
+          turbine_count: activeRecord?.turbine_count,
+          total_records: activeRecord?.total_records,
+          valid_records: activeRecord?.valid_records,
+          data_years: activeRecord?.data_years,
+          density_standard: activeRecord?.density_standard,
+          overall_density: activeRecord?.overall_density,
+          peak_density: activeRecord?.peak_density,
+          area_km2: activeRecord?.area_km2,
+          error_message: activeRecord?.error_message,
+        }
+      : null,
+  });
 
   const detailTabs = useMemo<NonNullable<TabsProps["items"]>>(
     () =>

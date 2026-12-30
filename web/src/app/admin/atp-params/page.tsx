@@ -56,6 +56,7 @@ import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagin
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { readApiError } from "@/lib/api";
 
@@ -405,6 +406,25 @@ export default function AtpParamsPage() {
   const [trialResultKeyword, setTrialResultKeyword] = useState("");
   const [trialResultActiveTab, setTrialResultActiveTab] = useState<string | undefined>(undefined);
   const [trialResultPages, setTrialResultPages] = useState<Record<string, { current: number; pageSize: number }>>({});
+
+  // 全局智能助手页面上下文：ATP 参数定义管理
+  const activeDefinition = detailOpen ? detail : editing;
+  useAssistantPageContext({
+    page_title: "ATP 参数管理",
+    summary: activeDefinition
+      ? `正在查看 ATP 参数「${activeDefinition.name || activeDefinition.code}」（编码：${activeDefinition.code}，来源类型：${activeDefinition.source_type}）`
+      : "ATP 参数管理页面，可管理参数注册表（线路绑定 / 脚本 / 常量）并试算参数值",
+    data: activeDefinition
+      ? {
+          definition_id: activeDefinition.id,
+          code: activeDefinition.code,
+          name: activeDefinition.name,
+          source_type: activeDefinition.source_type,
+          unit: activeDefinition.unit,
+          description: activeDefinition.description,
+        }
+      : null,
+  });
 
   /** 关键字过滤：按 code / 名称 / 试算值匹配。 */
   const filterTrialItems = (items: ResolvedParam[], keyword: string): ResolvedParam[] => {

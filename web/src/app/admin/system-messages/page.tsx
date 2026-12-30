@@ -34,6 +34,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { readApiError } from "@/lib/api";
 import type { SystemMessageListResponse, SystemMessageSummary, SystemMessageType } from "@/types/auth";
@@ -532,6 +533,28 @@ export default function AdminSystemMessagesPage() {
   });
 
   const messages = useMemo(() => listQuery.data?.items ?? [], [listQuery.data?.items]);
+
+  // 全局智能助手页面上下文：系统消息
+  useAssistantPageContext({
+    page_title: "系统消息",
+    summary: detailMessage
+      ? `正在查看系统消息「${detailMessage.title}」（类型：${MESSAGE_TYPE_LABELS[detailMessage.message_type]}，${detailMessage.is_read ? "已读" : "未读"}）`
+      : `系统消息页面，共 ${listQuery.data?.total ?? messages.length} 条消息，未读 ${listQuery.data?.unread_count ?? 0} 条`,
+    data: detailMessage
+      ? {
+          message_id: detailMessage.id,
+          title: detailMessage.title,
+          message_type: detailMessage.message_type,
+          is_read: detailMessage.is_read,
+          target_user_id: detailMessage.target_user_id,
+          created_at: detailMessage.created_at,
+          link_url: detailMessage.link_url,
+        }
+      : {
+          total: listQuery.data?.total ?? messages.length,
+          unread_count: listQuery.data?.unread_count ?? 0,
+        },
+  });
 
   // 与线路管理页一致：用列表面板 padding-box 底边推导表体高度，
   // 分页器钉在面板底部，表体内部滚动，避免整页出现多余纵向滚动条

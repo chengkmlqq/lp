@@ -5,6 +5,7 @@ import { Button, Space, Typography } from "antd";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { Card } from "@/components/ui-antd";
 import { LightningCurrentBackfillHistoryTable } from "@/components/lightning-current-backfill-history";
@@ -14,6 +15,11 @@ export default function AdminLightningCurrentsBackfillHistoryPage() {
   const { user, initializing, hasPermission } = useAuth();
 
   const canRead = hasPermission("lightning.read") || hasPermission("lightning.manage");
+
+  useAssistantPageContext({
+    page_title: "雷电流回填记录",
+    summary: "雷电流幅值回填记录页面，展示各幅值记录的回填任务历史与结果",
+  });
 
   if (initializing) {
     return (

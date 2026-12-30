@@ -40,6 +40,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useI18n } from "@/lib/i18n";
 import {
   apiCreateSession,
@@ -169,6 +170,22 @@ export default function AiChatPage() {
   useEffect(() => {
     msgsRef.current = msgs;
   }, [msgs]);
+
+  // 全局智能助手页面上下文：智能问答
+  useAssistantPageContext({
+    page_title: "智能问答",
+    summary: activeSession
+      ? `正在查看智能问答会话「${activeSessionTitle || "未命名会话"}」（共 ${msgs.length} 条消息）`
+      : "智能问答页面，可基于知识库进行多轮对话问答",
+    data: activeSession
+      ? {
+          session_id: activeSession,
+          title: activeSessionTitle || null,
+          message_count: msgs.length,
+          model_id: modelId || null,
+        }
+      : { session_count: sessions.length },
+  });
 
   const scrollBottom = useCallback((force = false) => {
     if (force) autoFollowRef.current = true;

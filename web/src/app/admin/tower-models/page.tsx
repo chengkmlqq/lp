@@ -37,6 +37,7 @@ import { useI18n } from "@/lib/i18n";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -330,6 +331,23 @@ export default function AdminTowerModelsPage() {
   const totalItems = listData?.total ?? listItems.length;
   const paginationMaxPage = Math.max(1, Math.ceil(totalItems / paginationPageSize));
   const tableCurrentPage = Math.min(paginationCurrent, paginationMaxPage);
+
+  // 全局智能助手页面上下文：杆塔模型管理
+  useAssistantPageContext({
+    page_title: "杆塔模型管理",
+    summary: editingModel
+      ? `正在编辑杆塔模型「${editingModel.name || editingModel.code}」（编码：${editingModel.code}，塔型：${editingModel.tower_type}）`
+      : `杆塔模型管理页面，共 ${totalItems} 个杆塔模型，可管理杆塔模型及其图片`,
+    data: editingModel
+      ? {
+          model_id: editingModel.id,
+          code: editingModel.code,
+          name: editingModel.name,
+          tower_type: editingModel.tower_type,
+          description: editingModel.description,
+        }
+      : { total: totalItems },
+  });
 
   const refreshList = useCallback(async () => {
     await queryClient.invalidateQueries({

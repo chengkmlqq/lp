@@ -4,8 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Drawer, Empty, Input, Space, Tag, Tooltip, Typography } from "antd";
+import { Button, Input, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import {
+  CheckOutlined,
+  CloseOutlined,
+  CopyOutlined,
   FileTextOutlined,
   RobotOutlined,
   SendOutlined,
@@ -33,6 +36,22 @@ interface SelectionBubble {
   y: number;
 }
 
+/** 顶栏右上角的智能助手开关按钮（与系统消息、国际化切换同级）。 */
+export function AssistantHeaderButton() {
+  const { enabled, open, setOpen } = useAssistant();
+  if (!enabled) return null;
+  return (
+    <Tooltip title={open ? "收起智能助手（Alt+Q）" : "智能助手（Alt+Q）"}>
+      <Button
+        type={open ? "primary" : "text"}
+        icon={<RobotOutlined />}
+        aria-label="智能助手"
+        onClick={() => setOpen(!open)}
+      />
+    </Tooltip>
+  );
+}
+
 export default function GlobalAssistant() {
   const pathname = usePathname();
   const { user, fetchWithAuth } = useAuth();
@@ -50,8 +69,9 @@ export default function GlobalAssistant() {
   const [sending, setSending] = useState(false);
   const [selectedText, setSelectedText] = useState("");
   const [selectionBubble, setSelectionBubble] = useState<SelectionBubble | null>(null);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
 
   const { data: titleIndexData } = useQuery({
     queryKey: ["/api/v1/documents/titles"],
@@ -197,6 +217,16 @@ export default function GlobalAssistant() {
     setSending(false);
   }, []);
 
+  const copyMessage = useCallback(async (content: string, index: number) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedIndex(index);
+      window.setTimeout(() => setCopiedIndex((prev) => (prev === index ? null : prev)), 1500);
+    } catch {
+      // 忽略剪贴板写入失败
+    }
+  }, []);
+
   // 页面通过 ask() 触发的提问
   useEffect(() => {
     if (!pendingQuestion) return;
@@ -222,7 +252,7 @@ export default function GlobalAssistant() {
     if (!enabled) return;
     const onMouseUp = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest(".global-assistant-root, .global-assistant-drawer, .ant-drawer")) return;
+      if (target?.closest(".global-assistant-panel, .global-assistant-selection-bubble, .ant-drawer")) return;
       const selection = window.getSelection();
       const text = selection?.toString().trim() || "";
       if (!text || text.length > 200) {
@@ -252,7 +282,10 @@ export default function GlobalAssistant() {
 
   useEffect(() => {
     if (!open) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const container = messagesContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
   }, [messages, open]);
 
   if (!enabled) return null;
@@ -284,20 +317,7 @@ export default function GlobalAssistant() {
   ];
 
   return (
-    <div className="global-assistant-root">
-      {!open && (
-        <Tooltip title="智能助手（Alt+Q）" placement="left">
-          <Button
-            type="primary"
-            shape="circle"
-            size="large"
-            icon={<RobotOutlined />}
-            className="global-assistant-fab"
-            onClick={() => setOpen(true)}
-          />
-        </Tooltip>
-      )}
-
+    <>
       {selectionBubble && !open && (
         <Button
           type="primary"
@@ -317,119 +337,160 @@ export default function GlobalAssistant() {
         </Button>
       )}
 
-      <Drawer
-        title={
-          <Space size={8}>
-            <RobotOutlined />
-            <span>智能助手</span>
-          </Space>
-        }
-        placement="right"
-        width={420}
-        open={open}
-        onClose={() => setOpen(false)}
-        className="global-assistant-drawer"
-        extra={
-          <Link href="/admin/ai-chat" className="global-assistant-open-full">
-            在智能问答中打开
-          </Link>
-        }
-      >
-        <div className="global-assistant-body">
-          <div className="global-assistant-context">
-            <div className="global-assistant-context-row">
-              <FileTextOutlined />
-              <Typography.Text ellipsis={{ tooltip: effectiveContext.page_title }}>
-                {effectiveContext.page_title || "当前页面"}
-              </Typography.Text>
-            </div>
-            {effectiveContext.selected_text && (
-              <Tag
-                closable
-                color="blue"
-                onClose={(event) => {
-                  event.preventDefault();
-                  setSelectedText("");
-                }}
-              >
-                选中：{effectiveContext.selected_text.slice(0, 40)}
-                {effectiveContext.selected_text.length > 40 ? "…" : ""}
-              </Tag>
-            )}
-          </div>
-
-          <div className="global-assistant-quick-actions">
-            {quickActions.map((action) => (
+      {open && (
+        <aside className="global-assistant-panel">
+          <div className="global-assistant-panel-header">
+            <Space size={8}>
+              <RobotOutlined />
+              <span>智能助手</span>
+            </Space>
+            <Space size={8}>
+              <Link href="/admin/ai-chat" className="global-assistant-open-full">
+                在智能问答中打开
+              </Link>
               <Button
-                key={action.key}
+                type="text"
                 size="small"
-                onClick={() => void send(action.question)}
-                disabled={sending}
-              >
-                {action.label}
-              </Button>
-            ))}
-          </div>
-
-          <div className="global-assistant-messages">
-            {messages.length === 0 ? (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="选中页面文字或直接提问，我会结合当前页面与系统知识文档解答。"
+                icon={<CloseOutlined />}
+                aria-label="收起智能助手"
+                onClick={() => setOpen(false)}
               />
-            ) : (
-              messages.map((item, index) => (
-                <div
-                  key={`${item.role}-${index}`}
-                  className={`global-assistant-message global-assistant-message--${item.role}${item.error ? " is-error" : ""}`}
-                >
-                  {item.role === "assistant" ? (
-                    <MarkdownViewer
-                      text={item.content}
-                      streaming={item.streaming}
-                      docRefs={docRefs}
-                    />
-                  ) : (
-                    <div className="global-assistant-user-text">{item.content}</div>
-                  )}
-                </div>
-              ))
-            )}
-            <div ref={messagesEndRef} />
+            </Space>
           </div>
 
-          <div className="global-assistant-input">
-            <Input.TextArea
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-              autoSize={{ minRows: 2, maxRows: 5 }}
-              onPressEnter={(event) => {
-                if (!event.shiftKey) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <div className="global-assistant-input-actions">
-              {sending ? (
-                <Button icon={<StopOutlined />} onClick={stop}>
-                  停止
-                </Button>
-              ) : (
-                <Button
-                  type="primary"
-                  icon={<SendOutlined />}
-                  onClick={() => void send()}
-                  disabled={!input.trim()}
+          <div className="global-assistant-body">
+            <div className="global-assistant-context">
+              <div className="global-assistant-context-row">
+                <FileTextOutlined />
+                <Typography.Text ellipsis={{ tooltip: effectiveContext.page_title }}>
+                  {effectiveContext.page_title || "当前页面"}
+                </Typography.Text>
+              </div>
+              {effectiveContext.selected_text && (
+                <Tag
+                  closable
+                  color="blue"
+                  onClose={(event) => {
+                    event.preventDefault();
+                    setSelectedText("");
+                  }}
                 >
-                  发送
-                </Button>
+                  选中：{effectiveContext.selected_text.slice(0, 40)}
+                  {effectiveContext.selected_text.length > 40 ? "…" : ""}
+                </Tag>
               )}
             </div>
+
+            <div className="global-assistant-quick-actions">
+              {quickActions.map((action) => (
+                <Button
+                  key={action.key}
+                  size="small"
+                  onClick={() => void send(action.question)}
+                  disabled={sending}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
+
+            <div className="global-assistant-messages" ref={messagesContainerRef}>
+              {messages.length === 0 ? (
+                <div className="ai-chat-welcome">
+                  <div className="ai-chat-welcome-icon">
+                    <RobotOutlined />
+                  </div>
+                  <h2>智能助手</h2>
+                  <p>选中页面文字或直接提问，我会结合当前页面与系统知识文档解答。</p>
+                </div>
+              ) : (
+                <div className="ai-chat-message-list">
+                  {messages.map((item, index) => (
+                    <div
+                      key={`${item.role}-${index}`}
+                      className={`ai-chat-msg-row ${item.role === "user" ? "is-user" : "is-assistant"}`}
+                    >
+                      {item.role === "assistant" && (
+                        <div className="ai-chat-avatar">
+                          <RobotOutlined />
+                        </div>
+                      )}
+                      <div className={`ai-chat-bubble ${item.role === "user" ? "is-user" : "is-assistant"}`}>
+                        {item.role === "user" ? (
+                          <div className="ai-chat-user-text">{item.content}</div>
+                        ) : item.error ? (
+                          <div className="ai-chat-error">
+                            <span>{item.content || "回答生成失败"}</span>
+                          </div>
+                        ) : item.content ? (
+                          <>
+                            <MarkdownViewer
+                              text={item.content}
+                              streaming={item.streaming}
+                              docRefs={docRefs}
+                            />
+                            {!item.streaming && (
+                              <div className="ai-chat-msg-actions">
+                                <Tooltip title={copiedIndex === index ? "已复制" : "复制"}>
+                                  <Button
+                                    type="text"
+                                    size="small"
+                                    icon={copiedIndex === index ? <CheckOutlined /> : <CopyOutlined />}
+                                    onClick={() => void copyMessage(item.content, index)}
+                                  />
+                                </Tooltip>
+                              </div>
+                            )}
+                          </>
+                        ) : item.streaming ? (
+                          <div className="ai-chat-typing">
+                            <Spin size="small" /> 正在思考…
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="global-assistant-input">
+              <div className="ai-chat-input-box">
+                <Input.TextArea
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  placeholder="输入问题，Enter 发送，Shift+Enter 换行"
+                  autoSize={{ minRows: 1, maxRows: 5 }}
+                  variant="borderless"
+                  onPressEnter={(event) => {
+                    if (!event.shiftKey) {
+                      event.preventDefault();
+                      void send();
+                    }
+                  }}
+                />
+                <div className="ai-chat-input-actions">
+                  <div className="ai-chat-input-left" />
+                  {sending ? (
+                    <Button danger icon={<StopOutlined />} onClick={stop}>
+                      停止
+                    </Button>
+                  ) : (
+                    <Button
+                      type="primary"
+                      icon={<SendOutlined />}
+                      onClick={() => void send()}
+                      disabled={!input.trim()}
+                    >
+                      发送
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-      </Drawer>
-    </div>
+        </aside>
+      )}
+    </>
   );
 }

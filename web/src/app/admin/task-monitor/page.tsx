@@ -32,6 +32,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
@@ -243,6 +244,19 @@ export default function AdminTaskMonitorPage() {
   });
 
   const overviewData = overviewQuery.data;
+
+  // 全局智能助手页面上下文：任务监控
+  useAssistantPageContext({
+    page_title: "任务监控",
+    summary: `任务监控页面，当前共 ${overviewData?.total ?? 0} 条任务，可查看 Celery 任务状态、队列与执行日志`,
+    data: {
+      total: overviewData?.total ?? 0,
+      queue_pending_total: overviewData?.queue_pending_total ?? 0,
+      keyword: taskKeyword || null,
+      state: taskState || null,
+      selected_task_ids: selectedTaskIds,
+    },
+  });
 
   // 自动刷新：纯前端定时触发 refetch，不改变请求口径；0 表示关闭。
   const { refetch: refetchOverview } = overviewQuery;

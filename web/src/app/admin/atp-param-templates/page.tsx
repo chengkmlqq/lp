@@ -53,6 +53,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { readApiError } from "@/lib/api";
 
 type TreeNodeData = {
@@ -417,6 +418,40 @@ export default function AtpParamTemplatesPage() {
 
   const selectedNode = selectedKey ? nodeMap.get(selectedKey) : undefined;
   const detailReady = Boolean(detail && selectedNode?.rule_id === detail.id);
+
+  // 全局智能助手页面上下文：当前选中的参数模板节点
+  useAssistantPageContext({
+    page_title: "ATP 参数模板",
+    summary: selectedNode
+      ? `正在查看参数模板节点「${selectedNode.label}」（类型：${selectedNode.node_type}，槽位：本级 ${selectedNode.defined_slots} / 生效 ${selectedNode.effective_slots}）`
+      : "ATP 参数模板页面，可管理参数模板继承树、槽位定义与试算",
+    data: selectedNode
+      ? {
+          node_key: selectedNode.key,
+          label: selectedNode.label,
+          node_type: selectedNode.node_type,
+          rule_id: selectedNode.rule_id,
+          defined_slots: selectedNode.defined_slots,
+          effective_slots: selectedNode.effective_slots,
+          status: selectedNode.status,
+          inherited_from: selectedNode.inherited_from,
+          dimensions: selectedNode.dimensions ?? null,
+          template: detailReady && detail
+            ? {
+                id: detail.id,
+                name: detail.name,
+                tower_type: detail.tower_type,
+                voltage_level: detail.voltage_level,
+                circuit_count: detail.circuit_count,
+                scene_type: detail.scene_type,
+                arrester_config: detail.arrester_config,
+                priority: detail.priority,
+                enabled: detail.enabled,
+              }
+            : null,
+        }
+      : null,
+  });
   const pathNodes = useMemo(
     () => (tree?.root && selectedKey ? findNodePath(tree.root, selectedKey) : []),
     [tree, selectedKey],

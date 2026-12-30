@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
@@ -201,6 +202,16 @@ export default function AdminSyslogPage() {
 
   const logs = useMemo(() => logsQuery.data?.items ?? [], [logsQuery.data?.items]);
   const total = logsQuery.data?.total ?? 0;
+
+  // 全局智能助手页面上下文：系统日志
+  useAssistantPageContext({
+    page_title: "系统日志",
+    summary: `系统日志页面，共 ${total} 条审计日志，可按动作、用户、时间范围筛选查看`,
+    data: {
+      total,
+      filters: filters as Record<string, unknown>,
+    },
+  });
   const queryError = useMemo<ApiError | null>(() => logsQuery.error instanceof Error ? new ApiError(logsQuery.error.message) : null, [logsQuery.error]);
   const apiError = error || queryError;
   const currentPage = Math.floor(offset / pageSize) + 1;

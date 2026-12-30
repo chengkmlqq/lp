@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Input, Typography } from "antd";
 import { SearchOutlined } from "@ant-design/icons";
 import { useI18n } from "@/lib/i18n";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { ICON_CATEGORIES, resolveIcon } from "@/lib/icon-registry";
 
 const { Title } = Typography;
@@ -24,6 +25,13 @@ export default function AdminIconsPage() {
       ),
     })).filter((cat) => cat.icons.length > 0);
   }, [search]);
+
+  // 全局智能助手页面上下文：图标参考
+  useAssistantPageContext({
+    page_title: "图标参考",
+    summary: "图标参考页面，展示系统内置图标库，可按名称搜索图标",
+    data: { search: search || null, category_count: categories.length },
+  });
 
   return (
     <div className="modo-page-card">

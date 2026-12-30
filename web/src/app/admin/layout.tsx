@@ -50,7 +50,7 @@ import {
 import { useAuth } from "@/components/auth-provider";
 import { LangSwitcher } from "@/components/lang-switcher";
 import { AssistantProvider } from "@/components/assistant/assistant-context";
-import GlobalAssistant from "@/components/assistant/GlobalAssistant";
+import GlobalAssistant, { AssistantHeaderButton } from "@/components/assistant/GlobalAssistant";
 import { useI18n } from "@/lib/i18n";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { readApiError, getApiBaseUrl } from "@/lib/api";
@@ -603,6 +603,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className="admin-design-header-right">
+          <AssistantHeaderButton />
           <LangSwitcher lang={lang} onChange={setLang} />
 
           <Tooltip title={t("系统消息")}>

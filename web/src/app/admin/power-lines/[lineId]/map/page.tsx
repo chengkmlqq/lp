@@ -10,6 +10,7 @@ import { useI18n } from "@/lib/i18n";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { PowerLineMapPanel } from "@/components/power-line-map-panel";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { readApiError } from "@/lib/api";
 import type { LineSummary, LineTowerListResponse, LineTowerSummary } from "@/types/auth";
 
@@ -68,6 +69,21 @@ export default function AdminPowerLineMapPage() {
 
   const towers = useMemo(() => mapTowersQuery.data?.items ?? [], [mapTowersQuery.data?.items]);
   const lineDetail = lineDetailQuery.data;
+
+  // 全局智能助手页面上下文：当前线路地图
+  useAssistantPageContext({
+    page_title: "线路地图",
+    summary: lineDetail
+      ? `正在查看线路「${lineDetail.name || lineDetail.code}」的地图（编码：${lineDetail.code}，电压等级：${lineDetail.voltage_kv ?? "-"} kV，杆塔数：${towers.length}）`
+      : "线路地图页面，展示线路走向与杆塔分布",
+    data: {
+      line_id: lineId,
+      line_code: lineDetail?.code,
+      line_name: lineDetail?.name,
+      voltage_kv: lineDetail?.voltage_kv,
+      tower_count: towers.length,
+    },
+  });
 
   if (initializing) {
     return <AdminPageLoading minHeightClassName="min-h-[280px]" />;

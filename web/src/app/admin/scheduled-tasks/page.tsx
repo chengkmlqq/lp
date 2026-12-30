@@ -26,6 +26,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { readApiError } from "@/lib/api";
@@ -335,6 +336,29 @@ export default function AdminScheduledTasksPage() {
     },
     // 查询键随 searchNonce 变化：保留上一份数据作占位，避免每次点击查询/刷新时列表闪空
     placeholderData: (previousData) => previousData,
+  });
+
+  // 全局智能助手页面上下文：定时任务管理
+  const scheduledTasks = listQuery.data?.items ?? [];
+  const editingTask = editingId != null ? scheduledTasks.find((item) => item.id === editingId) ?? null : null;
+  useAssistantPageContext({
+    page_title: "定时任务管理",
+    summary: editingTask
+      ? `正在编辑定时任务「${editingTask.name}」（Cron：${editingTask.cron_expression}，时区：${editingTask.timezone}，保留天数：${editingTask.retain_days}，${editingTask.enabled ? "已启用" : "已禁用"}）`
+      : `定时任务管理页面，共 ${listQuery.data?.total ?? scheduledTasks.length} 个任务，可调整 Cron、保留天数与启用状态或手动触发执行`,
+    data: editingTask
+      ? {
+          task_id: editingTask.id,
+          task_key: editingTask.task_key,
+          name: editingTask.name,
+          task_type: editingTask.task_type,
+          cron_expression: editingTask.cron_expression,
+          timezone: editingTask.timezone,
+          retain_days: editingTask.retain_days,
+          enabled: editingTask.enabled,
+          status: editingTask.status,
+        }
+      : { total: listQuery.data?.total ?? scheduledTasks.length },
   });
 
   const handleSearch = () => {

@@ -56,6 +56,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -444,6 +445,24 @@ export default function AdminMatlabEnginePage() {
     () => modules.find((item) => item.slug === effectiveSlug) ?? null,
     [modules, effectiveSlug],
   );
+
+  // 全局智能助手页面上下文：MATLAB 引擎管理
+  const activeModule = detailModule ?? selectedModule;
+  useAssistantPageContext({
+    page_title: "MATLAB 引擎管理",
+    summary: activeModule
+      ? `正在查看 MATLAB 模块「${activeModule.name}」（slug：${activeModule.slug}，同步队列：${activeModule.worker_queue || DEFAULT_WORKER_QUEUE}）`
+      : "MATLAB 引擎管理页面，可管理 MATLAB 模块、版本与同步部署",
+    data: activeModule
+      ? {
+          module_slug: activeModule.slug,
+          name: activeModule.name,
+          description: activeModule.description,
+          worker_queue: activeModule.worker_queue || DEFAULT_WORKER_QUEUE,
+          required_files: activeModule.required_files,
+        }
+      : null,
+  });
 
   // 当前模块的同步队列与在线 worker 快照（历史模块无 worker_queue 时按默认队列展示）
   const selectedQueue = selectedModule?.worker_queue || DEFAULT_WORKER_QUEUE;

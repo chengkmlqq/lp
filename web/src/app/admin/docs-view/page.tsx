@@ -44,6 +44,7 @@ import rehypeSlug from "rehype-slug";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { ApiError, readApiError } from "@/lib/api";
 import {
@@ -114,6 +115,21 @@ export default function DocsViewPage() {
       return response.json() as Promise<Document>;
     },
     enabled: !!selectedDocumentId && !!user && canRead,
+  });
+
+  // 全局智能助手页面上下文：文档查看
+  useAssistantPageContext({
+    page_title: "文档查看",
+    summary: selectedDocument
+      ? `正在查看文档《${selectedDocument.title}》（状态：${selectedDocument.status === "published" ? "已发布" : "草稿"}）`
+      : "文档查看页面，可浏览已发布文档并通过双链跳转",
+    data: selectedDocument
+      ? {
+          document_id: selectedDocument.id,
+          title: selectedDocument.title,
+          status: selectedDocument.status,
+        }
+      : null,
   });
 
   const { data: titleIndexData } = useQuery({

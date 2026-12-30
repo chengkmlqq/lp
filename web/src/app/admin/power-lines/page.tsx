@@ -43,6 +43,7 @@ import { AdminPowerLinesDetailView } from "./line-detail-view";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { PowerLineMapPanel } from "@/components/power-line-map-panel";
 import { Card } from "@/components/ui-antd";
@@ -138,6 +139,8 @@ export default function AdminPowerLinesPage() {
   const [success, setSuccess] = useState("");
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的线路记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<Record<string, LineSummary>>({});
   const [viewMode, setViewMode] = useState<"card" | "list">("card");
   const [tableScrollY, setTableScrollY] = useState(POWER_LINES_TABLE_MIN_SCROLL_Y);
   const tableScrollAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -409,6 +412,7 @@ export default function AdminPowerLinesPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: line }));
     setActiveTabKey(key);
   }, [canTowerRead, t]);
 
@@ -433,6 +437,7 @@ export default function AdminPowerLinesPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: line }));
     setActiveTabKey(key);
   }, [getAccessToken, t]);
 
@@ -444,11 +449,38 @@ export default function AdminPowerLinesPage() {
     const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
     const next = detailTabs.filter((tab) => tab.key !== key);
     setDetailTabs(next);
+    setDetailRecordMap((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
     if (activeTabKey === key) {
       const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
       setActiveTabKey(fallback);
     }
   }, [detailTabs, activeTabKey]);
+
+  // 全局智能助手页面上下文：当前查看的线路
+  const activeRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "线路管理",
+    summary: activeRecord
+      ? `正在查看线路「${activeRecord.name || activeRecord.code}」（编码：${activeRecord.code}，电压等级：${activeRecord.voltage_kv ?? "-"} kV，杆塔数：${activeRecord.tower_count}，状态：${activeRecord.status}）`
+      : "线路管理页面，可管理输电线路及其杆塔、参数与地图预览",
+    data: activeRecord
+      ? {
+          line_id: activeRecord.id,
+          code: activeRecord.code,
+          name: activeRecord.name,
+          voltage_kv: activeRecord.voltage_kv,
+          status: activeRecord.status,
+          tower_count: activeRecord.tower_count,
+          estimated_length_km: activeRecord.estimated_length_km,
+          progress: activeRecord.progress,
+        }
+      : null,
+  });
 
   const openCreateLineModal = () => {
     setEditingLine(null);

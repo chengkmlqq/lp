@@ -50,6 +50,7 @@ import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { fetchWithAuth, readApiError } from "@/lib/api";
 import type {
   FlTestBatchRunItem,
@@ -169,6 +170,32 @@ export function FlTestSetTab() {
     },
     [closeTab],
   );
+
+  // 全局智能助手页面上下文：当前查看的测试集 / 执行详情
+  const activeTabDescriptor = tabsState.tabs.find((tab) => tab.key === tabsState.activeKey) ?? null;
+  const activeTestSet = activeTabDescriptor?.kind === "set" ? activeTabDescriptor.testSet : null;
+  useAssistantPageContext({
+    page_title: "测试集管理",
+    summary: activeTestSet
+      ? `正在查看测试集「${activeTestSet.name}」（分类：${activeTestSet.category}，状态：${activeTestSet.status}，用例数：${activeTestSet.case_count}）`
+      : activeTabDescriptor?.kind === "run"
+        ? `正在查看测试执行详情（执行 ID：${activeTabDescriptor.runId}）`
+        : "测试集管理页面，可管理防雷测试集并批量发起测试任务",
+    data: activeTestSet
+      ? {
+          test_set_id: activeTestSet.id,
+          name: activeTestSet.name,
+          category: activeTestSet.category,
+          status: activeTestSet.status,
+          description: activeTestSet.description,
+          case_count: activeTestSet.case_count,
+          enabled_case_count: activeTestSet.enabled_case_count,
+          last_run: activeTestSet.last_run,
+        }
+      : activeTabDescriptor?.kind === "run"
+        ? { run_id: activeTabDescriptor.runId }
+        : null,
+  });
 
   // 测试报告导出 HTML 的「日志/详情」链接通过 ?runId= 定位到具体执行，打开执行详情动态 Tab。
   const deepLinkHandledRef = useRef(false);

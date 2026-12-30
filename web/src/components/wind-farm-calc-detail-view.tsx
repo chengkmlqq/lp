@@ -24,6 +24,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
@@ -119,6 +120,29 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
   });
 
   const detail = detailQuery.data;
+
+  // 全局智能助手页面上下文：当前风电场计算任务详情
+  useAssistantPageContext({
+    page_title: "风电场雷击风险评估",
+    summary: detail
+      ? `正在查看风电场计算任务「${detail.name || jobId}」（状态：${detail.status}，风机数：${detail.turbine_count}，停机数：${detail.shutdown_count}）`
+      : "风电场计算任务详情",
+    data: detail
+      ? {
+          job_id: detail.id,
+          name: detail.name,
+          status: detail.status,
+          progress: detail.progress,
+          turbine_count: detail.turbine_count,
+          risk_I_count: detail.risk_I_count,
+          risk_II_count: detail.risk_II_count,
+          risk_III_count: detail.risk_III_count,
+          risk_IV_count: detail.risk_IV_count,
+          shutdown_count: detail.shutdown_count,
+          error_message: detail.error_message,
+        }
+      : { job_id: jobId },
+  });
 
   const resultColumns = useMemo<TableColumnsType<WindFarmCalcResultRow>>(
     () => [

@@ -28,6 +28,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import {
   apiCopyModel,
   apiCreateModel,
@@ -81,6 +82,28 @@ export default function AiModelsPage() {
 
   const [assistantEnabled, setAssistantEnabled] = useState(true);
   const [assistantSaving, setAssistantSaving] = useState(false);
+
+  // 全局智能助手页面上下文：AI 模型管理
+  const activeModel = editing ?? debugTarget;
+  useAssistantPageContext({
+    page_title: "AI 模型管理",
+    summary: activeModel
+      ? `正在查看 AI 模型「${activeModel.display_name || activeModel.name}」（类型：${TYPE_LABELS[activeModel.type] || activeModel.type}，范围：${SCOPE_LABELS[activeModel.scope] || activeModel.scope}，状态：${activeModel.status}）`
+      : `AI 模型管理页面，共 ${models.length} 个模型，可管理对话/向量/重排/视觉/语音模型及全局智能助手开关`,
+    data: activeModel
+      ? {
+          model_id: activeModel.id,
+          name: activeModel.name,
+          display_name: activeModel.display_name,
+          type: activeModel.type,
+          scope: activeModel.scope,
+          provider: activeModel.provider,
+          status: activeModel.status,
+          is_default: activeModel.is_default,
+          base_url: activeModel.base_url,
+        }
+      : { total: models.length, assistant_enabled: assistantEnabled },
+  });
 
   const load = useCallback(async () => {
     setLoading(true);

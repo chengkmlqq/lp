@@ -27,6 +27,7 @@ import { DownloadOutlined } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { readApiError } from "@/lib/api";
 import type { DimensionItemListResponse } from "@/types/dimension";
@@ -65,6 +66,8 @@ export default function PlatformDataExportPage() {
   // ── Tab 状态：列表 Tab + 可关闭的任务详情 Tab ────────────────────
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的任务记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<Record<string, JobSummary>>({});
 
   const handleTabsEdit = useCallback(
     (targetKey: ReactMouseEvent | ReactKeyboardEvent | string, action: "add" | "remove") => {
@@ -73,12 +76,39 @@ export default function PlatformDataExportPage() {
       const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
       const next = detailTabs.filter((tab) => tab.key !== key);
       setDetailTabs(next);
+      setDetailRecordMap((prev) => {
+        if (!(key in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
       if (activeTabKey === key) {
         setActiveTabKey(next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY);
       }
     },
     [detailTabs, activeTabKey],
   );
+
+  // 全局智能助手页面上下文：当前查看的基础数据包导出任务
+  const activeRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "基础数据包导出",
+    summary: activeRecord
+      ? `正在查看基础数据包导出任务（任务 ID：${activeRecord.id.slice(0, 8)}，状态：${activeRecord.status}，产物文件：${activeRecord.artifact_filename || "-"}）`
+      : "基础数据包导出页面，可导出基础数据包并查看导出任务",
+    data: activeRecord
+      ? {
+          job_id: activeRecord.id,
+          kind: activeRecord.kind,
+          status: activeRecord.status,
+          categories: activeRecord.categories,
+          schema_version: activeRecord.schema_version,
+          artifact_filename: activeRecord.artifact_filename,
+          file_size_bytes: activeRecord.file_size_bytes,
+          error_message: activeRecord.error_message,
+        }
+      : null,
+  });
 
   const openDetail = useCallback(
     (job: JobSummary) => {
@@ -96,6 +126,7 @@ export default function PlatformDataExportPage() {
           },
         ];
       });
+      setDetailRecordMap((prev) => ({ ...prev, [key]: job }));
       setActiveTabKey(key);
     },
     [t],
@@ -110,6 +141,12 @@ export default function PlatformDataExportPage() {
       if (removedIndex < 0) return;
       const next = detailTabs.filter((tab) => tab.key !== jobId);
       setDetailTabs(next);
+      setDetailRecordMap((prev) => {
+        if (!(jobId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[jobId];
+        return copy;
+      });
       if (activeTabKey === jobId) {
         setActiveTabKey(next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY);
       }
