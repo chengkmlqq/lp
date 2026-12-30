@@ -166,8 +166,8 @@ export function LightningTowerView({
       render: (_: unknown, row) => {
         const prep = row.lightning_current_preparation;
         const backfilled =
-          row.current_type === "line_prepared" &&
-          (row.current_a != null || row.current_b != null);
+          prep != null &&
+          (row.current_a != null || row.current_b != null || prep.sampled_event_count > 0);
         if (backfilled || (prep && prep.sampled_event_count > 0)) {
           return <TagLightning color="blue">{t("已回填")}</TagLightning>;
         }

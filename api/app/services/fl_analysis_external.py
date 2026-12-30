@@ -68,6 +68,7 @@ from .atp_asset_service import (
     _truncate_output,
     _walk_storage_tree,
 )
+from .atp_waveform import normalize_waveform_code
 from .storage_driver import (
     StorageDriverError,
     build_storage_driver,
@@ -593,7 +594,7 @@ def _csharp_current_waveform_params(
         p["REAA______"] = "1."
         p["REBB1_____"] = "1."
 
-    wf = int(f(profile.get("current_type")) or 1)
+    wf = normalize_waveform_code(profile.get("current_type"))
     if wf == 2:
         p["REHHEI____"] = "0."
         p["REHSLO____"] = "1."
@@ -1040,8 +1041,8 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
             )
             if configured:
                 return configured
-    except Exception:  # noqa: BLE001 - 兜底：配置不可用即回到代码路径
-        pass
+    except Exception as exc:  # noqa: BLE001 - 兜底：配置不可用即回到代码路径（显式记日志，禁静默）
+        logger.warning("[ATP] 配置化参数解析失败，回退代码路径：%s", exc, exc_info=True)
 
     p: dict[str, str] = {}
     p["RER001"] = fmt(ground_r, 1)
@@ -1053,22 +1054,17 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
         or str(base_tower.get("tower_type") or "").strip().lower()
         or "ganzi"
     )
-    # LP-570 ⚠️ 塔形判定说明：快照 profile 常缺 tower_kind（只有 tower_type=s500guxing）。
-    # 按 C# 语义应提取 guxing 分支，但实测 wine tpbig 对 guxing 全数值 RELE 参数（RELE11/12
-    # 等）0 闪络（模型不激励），而 ganzi 分支参数能精确复现 C# 结果
-    # （P1 124.91 vs 124.36、P2 129.37 vs 129.49，差 <0.5%）。故保持 ganzi 行为，
-    # 仅当显式传 tower_kind 时才走对应分支。后续排查 wine tpbig 兼容性后再放开。
+    # LP-291：塔形按 C# 语义提取（s500guxing → guxing），默认走对应塔型分支公式，
+    # 不再无条件把 guxing 降级成 ganzi（该降级会让 RELE01~RELE12 全错，反击耐雷水平
+    # 系统性偏低 17%~42%）。若需复现旧 wine 兼容行为，显式设置 ATP_GUXING_FALLBACK_GANZI=1。
     tower_kind = str(tower_kind_raw).strip().lower()
     if tower_kind not in ("guxing", "guxingd", "jiubei", "maotou", "ganzi", "shangzi", "sihuita", "zhiliu", "vzhiliu", "menxing"):
         for marker in ("guxing", "jiubei", "maotou", "ganzi", "shangzi", "sihuita", "zhiliu", "vzhiliu", "menxing"):
             if marker in tower_kind:
                 tower_kind = marker
                 break
-    # wine tpbig 兼容性：guxing 分支参数在 wine 下仿真偏差大（实测 P1/P2 普通计算
-    # +31%、同跳基准 -13%），而 ganzi 分支在 wine 下精确（P1 124.91 vs 124.36 +0.44%、
-    # P2 129.37 vs 129.49 -0.09%）。波形时间单位 bug（7109c9f）与多相算法对齐（27963d9）
-    # 已单独修复，但 guxing 分支的 wine 数值偏差是引擎级——保持回退 ganzi 以保普通计算精度。
-    if tower_kind in ("guxing", "guxingd"):
+    if tower_kind in ("guxing", "guxingd") and os.environ.get("ATP_GUXING_FALLBACK_GANZI", "").strip().lower() in ("1", "true", "yes"):
+        logger.warning("[ATP] 显式启用 guxing→ganzi 兼容回退（ATP_GUXING_FALLBACK_GANZI=1），参数口径与 C# 鼓型塔不一致")
         tower_kind = "ganzi"
     if tower_kind in ("guxing", "guxingd"):
         # === guxing 鼓型双回塔（C# 2104-2244）===
@@ -1392,7 +1388,7 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
         p["REBB1_____"] = "1."
 
     # 波形种类（C# 2066-2087 switch）：1 Heidler(INPhei) 2 双斜角(INPslo) 3 双指数(INPsur)
-    wf = int(f(profile.get("current_type")) or 1)
+    wf = normalize_waveform_code(profile.get("current_type"))
     if wf == 2:
         p["REHHEI____"] = "0."
         p["REHSLO____"] = "1."

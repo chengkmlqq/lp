@@ -27,6 +27,8 @@ import ast
 import math
 from typing import Any, Mapping
 
+from app.services.atp_waveform import normalize_waveform_code
+
 _MAX_STATEMENTS = 200
 _MAX_SCRIPT_LEN = 8000
 
@@ -143,6 +145,7 @@ _SCRIPT_CALLS: dict[str, Any] = {
     "v_arc": _v_arc,
     "v_darc": _v_darc,
     "pick": _pick,
+    "wave_code": normalize_waveform_code,
 }
 
 _SAFE_NODE_TYPES = (
@@ -254,6 +257,10 @@ def _call(name: str, args: list[Any], voltage: Any, variables: Mapping[str, Any]
         if len(args) != 2:
             raise ScriptError("pick(domain, path) 需要 2 个参数")
         return _pick(args[0], args[1], variables)
+    if name == "wave_code":
+        if len(args) != 1:
+            raise ScriptError("wave_code(value) 需要 1 个参数")
+        return normalize_waveform_code(args[0])
     fn = _SCRIPT_CALLS.get(name)
     if fn is None:
         raise ScriptError(f"未实现的函数：{name}")

@@ -29,6 +29,7 @@ from app.services.atp_param_dsl import (
     validate_expression,
 )
 from app.services.atp_param_registry import Definition, DefinitionError, resolve_definitions
+from app.services.atp_waveform import normalize_waveform_code
 
 MAPPINGS_DIR = Path(__file__).resolve().parent / "atp_param_mappings"
 
@@ -609,7 +610,7 @@ def build_context(
     if lw_r_eff is None and angle_r is not None and shield_h:
         lw_r_eff = shield_h * math.tan(math.radians(angle_r))
 
-    wf = int(_f(prof.get("current_type")) or 1)
+    wf = normalize_waveform_code(prof.get("current_type"))
 
     # ZV 改造四变量：逐塔注入值（未注入为 None，槽位 default 兜底 150/200/1350/2.5E8）
     from app.services.atp_zv_params import extract_zv_params  # noqa: PLC0415

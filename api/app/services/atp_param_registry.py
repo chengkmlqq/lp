@@ -23,6 +23,7 @@ from typing import Any, Iterable, Mapping
 
 from app.models.atp_param_definition import AtpParamDefinition
 from app.services.atp_param_script import ScriptError, collect_names, evaluate_script, validate_script
+from app.services.atp_waveform import normalize_waveform_code
 
 # line_binding 允许的抽取域
 _BINDING_SOURCES = ("base_tower", "profile", "options")
@@ -157,6 +158,12 @@ def resolve_definitions(
     definitions = list(definitions)
     by_code = {d.code: d for d in definitions}
     ctx = dict(context or {})
+    # 兼容存量库中未刷新的 wave_type 脚本（int(v or 1)）：把原始域的
+    # current_type 归一为 1/2/3，避免 'heidler' / 'line_prepared' 等非数值字符串
+    # 触发 ValueError 而打断整条配置化参数解析链路。
+    profile = dict(profile or {})
+    if "current_type" in profile:
+        profile["current_type"] = normalize_waveform_code(profile["current_type"])
 
     if requested is None:
         wanted = {d.code for d in definitions if not d.runtime_baseline}

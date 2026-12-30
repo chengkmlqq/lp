@@ -1004,7 +1004,9 @@ def _execute_line_lightning_current_backfill(
         }
         profile.current_a = current_a
         profile.current_b = current_b
-        profile.current_type = "line_prepared"
+        # LP-291：current_type 是雷电流波形字段，回填状态由 extra_profile_json
+        # 的 lightning_current_preparation 表达，不再写入 "line_prepared" 占位串
+        # （否则 int(current_type) 会抛 ValueError 并打断 ATP 参数解析）。
         profile.extra_profile_json = extra_profile
         profile.update_date = now
         profile.update_user = actor_user_id

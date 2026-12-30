@@ -138,8 +138,8 @@ _B_SCRIPTS: list[dict[str, Any]] = [
     _def(
         "wave_type", "波形种类", "", "script",
         {},
-        "来源：profile.current_type。口径：or 回退（0 视为缺失）+ int 转换，缺省 1（与 build_context 一致）。",
-        script="v = pick(\"profile\", \"current_type\")\nresult = int(v or 1)",
+        "来源：profile.current_type。口径：数值/中英文波形别名归一为 1 Heidler、2 双斜角、3 双指数；空值、line_prepared 等占位串回退 1（与 build_context / C# 默认分支一致）。",
+        script="result = wave_code(pick(\"profile\", \"current_type\"))",
     ),
     _def(
         "tower_type", "塔型", "", "script",
