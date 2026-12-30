@@ -18,6 +18,7 @@ import threading
 import time
 from typing import Any, Mapping
 
+from app.services.atp_degradation import record_degradation
 from app.services.atp_param_resolver import (
     MAPPINGS_DIR,
     MappingRules,
@@ -175,6 +176,12 @@ def compute_params_from_runtime(
         profile=profile,
         execution_options=execution_options,
     )
+    # LP-294 第 4 条：配置路径缺上下文时槽位退化成 "1." 占位。这里显式登记降级，
+    # 并把缺哪些源变量带进原因；值保留 PlaceholderValue 标记，供渲染链路跳过写入。
+    for slot, missing in sorted(resolved.unresolved.items()):
+        record_degradation(
+            f"param_unresolved_placeholder:{slot}（缺 {'/'.join(missing) or '上下文'}，未写入 1. 占位）"
+        )
     return resolved.as_dict() or None
 
 

@@ -636,7 +636,11 @@ def build_context(
     right_spacing = _f(spacing.get("lower"))
     mid_spacing = _f(spacing.get("middle"))
 
-    voltage = _f(base.get("line_voltage_kv")) or 500.0
+    voltage_raw = _f(base.get("line_voltage_kv"))
+    if voltage_raw is None:
+        # LP-294 第 6 条：电压缺失时按 500kV 档修正量兜底属静默模板值兜底，必须可观测。
+        record_degradation("voltage_missing_fallback_500kv：线路电压缺失，按 500kV 档修正计算，结果可能失真")
+    voltage = voltage_raw or 500.0
 
     # ganzi 分支的保护角回退（仅该分支使用）
     angle_l = _f(prof.get("protection_angle_left_deg"))

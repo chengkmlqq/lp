@@ -75,6 +75,7 @@ from .atp_degradation import (
     record_param_path,
     reset_degradations,
 )
+from .atp_param_dsl import PlaceholderValue
 from .atp_tower_kind import DEFAULT_TOWER_MARKER, normalize_tower_marker
 from .atp_waveform import normalize_waveform_code
 from .storage_driver import (
@@ -646,6 +647,10 @@ _NUMERIC_GEOMETRY_PARAM_NAMES = (
     "RELE19", "RELE20", "RELE21", "RELE22", "RELE23", "RELE24",
     "RELE25", "RELE26",
     "REHG______", "REHC1_____", "REHC2_____", "REHC3_____",
+    # LP-294：四回塔 III 回（上下中）相平均高度（sihuita 数值模板烤死 25.17/22.67/20.17）
+    # 与直流塔避雷线/左右相平均高度。此前漏在白名单外 → 永远用模板值。
+    "REHC4_____", "REHC5_____", "REHC6_____",
+    "HG________", "HC1_______", "HC2_______",
 )
 # 上面这组里"长度/高度类"的参数：它们只能是正数，写成 0 会让 ATP 直接崩。
 # 典型现场：快照没有回路几何（台账未填/非标准塔型），兜底公式算出 0.，
@@ -814,7 +819,23 @@ def override_numeric_current_params(
                 execution_options=execution_options,
             )
             allowed = set(_NUMERIC_GEOMETRY_PARAM_NAMES) | set(_NUMERIC_CURRENT_PARAM_NAMES)
-            wanted.update({k: v for k, v in (full or {}).items() if k in allowed and v})
+            # LP-294 第 4 条：PlaceholderValue 是「缺数据 → "1." 占位」，不是真实几何值。
+            # 不写进 work.atp（保留模板自带值），并且在 compute_csharp_atp_params /
+            # compute_params_from_runtime 已记降级，结果 result_warnings 可见。
+            placeholders: list[str] = []
+            for k, v in (full or {}).items():
+                if k not in allowed:
+                    continue
+                if isinstance(v, PlaceholderValue):
+                    placeholders.append(k)
+                    continue
+                if v:
+                    wanted[k] = str(v)
+            if placeholders:
+                logger.info(
+                    "[ATP] 跳过缺数据占位参数（保留模型自带值）：%s",
+                    ", ".join(sorted(placeholders)),
+                )
             # 长度/高度类参数写 0 会让 ATP 报 KILL=78 直接崩（常见于快照缺相几何、
             # 兜底公式算出 0.）。这类值丢弃，保留模板自带数值。
             dropped: list[tuple[str, str]] = []
@@ -831,6 +852,10 @@ def override_numeric_current_params(
                     "[ATP] 丢弃非正的几何参数（保留模型自带值，避免 KILL=78）：%s",
                     ", ".join(f"{n}={v}" for n, v in dropped),
                 )
+                for n, v in dropped:
+                    record_degradation(
+                        f"geometry_param_non_positive:{n}={v}（保留模型自带值）"
+                    )
         except Exception as exc:  # noqa: BLE001 - 兜底：几何计算失败仍保证电流写入
             logger.warning("[ATP] 几何参数计算失败，回退为仅覆写电流/波形参数：%s", exc, exc_info=True)
             record_degradation(f"geometry_params_failed:{exc}")
@@ -861,6 +886,9 @@ def override_numeric_current_params(
     lines = template.splitlines(keepends=True)
     name_map = _numeric_param_name_map(wanted)
     in_param_block = False
+    has_param_section = any(
+        ln.strip().upper().startswith("$PARAMETER") for ln in template.splitlines()
+    )
     notes: list[str] = [f"[ATP降级] {reason}" for reason in collect_degradations()]
     changed = False
     for i, line in enumerate(lines):
@@ -892,6 +920,17 @@ def override_numeric_current_params(
             notes.append(f"{name}: {match.group(3)} -> {new_value}")
             lines[i] = new_line
             changed = True
+    if not has_param_section:
+        # LP-294 第 7 条：shuzhi-noM 等数值化模板没有 $PARAMETER 段，电流/相角/支路长度
+        # 全部写死在卡片里，所有逐塔覆写都不生效 → 必须标记不可信，不得静默。
+        reason = (
+            f"template_missing_parameter_section：work.atp 无 $PARAMETER 段，"
+            f"{len(wanted)} 个逐塔参数未写入，模型使用模板固化值"
+        )
+        record_degradation(reason)
+        note = f"[ATP降级] {reason}"
+        if note not in notes:
+            notes.append(note)
     return ("".join(lines), notes) if changed else (template, notes)
 
 
@@ -929,12 +968,15 @@ def apply_coupling_k0_slot(
         kind = normalize_tower_marker(kind) or ""
         insul_raw = _as_float(profile.get("insulator_length_m"))
         insul_m = (insul_raw / 1000.0) if insul_raw and insul_raw > 100 else insul_raw
+        shield_h_m = _as_float(profile.get("shield_wire_height_m"))
+        left_mid = _as_float(lw.get("left_mid_distance_m"))
+        right_mid = _as_float(lw.get("right_mid_distance_m"))
         k0 = coupling_k0(
             tower_kind=kind,
             voltage_kv=_as_float(base_tower.get("line_voltage_kv")) or 0.0,
-            shield_wire_height_m=_as_float(profile.get("shield_wire_height_m")),
-            left_mid_distance_m=_as_float(lw.get("left_mid_distance_m")),
-            right_mid_distance_m=_as_float(lw.get("right_mid_distance_m")),
+            shield_wire_height_m=shield_h_m,
+            left_mid_distance_m=left_mid,
+            right_mid_distance_m=right_mid,
             insulator_length_m=insul_m,
             phase_geometry=layer,
             is_dc=kind in ("zhiliu", "vzhiliu"),
@@ -945,13 +987,83 @@ def apply_coupling_k0_slot(
             ] or None,
         )
         if k0 is None:
-            return text, None
+            # LP-294 第 2 条：k0 算不出来时不能静默保留模板残值（如 .25）。
+            missing: list[str] = []
+            if shield_h_m is None:
+                missing.append("避雷线高度")
+            if left_mid is None:
+                missing.append("左避雷线中距")
+            if right_mid is None:
+                missing.append("右避雷线中距")
+            if insul_m is None:
+                missing.append("绝缘子串长")
+            ph = (layer or {}).get("phase_height_m") or {}
+            sp = (layer or {}).get("phase_spacing_m") or {}
+            if _as_float(ph.get("upper")) is None or _as_float(sp.get("upper")) is None:
+                missing.append("相导线几何")
+            reason = "/".join(missing) or "几何输入不完整"
+            record_degradation(f"coupling_k0_unavailable：缺 {reason}，11K0 保留模板值")
+            return text, f"[ATP降级] k0 缺 {reason}，保留模板值"
         new_text, ok = rewrite_coupling_k0(text, k0)
-        return new_text, (f"11K0={round(k0, 6)}（{'已写入' if ok else '未找到槽位'}）")
+        if not ok:
+            # 第 2 条：槽位未找到时此前只记 info，等于静默沿用模板值。
+            record_degradation("coupling_k0_slot_not_found：work.atp 无 11K0 槽位，耦合系数沿用模板值")
+            return new_text, f"11K0={round(k0, 6)}（未找到槽位，保留模板值）"
+        return new_text, f"11K0={round(k0, 6)}（已写入）"
     except Exception as exc:  # noqa: BLE001 - k0 属于精度增强项，失败不应影响分析
         logger.warning("[ATP] 耦合系数计算/写入失败，保留模板值：%s", exc, exc_info=True)
         record_degradation(f"coupling_k0_failed:{exc}")
         return text, "[ATP降级] k0 计算失败，保留模板值"
+
+
+def apply_electric_angle_slot(
+    text: str,
+    angle_deg: float | None,
+    *,
+    asset_code: str = "",
+) -> tuple[str, bool]:
+    """按 C# 规则把 14XXSS 相角写进 work.atp，并在无槽位时记录降级（LP-294 第 3 条）。
+
+    ATPDraw 新模板（33.2 现网 312 个启用资产）可能不含 14XXSS 槽位，
+    此时相角沿用模板 /SOURCE 原值，angle_deg 不生效 —— 必须可观测，不能静默。
+    """
+    from .atp_work_atp_slots import rewrite_electric_angle as _rewrite_electric_angle
+
+    changed_text, changed = _rewrite_electric_angle(
+        text, 0.0 if angle_deg is None else angle_deg
+    )
+    if changed:
+        logger.info(
+            "[ATP] 14XXSS 电角度已按 C# 规则改写：A=%.1f B=%.1f C=%.1f",
+            angle_deg - 90.0 if angle_deg is not None else -90.0,
+            angle_deg - 210.0 if angle_deg is not None else -210.0,
+            angle_deg - 330.0 if angle_deg is not None else -330.0,
+        )
+        return changed_text, True
+    if angle_deg is not None:
+        record_degradation(
+            f"angle_slot_not_found：{asset_code or '模型'} 的 work.atp 无 14XXSS 槽位，"
+            f"angle_deg={angle_deg} 未生效，相角沿用模板值"
+        )
+        logger.warning(
+            "[ATP] 14XXSS 槽位未找到（%s），angle_deg=%s 未写入模型，相角沿用模板值",
+            asset_code or "模型", angle_deg,
+        )
+    return changed_text, False
+
+
+def _geometry_storage_segments(resolved_job: ResolvedExternalWaveformJob) -> list[str]:
+    """解析资产存储路径段；为空时记录「跳过几何改写」降级（LP-294 第 5 条）。"""
+    segments = [
+        seg for seg in (resolved_job.storage_root_path or "").strip("/").split("/") if seg
+    ]
+    if segments and segments[0] == "atp-assets":
+        segments = segments[1:]
+    if not segments:
+        record_degradation(
+            "geometry_skipped：资产存储路径为空，跳过 .dat 改写与 .lib 重生成，沿用模板几何"
+        )
+    return segments
 
 
 def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, Any],
@@ -1006,7 +1118,11 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
     right_h = f(ph.get("lower"))
     left_spacing = f(spacing.get("upper"))
     right_spacing = f(spacing.get("lower"))
-    voltage = f(base_tower.get("line_voltage_kv")) or 500.0
+    voltage_raw = f(base_tower.get("line_voltage_kv"))
+    if voltage_raw is None:
+        # LP-294 第 6 条：缺电压时按 500kV 档修正量兜底不得静默。
+        record_degradation("voltage_missing_fallback_500kv：线路电压缺失，按 500kV 档修正计算，结果可能失真")
+    voltage = voltage_raw or 500.0
     # 115/230 是 110/220 系统的设备额定电压，必须先归并到 C# 档位，
     # 否则 115 会落进 220 档、230 落进 330 档（修正量全错）。
     from .atp_geometry_pipeline import voltage_grade_kv as _vg
@@ -1126,13 +1242,15 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
                            + (shield_h - left_h - vadj([0.0, 1.0, 1.0, 1.0, 1.2, 1.7, -0.5, 0.0])) ** 2)
             p["RELE05"] = fmt(abs(d5), 2)
         else:
-            p["RELE05"] = "1."
+            p["RELE05"] = PlaceholderValue("1.")
+            record_degradation("geometry_fallback_placeholder:RELE05（jiubei 缺避雷线/相几何，未写入 1. 占位）")
         if mid_r is not None and shield_h is not None and right_h is not None:
             d6 = math.sqrt((abs(mid_r) - vadj([2.45, 2.2, 2.9, 3.7, 5.0, 3.7, 7.75, 9.7])) ** 2
                            + (shield_h - right_h - vadj([0.0, 1.0, 1.0, 1.0, 1.2, 1.7, -0.5, 0.0])) ** 2)
             p["RELE06"] = fmt(abs(d6), 2)
         else:
-            p["RELE06"] = "1."
+            p["RELE06"] = PlaceholderValue("1.")
+            record_degradation("geometry_fallback_placeholder:RELE06（jiubei 缺避雷线/相几何，未写入 1. 占位）")
         # REHG = |避雷线高 - 修正|（C# 2652-2661：35:-1.2 66/110:-2 220/330:-10/3 500:-6 750:-10/3 1000:0）
         p["REHG______"] = fmt(abs(shield_h - vadj([1.2, 2.0, 2.0, 10.0 / 3.0, 10.0 / 3.0, 6.0, 10.0 / 3.0, 0.0])) if shield_h is not None else None, 2)
         # REHC1/2/3 = 相高 - 绝缘子 - 修正（C# 2664-2698：35:-1.0 66/110:-10/3 220/330:-14/3 500:-8 750:-14/3 1000:0）
@@ -1202,7 +1320,8 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
             d5 = math.sqrt((abs(mid_l) - abs(left_spacing) / 2.0) ** 2 + (shield_h - left_h - 1.0) ** 2)
             p["RELE05"] = fmt(abs(d5), 2)
         else:
-            p["RELE05"] = "1."
+            p["RELE05"] = PlaceholderValue("1.")
+            record_degradation("geometry_fallback_placeholder:RELE05（menxing 缺避雷线/相几何，未写入 1. 占位）")
         p["REHG______"] = fmt(abs(shield_h - vadj([0.0, 0.0, 2.0, 10.0 / 3.0, 10.0 / 3.0, 6.0, 10.0 / 3.0, 0.0])) if shield_h is not None else None, 2)
         for name, h in (("REHC1_____", left_h), ("REHC2_____", mid_h), ("REHC3_____", right_h)):
             p[name] = fmt(abs(h - insul_m - vadj([0.0, 0.0, 10.0 / 3.0, 14.0 / 3.0, 14.0 / 3.0, 8.0, 14.0 / 3.0, 0.0])) if (h is not None and insul_m is not None) else None, 2)
@@ -1291,13 +1410,15 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
             d25 = math.sqrt((shield_h - hu[0]) ** 2 + (mid_l - su[0]) ** 2)
             p["RELE25"] = fmt(abs(d25), 2)
         else:
-            p["RELE25"] = "1."
+            p["RELE25"] = PlaceholderValue("1.")
+            record_degradation("geometry_fallback_placeholder:RELE25（sihui 缺避雷线/III 回相几何，未写入 1. 占位）")
         # RELE26 = II 上相右避雷线斜距（C# 2932-2935）
         if shield_h is not None and hu[1] is not None and mid_r is not None and su[1] is not None:
             d26 = math.sqrt((shield_h - hu[1]) ** 2 + (mid_r - su[1]) ** 2)
             p["RELE26"] = fmt(abs(d26), 2)
         else:
-            p["RELE26"] = "1."
+            p["RELE26"] = PlaceholderValue("1.")
+            record_degradation("geometry_fallback_placeholder:RELE26（sihui 缺避雷线/II 回相几何，未写入 1. 占位）")
         # REHG = 避雷线高 - 修正（C# 2939-2944：35:-2 110:-2 220:-10/3 500:-6）
         p["REHG______"] = fmt(abs(shield_h - vadj([2.0, 0.0, 2.0, 10.0 / 3.0, 10.0 / 3.0, 6.0, 10.0 / 3.0, 0.0])) if shield_h is not None else None, 2)
         # REHC1/2/3 = I 上/中/下相平均高度 = 相高 - 绝缘子 - 修正（C# 2946-2966：35:-10/3 110:-10/3 220:-14/3 500:-8）
@@ -1415,6 +1536,11 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
     p["ZRE02_"] = fmt(zv_slots["ZRE02_"], 2)
     p["ZRE03_"] = fmt(zv_slots["ZRE03_"], 2)
     p["VRE___"] = fmt(zv_slots["VRE___"], 0)
+    for _key, _val in p.items():
+        if isinstance(_val, PlaceholderValue):
+            record_degradation(
+                f"param_unresolved_placeholder:{_key}（缺实际输入，未写入 1. 占位，保留模板值）"
+            )
     return p
 
 
@@ -2114,8 +2240,6 @@ def execute_external_waveform_tower_analysis(
     # 110/220/500/750kV 模板原值 0/-120/-240 与 C# 改写值差 90°（1/4 工频周期），
     # 足以翻转闪络相。此处按 C# 规则补齐（原模型测试链路已下线）。
     # angle_deg 缺失时照 C# 语义用 0.0（无条件改写；模板已是 −90/−210/−330 时值不变，幂等）。
-    from .atp_work_atp_slots import rewrite_electric_angle as _rewrite_electric_angle
-
     # ── 11K0 几何耦合系数槽位（对齐 C# Update_work_atp1 运行期写入）──
     # C# 在调 tpbig 前用 fetch_CouplingCoefficient() 算出逐塔 k0 写回 work.atp；
     # 主链路此前缺失此步 → 模型恒用模板残值（.25），而实际 k0 随塔型几何在
@@ -2133,16 +2257,9 @@ def execute_external_waveform_tower_analysis(
     if _angle_raw is None:
         _angle_raw = (snapshot.base_tower_json or {}).get("angle_deg")
     _angle_val = _optional_float(_angle_raw) if _angle_raw is not None else None
-    rendered_text, _angle_changed = _rewrite_electric_angle(
-        rendered_text, 0.0 if _angle_val is None else _angle_val
+    rendered_text, _angle_changed = apply_electric_angle_slot(
+        rendered_text, _angle_val, asset_code=resolved_job.asset.code,
     )
-    if _angle_changed:
-        logger.info(
-            "[ATP] 14XXSS 电角度已按 C# 规则改写：A=%.1f B=%.1f C=%.1f",
-            _angle_val - 90.0 if _angle_val is not None else -90.0,
-            _angle_val - 210.0 if _angle_val is not None else -210.0,
-            _angle_val - 330.0 if _angle_val is not None else -330.0,
-        )
 
     # ── $PARAMETER 段规范化（2026-11-06 115/230 实测）──
     # 按与 C# 参数段处理一致的口径。LP 引擎是 2003-09-19 的 tpbig，
@@ -2268,9 +2385,7 @@ def execute_external_waveform_tower_analysis(
     # 每塔只需一次（几何与雷电流无关，二分期间复用同一份 .lib）。
     from .atp_geometry_pipeline import GEOMETRY_LOCK, regenerate_line_models
 
-    _segs = [seg for seg in (resolved_job.storage_root_path or "").strip("/").split("/") if seg]
-    if _segs and _segs[0] == "atp-assets":
-        _segs = _segs[1:]
+    _segs = _geometry_storage_segments(resolved_job)
     if _segs:
         # 方案 A：私有引擎目录优先（物化/重生成放到任务级私有目录，并发不覆盖共享 .lib）
         if _priv_engine is not None:
@@ -2302,6 +2417,11 @@ def execute_external_waveform_tower_analysis(
             ),
             env=env,
             timeout_seconds=resolved_job.timeout_seconds,
+        )
+    else:
+        logger.warning(
+            "[ATP] 存储路径为空（%s），跳过 .dat 改写与 .lib 重生成，沿用模板几何",
+            snapshot.tower_no,
         )
 
     # ⚠️ 传相对文件名（cwd 已是 run_dir）——2026-09-15 LCC 同款坑，2026-09-17 主仿真补齐：
@@ -2742,6 +2862,17 @@ def execute_binary_search_external(
     merged["counterstrike_withstand_ka"] = withstand_ka
     merged["shielding_withstand_ka"] = withstand_ka
     # 结果可信性：供页面「可信性提示」与报告/导出使用（true 时不出告警）
+    # LP-294：保留最后一次探点渲染/参数链路记录的降级告警（不得被二分告警列表覆盖）。
+    _exec_warnings = []
+    if final_execution is not None and isinstance(final_execution.result_json, dict):
+        _exec_warnings = [
+            str(item).strip()
+            for item in (final_execution.result_json.get("result_warnings") or [])
+            if str(item).strip()
+        ]
+    for _w in _exec_warnings:
+        if _w not in result_warnings:
+            result_warnings.append(_w)
     merged["result_trustworthy"] = not result_warnings
     merged["result_warnings"] = list(result_warnings)
     # LP-570 反跳率用 ATP 二分耐雷重算：C# 任务2/3（反击耐雷=ATP）的反跳率

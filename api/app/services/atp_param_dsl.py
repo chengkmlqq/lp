@@ -237,6 +237,15 @@ def evaluate(expr: str, variables: Mapping[str, Any], *, tree: ast.Expression | 
 # 格式化（与现有 fmt 逐字节等价）
 # --------------------------------------------------------------------------------------
 
+class PlaceholderValue(str):
+    """``format_value(None)`` 产出的 ``"1."`` 占位标记（str 子类）。
+
+    值为 ``"1."``，与真实计算结果 ``1.0``（格式化后也是 ``"1."``）无法从文本区分；
+    用子类标记后，渲染链路可以识别「这是缺数据占位」而不把它写进 work.atp
+    （LP-294 第 4 条），同时保持对 str 比较/JSON 序列化完全兼容。
+    """
+
+
 def format_value(value: Any, digits: int = 2) -> str:
     """对齐 C# FeatureSetOfATP.SetFeatureValue（MyConst.cs:455-505）：
 
@@ -250,7 +259,7 @@ def format_value(value: Any, digits: int = 2) -> str:
     → 得 51.55）。实测差异：REHC 51.56(C#) vs 51.55(旧实现)。改用 Decimal(repr) + ROUND_HALF_UP。
     """
     if value is None:
-        return "1."
+        return PlaceholderValue("1.")
     try:
         digits = max(0, int(digits))
     except (TypeError, ValueError):
@@ -271,7 +280,7 @@ def format_value(value: Any, digits: int = 2) -> str:
         )
         text = f"{dec:.{digits}f}"
     except (TypeError, ValueError, ArithmeticError):
-        return "1."
+        return PlaceholderValue("1.")
     # ② 去尾随零：只删小数点后的零，且至少保留小数点本身
     if "." in text:
         text = text.rstrip("0")

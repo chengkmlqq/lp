@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from app.services.atp_degradation import record_degradation
 from app.services.atp_dat_writer import (
     build_values,
     pch_to_lib,
@@ -704,8 +705,11 @@ def _regenerate_line_models_unlocked(
                 "请在杆塔编辑里补齐相序、相间距、相高后再提交计算。"
                 % ", ".join(f"{n}.dat" for n in present_dat)
             )
+        # LP-294 第 5 条：无 .dat 时沿用模板内嵌几何跑仿真，不得静默跳过。
+        record_degradation("geometry_template_fallback：模型无 .dat（几何内嵌模板），沿用模板几何，未重算线路模型")
+        logger.warning("[ATP] 无 .dat（几何内嵌模板），沿用模板几何并跳过 .dat 改写与 LCC 重生成")
         print(
-            "[ATP] 无 .dat（几何内嵌模板），跳过 .dat 改写与 LCC 重生成",
+            "[ATP] 无 .dat（几何内嵌模板），跳过 .dat 改写与 LCC 重生成（已记降级）",
             file=sys.stdout, flush=True,
         )
         return []
