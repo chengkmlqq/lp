@@ -206,12 +206,15 @@ def rewrite_dat_text(text: str, section: str, values: dict[str, float], *,
     # 槽位表 <sihuita> 假定 14 导体（12 相 + 2 避雷线），但「无避雷线」变体
     # （sihuitano 等资产）的 .dat 只有 12 导体。旧实现把避雷线槽位
     # （导体 13/14）写到频率卡区域 → ATP `fmt: read unexpected character` rc=3。
-    # 现按 dat 实际导体行数截断：只写导体号 ≤ 实际数的槽位，
-    # 超出的（避雷线）槽位跳过 —— 对 14 导体资产行为不变（无 no-op）。
+    # 按 dat 实际导体行数截断**仅适用于几何导体槽**：
+    # 档距槽的 conductor 字段是电压组标识（500/120/20），不是导体序号，
+    # 若参与截断会把档距槽一并误删（LP-293），导致 span_km 永远写不进 .dat。
+    span_slots = [(name, s) for name, s in slots if s.is_span]
+    geom_slots = [(name, s) for name, s in slots if not s.is_span]
     if actual_conductor_lines:
-        slots = [(name, s) for name, s in slots if s.conductor <= actual_conductor_lines]
+        geom_slots = [(n, s) for n, s in geom_slots if s.conductor <= actual_conductor_lines]
 
-    missing = sorted({n for n, s in slots if not s.is_span and n not in values})
+    missing = sorted({n for n, s in geom_slots if n not in values})
     if missing:
         raise RuntimeError(f"改写 .dat 缺少取值：{missing}（塔型段 {section}）")
 
@@ -223,13 +226,15 @@ def rewrite_dat_text(text: str, section: str, values: dict[str, float], *,
             ln = ln.ljust(offset + width)
         lines[idx0] = ln[:offset] + field + ln[offset + width:]
 
-    for name, slot in slots:
-        if slot.is_span:
-            if span_km is not None:
-                # 实测：档距写在「频率卡」块（CONDUCTOR 结束 → FREQUENCY 结束之间）的每一行
-                for idx0 in span_indices:
-                    _write(idx0, _SPAN_OFFSET, _SPAN_WIDTH, _fmt(span_km, slot.digits, slot.width))
-            continue
+    if span_slots and span_km is not None:
+        # 实测：档距写在「频率卡」块（CONDUCTOR 结束 → FREQUENCY 结束之间）的每一行；
+        # 同一塔型段的多个档距槽（电压组 500/120/20）列位/宽度/精度一致，写一次即可
+        slot = span_slots[0][1]
+        field = _fmt(span_km, slot.digits, slot.width)
+        for idx0 in span_indices:
+            _write(idx0, slot.offset, slot.width, field)
+
+    for name, slot in geom_slots:
         _write(slot.conductor + conductor_offset - 1, slot.offset, slot.width,
                _fmt(values[name], slot.digits, slot.width))
 

@@ -549,18 +549,48 @@ def build_dat_values(*, section: str, params: dict[str, str],
     )
 
 
-def span_km_for(name: str, base_tower: dict[str, Any]) -> float | None:
-    """dahao←大号档距、xiaohao←小号档距；long/short 保持模板固定值（对齐 C# 实测）。
+# C# Init_NoRelease_DangJu_LongDat_ShortDat() 默认值（NoRelease_long.txt / short.txt 不存在时）
+DEFAULT_LONG_SPAN_KM = 1.0
+DEFAULT_SHORT_SPAN_KM = 0.5
 
-    档距在 base_tower_json（span_small_m / span_large_m）。
+
+def _span_m_to_km(raw: Any, default_km: float) -> float:
+    """档距（m）转 km；空值/非正数显式回退，不静默保留模板里别的塔的档距。"""
+    try:
+        meters = float(raw) if raw is not None and str(raw).strip() else 0.0
+    except (TypeError, ValueError):
+        meters = 0.0
+    return meters / 1000.0 if meters > 0 else default_km
+
+
+def span_km_for(name: str, base_tower: dict[str, Any]) -> float:
+    """四个几何 .dat 的档距（km），对齐 C# Update_work_atp1 / Init_NoRelease_DangJu_LongDat_ShortDat。
+
+    - xiaohao.dat ← 小号侧档距（span_small_m / 1000）
+    - dahao.dat   ← 大号侧档距（span_large_m / 1000）
+    - long.dat    ← mDangJu_LongDat 默认 1.0 km
+    - short.dat   ← mDangJu_ShortDat 默认 0.5 km
+
+    小号侧/大号侧档距为空或非正数时回退到 C# 短档距默认 0.5 km；
+    此前返回 None → rewrite_dat_text 跳过写入，四个文件都停在静态资产模板值
+    （0.49/0.59/5.0/0.5 km），短端档距端塔（如 1/56 号塔 35/45 m）边界反射
+    时间被放大十余倍，反击耐雷偏低 9%~14%（LP-293）。
     """
-    span_large = base_tower.get("span_large_m") or base_tower.get("span_large_span_m")
-    span_small = base_tower.get("span_small_m") or base_tower.get("span_small_span_m")
-    if name == "dahao" and span_large:
-        return float(span_large) / 1000.0
-    if name == "xiaohao" and span_small:
-        return float(span_small) / 1000.0
-    return None
+    if name == "long":
+        return DEFAULT_LONG_SPAN_KM
+    if name == "short":
+        return DEFAULT_SHORT_SPAN_KM
+    if name == "xiaohao":
+        return _span_m_to_km(
+            base_tower.get("span_small_m") or base_tower.get("span_small_span_m"),
+            DEFAULT_SHORT_SPAN_KM,
+        )
+    if name == "dahao":
+        return _span_m_to_km(
+            base_tower.get("span_large_m") or base_tower.get("span_large_span_m"),
+            DEFAULT_SHORT_SPAN_KM,
+        )
+    raise ValueError(f"未知几何 .dat 档距文件：{name}")
 
 
 GEOMETRY_LOCK = threading.Lock()
