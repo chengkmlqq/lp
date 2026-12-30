@@ -5,6 +5,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
+from .atp_tower_kind import normalize_tower_marker
 from .tower_topology import infer_line_kind as infer_topology_line_kind
 from .tower_topology import infer_structure_count as infer_topology_structure_count
 
@@ -1470,11 +1471,7 @@ def _csharp_beishu_multiplier_rules(
     塔型从 tower_type 编码（如 s500guxing/d500ganzi）或 structure_kind 推断。
     """
     kind_text = f"{tower_type or ''} {structure_kind or ''}".lower()
-    kind = ""
-    for token in ("guxingd", "guxing", "menxing", "ganzi", "maotou", "jiubei", "shangzi", "sihuita"):
-        if token in kind_text:
-            kind = token
-            break
+    kind = normalize_tower_marker(kind_text) or ""
     voltage = int(voltage_kv) if voltage_kv else 0
     if is_counterstrike:
         # fanji：仅 35kV 鼓型（guxing/guxingd）取 0.7，其余 1.0

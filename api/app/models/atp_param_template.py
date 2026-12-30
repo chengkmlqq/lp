@@ -29,7 +29,7 @@ class AtpParamTemplate(Base):
     mode: Mapped[str] = mapped_column(String(16), default="merge", nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     fallback_to: Mapped[str | None] = mapped_column(String(64))
-    fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     slots_json: Mapped[dict[str, Any]] = mapped_column(JsonColumn, default=dict, nullable=False)
     # 「无杆塔测试」用的默认上下文变量（如 {"h_u": 65.5, "shield_h": 73.5}）：
     # 仅在测试路径（allow_defaults=True）生效，只补上下文里为 None 的键；生产路径不读。

@@ -16,10 +16,12 @@ arrester_config / structure_kind
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from app.services.atp_degradation import collect_degradations, record_degradation
 from app.services.atp_param_dsl import (
     DslError,
     collect_names,
@@ -29,7 +31,10 @@ from app.services.atp_param_dsl import (
     validate_expression,
 )
 from app.services.atp_param_registry import Definition, DefinitionError, resolve_definitions
+from app.services.atp_tower_kind import normalize_tower_marker
 from app.services.atp_waveform import normalize_waveform_code
+
+logger = logging.getLogger(__name__)
 
 MAPPINGS_DIR = Path(__file__).resolve().parent / "atp_param_mappings"
 
@@ -72,7 +77,7 @@ class Rule:
     mode: str = "merge"  # merge | replace
     enabled: bool = True
     fallback_to: str | None = None
-    fallback_enabled: bool = True
+    fallback_enabled: bool = False
     # 「无杆塔测试」用的默认上下文变量（如 {"h_u": 65.5, "shield_h": 73.5}）：
     # 仅在 allow_defaults=True 时生效（生产路径不受影响），只补上下文里为 None 的键。
     defaults: dict[str, Any] = field(default_factory=dict)
@@ -112,6 +117,7 @@ class ResolvedParams:
     defaults_used: dict[str, str] = field(default_factory=dict)   # 槽位 -> 命中的默认值
     unresolved: dict[str, list[str]] = field(default_factory=dict)  # 槽位 -> 取不到值的源变量名
     defaults_applied: list[str] = field(default_factory=list)     # 用了模板默认值的上下文变量
+    degradations: list[str] = field(default_factory=list)         # 塔型/规则降级原因
 
     def as_dict(self) -> dict[str, str]:
         return dict(self.values)
@@ -173,7 +179,7 @@ def load_mappings(mappings_dir: Path | None = None) -> MappingRules:
             mode=str(raw.get("mode") or "merge"),
             enabled=bool(raw.get("enabled", True)),
             fallback_to=raw.get("fallback_to"),
-            fallback_enabled=bool(raw.get("fallback_enabled", True)),
+            fallback_enabled=bool(raw.get("fallback_enabled", False)),
             defaults=dict(raw.get("defaults") or {}),
         )
         _validate_slots(rule.name, rule.slots)
@@ -244,7 +250,7 @@ def load_mappings_from_rows(rows: Iterable[Mapping[str, Any]], *, common: Mappin
             mode=str(row.get("mode") or "merge"),
             enabled=bool(row.get("enabled", True)),
             fallback_to=row.get("fallback_to"),
-            fallback_enabled=bool(row.get("fallback_enabled", True)),
+            fallback_enabled=bool(row.get("fallback_enabled", False)),
             defaults=dict(defaults or {}),
         )
         _validate_slots(rule.name, rule.slots)
@@ -261,25 +267,38 @@ def load_mappings_from_rows(rows: Iterable[Mapping[str, Any]], *, common: Mappin
 # --------------------------------------------------------------------------------------
 
 def normalize_tower_kind(raw: Any, rules: MappingRules) -> str:
+    """归一塔型 marker；未知塔型记 warning 与降级标记，不静默按默认塔型算。"""
     kind = str(raw or "").strip().lower()
     if not kind:
         return rules.default_marker
     if kind in rules.exact_canonical:
         return kind
-    for marker in rules.marker_order:
+    canonical = normalize_tower_marker(kind)
+    if canonical is not None and (canonical in rules.exact_canonical or not rules.marker_order):
+        return canonical
+    # 配置可扩展 marker：长名优先，避免 guxing 抢占 guxingd
+    for marker in sorted(set(rules.marker_order), key=len, reverse=True):
         if marker in kind:
             return marker
+    if canonical is not None:
+        return canonical
+    reason = f"unknown_tower_kind:{raw!r}→{rules.default_marker}"
+    logger.warning("[ATP] 无法识别塔型 %r，按默认塔型 %s 计算（可能使用错误公式）", raw, rules.default_marker)
+    record_degradation(reason)
     return rules.default_marker
 
 
 def _resolve_rule_for(rules: MappingRules, canonical: str, *, allow_fallback: bool) -> tuple[Rule | None, str, list[str]]:
-    """返回 (规则, 生效塔型, 命中链)。fallback（如 guxing→ganzi）在此处理。"""
+    """返回 (规则, 生效塔型, 命中链)。fallback（如 guxing→ganzi）在此处理并记录降级。"""
     chain: list[str] = []
     rule = rules.rules.get(canonical)
     if rule is None:
-        # 无该塔型规则 → 回落默认塔型（等价现有代码 else 分支，如 zhiliu/vzhiliu → ganzi）
+        # 无该塔型规则 → 回落默认塔型；显式记录，禁止静默换公式
         fallback = rules.rules.get(rules.default_marker)
         if fallback is not None:
+            reason = f"tower_rule_missing:{canonical}→{rules.default_marker}"
+            logger.warning("[ATP] 塔型 %s 无对应参数规则，回退默认规则 %s", canonical, rules.default_marker)
+            record_degradation(reason)
             chain.append(f"{fallback.name}（默认分支）")
             return fallback, rules.default_marker, chain
         return None, canonical, chain
@@ -287,6 +306,12 @@ def _resolve_rule_for(rules: MappingRules, canonical: str, *, allow_fallback: bo
     if allow_fallback and rule.fallback_to:
         fb = rules.rules.get(str(rule.fallback_to))
         if fb is not None and rule.fallback_enabled:
+            reason = f"tower_fallback:{canonical}→{rule.fallback_to}"
+            logger.warning(
+                "[ATP] 塔型 %s 按配置回退到 %s（fallback_enabled=true），参数口径与 C# 该塔型不一致",
+                canonical, rule.fallback_to,
+            )
+            record_degradation(reason)
             chain.append(f"{fb.name}（wine 回退）")
             return fb, str(rule.fallback_to), chain
     return rule, canonical, chain
@@ -377,6 +402,7 @@ def resolve_params(
     参数注册表（rules.definitions）：按槽位引用惰性求值；只有被 expr/param 引用的
     定义才解析（避免未引用的失败定义破坏整条链路），失败显式抛 DefinitionError。
     """
+    degradation_start = len(collect_degradations())
     canonical = normalize_tower_kind(context.get("tower_type"), rules)
     ctx = dict(context)
     ctx["tower_type"] = canonical
@@ -404,7 +430,12 @@ def resolve_params(
             # 求值结果 None（缺原始域/缺数据）时不覆盖 ctx 已有真值（防把好值打成 None）。
             for code in requested:
                 if code in resolved_params and resolved_params[code] is not None:
-                    variables[code] = resolved_params[code]
+                    value = resolved_params[code]
+                    if code == "tower_type":
+                        # tower_type 定义可能返回原始 tower_type（如 s500guxing），
+                        # 覆盖前必须归一，否则与已归一的 ctx["tower_type"] 口径分叉。
+                        value = normalize_tower_marker(value) or canonical
+                    variables[code] = value
 
     if allow_defaults:
         defaults = _collect_defaults(rules, base_rule, ctx, effective_kind)
@@ -491,6 +522,7 @@ def resolve_params(
         result.chain.append(rule.name)
         apply_slots(rule, rule.name, replace=(rule.mode == "replace"))
 
+    result.degradations = collect_degradations()[degradation_start:]
     return result
 
 

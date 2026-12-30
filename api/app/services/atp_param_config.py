@@ -12,6 +12,7 @@ ATP_MAPPING_MODE:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -27,6 +28,8 @@ from app.services.atp_param_resolver import (
     load_mappings_from_rows,
     resolve_params,
 )
+
+logger = logging.getLogger(__name__)
 
 _CACHE: dict[str, Any] = {"ts": 0.0, "rules": None, "source": None}
 _LOCK = threading.Lock()
@@ -98,7 +101,8 @@ def _load_from_db() -> MappingRules | None:
         rules = load_mappings_from_rows(tpl_rows, common=_load_common(glob_rows))
         rules.definitions = definitions
         return rules
-    except Exception:
+    except Exception as exc:
+        logger.warning("[ATP] 从 DB 加载参数规则失败，回落 JSON 配置：%s", exc, exc_info=True)
         return None
 
 
@@ -110,8 +114,8 @@ def _load_definitions_safely(db) -> list:
         definitions = load_definitions(db)
         if definitions:
             return definitions
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("[ATP] 加载参数注册表失败，回落代码内种子定义：%s", exc, exc_info=True)
     return _seed_definitions()
 
 
@@ -141,7 +145,8 @@ def get_rules(*, force: bool = False) -> MappingRules | None:
     if rules is None:
         try:
             rules = load_mappings()
-        except Exception:
+        except Exception as exc:
+            logger.warning("[ATP] 加载 JSON 参数规则失败：%s", exc, exc_info=True)
             rules = None
     with _LOCK:
         _CACHE.update({"ts": time.time(), "rules": rules, "source": source})

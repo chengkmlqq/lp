@@ -11,6 +11,7 @@ from ..models.tower_profile import TowerProfile
 from ..models.user import User
 from ..schemas.line import TowerCircuitSummary
 from ..schemas.tower_profile import TowerProfileDetail, TowerProfileUpsertRequest
+from .atp_current_type import validate_current_type
 
 
 def get_tower_by_id(db: Session, tower_id: str) -> LineTower | None:
@@ -125,7 +126,7 @@ def upsert_tower_profile(
     profile.current_b = payload.current_b
     profile.structure_kind = payload.structure_kind
     profile.stroke_mode = payload.stroke_mode
-    profile.current_type = payload.current_type
+    profile.current_type = validate_current_type(payload.current_type)
     profile.current_head_time_us = payload.current_head_time_us
     profile.current_tail_time_us = payload.current_tail_time_us
     profile.extra_profile_json = payload.extra_profile_json or {}

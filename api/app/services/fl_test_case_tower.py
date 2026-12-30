@@ -26,6 +26,7 @@ from ..models.line_tower import LineTower
 from ..models.tower_circuit import TowerCircuit
 from ..models.tower_model import TowerModel
 from ..models.tower_profile import TowerProfile
+from .atp_current_type import validate_current_type
 
 MANAGED_LINE_PREFIX = "FLTC-"
 
@@ -268,7 +269,7 @@ def ensure_case_tower(
     profile.arrester_c = str(sim.get("arrester_c") or "否")
     profile.structure_kind = "直线"
     profile.stroke_mode = "绕击反击"
-    profile.current_type = "heidler"
+    profile.current_type = validate_current_type("heidler")
     profile.current_head_time_us = 2.6
     profile.current_tail_time_us = 50.0
     profile.angle_deg = 0.0

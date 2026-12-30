@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from app.services.atp_current_type import validate_current_type
 
 from .line import TowerCircuitSummary
 
@@ -72,3 +74,8 @@ class TowerProfileUpsertRequest(BaseModel):
     mitigation_recommendation: str | None = None
     circuits: list[TowerCircuitSummary] = Field(default_factory=list)
     extra_profile_json: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("current_type")
+    @classmethod
+    def _validate_current_type(cls, value: str | None) -> str | None:
+        return validate_current_type(value)

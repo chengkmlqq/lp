@@ -68,6 +68,14 @@ from .atp_asset_service import (
     _truncate_output,
     _walk_storage_tree,
 )
+from .atp_degradation import (
+    collect_degradations,
+    param_path,
+    record_degradation,
+    record_param_path,
+    reset_degradations,
+)
+from .atp_tower_kind import DEFAULT_TOWER_MARKER, normalize_tower_marker
 from .atp_waveform import normalize_waveform_code
 from .storage_driver import (
     StorageDriverError,
@@ -823,8 +831,9 @@ def override_numeric_current_params(
                     "[ATP] 丢弃非正的几何参数（保留模型自带值，避免 KILL=78）：%s",
                     ", ".join(f"{n}={v}" for n, v in dropped),
                 )
-        except Exception:  # noqa: BLE001 - 兜底：几何计算失败仍保证电流写入
-            logger.warning("[ATP] 几何参数计算失败，回退为仅覆写电流/波形参数", exc_info=True)
+        except Exception as exc:  # noqa: BLE001 - 兜底：几何计算失败仍保证电流写入
+            logger.warning("[ATP] 几何参数计算失败，回退为仅覆写电流/波形参数：%s", exc, exc_info=True)
+            record_degradation(f"geometry_params_failed:{exc}")
 
     computed = _csharp_current_waveform_params(
         profile=profile, execution_options=execution_options,
@@ -852,7 +861,7 @@ def override_numeric_current_params(
     lines = template.splitlines(keepends=True)
     name_map = _numeric_param_name_map(wanted)
     in_param_block = False
-    notes: list[str] = []
+    notes: list[str] = [f"[ATP降级] {reason}" for reason in collect_degradations()]
     changed = False
     for i, line in enumerate(lines):
         stripped = line.strip()
@@ -917,11 +926,7 @@ def apply_coupling_k0_slot(
             or base_tower.get("tower_type")
             or ""
         ).strip().lower()
-        for marker in ("guxingd", "guxing", "jiubei", "maotou", "ganzi", "shangzi",
-                       "sihuita", "zhiliu", "vzhiliu", "menxing"):
-            if marker in kind:
-                kind = marker
-                break
+        kind = normalize_tower_marker(kind) or ""
         insul_raw = _as_float(profile.get("insulator_length_m"))
         insul_m = (insul_raw / 1000.0) if insul_raw and insul_raw > 100 else insul_raw
         k0 = coupling_k0(
@@ -943,9 +948,10 @@ def apply_coupling_k0_slot(
             return text, None
         new_text, ok = rewrite_coupling_k0(text, k0)
         return new_text, (f"11K0={round(k0, 6)}（{'已写入' if ok else '未找到槽位'}）")
-    except Exception:  # noqa: BLE001 - k0 属于精度增强项，失败不应影响分析
-        logger.warning("[ATP] 耦合系数计算/写入失败，保留模板值", exc_info=True)
-        return text, None
+    except Exception as exc:  # noqa: BLE001 - k0 属于精度增强项，失败不应影响分析
+        logger.warning("[ATP] 耦合系数计算/写入失败，保留模板值：%s", exc, exc_info=True)
+        record_degradation(f"coupling_k0_failed:{exc}")
+        return text, "[ATP降级] k0 计算失败，保留模板值"
 
 
 def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, Any],
@@ -1040,10 +1046,13 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
                 base_tower=base_tower, profile=profile, execution_options=execution_options
             )
             if configured:
+                record_param_path("config")
                 return configured
     except Exception as exc:  # noqa: BLE001 - 兜底：配置不可用即回到代码路径（显式记日志，禁静默）
         logger.warning("[ATP] 配置化参数解析失败，回退代码路径：%s", exc, exc_info=True)
+        record_degradation(f"config_params_failed:{exc}")
 
+    record_param_path("code")
     p: dict[str, str] = {}
     p["RER001"] = fmt(ground_r, 1)
     p["RELENS____"] = fmt(insul_m, 2)
@@ -1057,14 +1066,10 @@ def compute_csharp_atp_params(*, base_tower: dict[str, Any], profile: dict[str, 
     # LP-291：塔形按 C# 语义提取（s500guxing → guxing），默认走对应塔型分支公式，
     # 不再无条件把 guxing 降级成 ganzi（该降级会让 RELE01~RELE12 全错，反击耐雷水平
     # 系统性偏低 17%~42%）。若需复现旧 wine 兼容行为，显式设置 ATP_GUXING_FALLBACK_GANZI=1。
-    tower_kind = str(tower_kind_raw).strip().lower()
-    if tower_kind not in ("guxing", "guxingd", "jiubei", "maotou", "ganzi", "shangzi", "sihuita", "zhiliu", "vzhiliu", "menxing"):
-        for marker in ("guxing", "jiubei", "maotou", "ganzi", "shangzi", "sihuita", "zhiliu", "vzhiliu", "menxing"):
-            if marker in tower_kind:
-                tower_kind = marker
-                break
+    tower_kind = normalize_tower_marker(tower_kind_raw) or DEFAULT_TOWER_MARKER
     if tower_kind in ("guxing", "guxingd") and os.environ.get("ATP_GUXING_FALLBACK_GANZI", "").strip().lower() in ("1", "true", "yes"):
         logger.warning("[ATP] 显式启用 guxing→ganzi 兼容回退（ATP_GUXING_FALLBACK_GANZI=1），参数口径与 C# 鼓型塔不一致")
+        record_degradation("guxing_to_ganzi_env_fallback")
         tower_kind = "ganzi"
     if tower_kind in ("guxing", "guxingd"):
         # === guxing 鼓型双回塔（C# 2104-2244）===
@@ -2026,6 +2031,7 @@ def execute_external_waveform_tower_analysis(
     execution_options: dict[str, Any],
     baseline_result: dict[str, Any],
 ) -> ExternalTowerExecutionResult:
+    reset_degradations()
     context = _build_template_context(
         job=job,
         snapshot=snapshot,
@@ -2537,6 +2543,19 @@ def execute_external_waveform_tower_analysis(
     _zv_snapshot = _zv_injection_snapshot(snapshot.profile_json or {})
     execution_info["zv_injection"] = _zv_snapshot
     execution_options["_zv_injection"] = _zv_snapshot
+    # 降级可观测：明确记录实际走的是配置路径还是代码路径，以及所有降级原因。
+    degradations = collect_degradations()
+    execution_info["param_path"] = param_path()
+    execution_info["degradations"] = degradations
+    if degradations:
+        warnings = [str(item).strip() for item in (merged_result.get("result_warnings") or []) if str(item).strip()]
+        for reason in degradations:
+            text = f"[ATP降级] {reason}"
+            if text not in warnings:
+                warnings.append(text)
+        merged_result["result_warnings"] = warnings
+        merged_result["result_trustworthy"] = False
+        logger.warning("[ATP] 杆塔 %s 参数/规则降级：%s", snapshot.tower_no, "; ".join(degradations))
     merged_result["external_execution"] = execution_info
     return ExternalTowerExecutionResult(
         result_json=merged_result,
