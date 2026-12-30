@@ -275,7 +275,13 @@ def normalize_tower_kind(raw: Any, rules: MappingRules) -> str:
         return kind
     canonical = normalize_tower_marker(kind)
     if canonical is not None and (canonical in rules.exact_canonical or not rules.marker_order):
-        return canonical
+        if canonical in rules.rules or not rules.rules:
+            return canonical
+        # guxingd 等精确 marker 无独立规则时，回落到基名规则（guxing），
+        # 避免无规则分支误落 ganzi 默认规则。
+        base_marker = canonical[:-1] if canonical.endswith("d") else None
+        if base_marker in rules.rules:
+            return base_marker
     # 配置可扩展 marker：长名优先，避免 guxing 抢占 guxingd
     for marker in sorted(set(rules.marker_order), key=len, reverse=True):
         if marker in kind:
