@@ -2,6 +2,7 @@
 
 import { fetchWithAuth, readApiError } from "@/lib/api";
 import type {
+  AssistantPageContext,
   ChatAttachmentItem,
   ChatMessageItem,
   ChatSessionItem,
@@ -315,6 +316,19 @@ export interface QaStreamPayload {
   thinking?: boolean | null;
   image_attachment_ids?: string[] | null;
   attachment_ids?: string[] | null;
+  page_context?: AssistantPageContext | null;
+  source?: string | null;
+}
+
+export function apiGetAssistantConfig() {
+  return request<{ enabled: boolean }>("/api/v1/ai-chat/assistant/config");
+}
+
+export function apiUpdateAssistantConfig(enabled: boolean) {
+  return request<{ enabled: boolean }>(
+    "/api/v1/ai-chat/assistant/config",
+    jsonInit("PUT", { enabled }),
+  );
 }
 
 async function consumeSse(

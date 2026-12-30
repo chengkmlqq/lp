@@ -71,6 +71,14 @@ export interface ChatMessageItem {
   created_at: string;
 }
 
+export interface AssistantPageContext {
+  route?: string;
+  page_title?: string;
+  selected_text?: string;
+  summary?: string;
+  data?: Record<string, unknown> | null;
+}
+
 export interface QaStreamEvent {
   type: string;
   stream_id?: string;

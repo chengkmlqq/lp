@@ -49,6 +49,8 @@ import {
 
 import { useAuth } from "@/components/auth-provider";
 import { LangSwitcher } from "@/components/lang-switcher";
+import { AssistantProvider } from "@/components/assistant/assistant-context";
+import GlobalAssistant from "@/components/assistant/GlobalAssistant";
 import { useI18n } from "@/lib/i18n";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { readApiError, getApiBaseUrl } from "@/lib/api";
@@ -571,7 +573,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AntLayout className="admin-design-shell">
+    <AssistantProvider>
+      <AntLayout className="admin-design-shell">
       <Header className="admin-design-header">
         <div className="admin-design-header-left">
           {!isDesktop && (
@@ -765,7 +768,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             </div>
           </Content>
         </AntLayout>
+        <GlobalAssistant />
       </AntLayout>
-    </AntLayout>
+      </AntLayout>
+    </AssistantProvider>
   );
 }

@@ -9178,3 +9178,132 @@ h5.ant-typography,
   word-break: break-word;
   font-size: 12px;
 }
+
+/* ── 全局智能助手 ─────────────────────────────────────────────── */
+.ai-models-assistant-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e3e9ef;
+  border-radius: 6px;
+  background: #f9fbfd;
+}
+
+.global-assistant-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1000;
+  width: 48px !important;
+  height: 48px !important;
+  box-shadow: 0 6px 18px rgba(36, 46, 67, 0.24);
+}
+
+.global-assistant-selection-bubble {
+  position: fixed;
+  z-index: 1100;
+  transform: translate(-50%, calc(-100% - 8px));
+  box-shadow: 0 4px 12px rgba(36, 46, 67, 0.2);
+}
+
+.global-assistant-drawer .ant-drawer-body {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.global-assistant-open-full {
+  font-size: 12px;
+  color: var(--ant-color-primary);
+}
+
+.global-assistant-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+}
+
+.global-assistant-context {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #e3e9ef;
+  border-radius: 6px;
+  background: #f9fbfd;
+}
+
+.global-assistant-context-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #4d5e7d;
+}
+
+.global-assistant-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.global-assistant-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+}
+
+.global-assistant-message {
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.global-assistant-message--user {
+  align-self: flex-end;
+  max-width: 85%;
+}
+
+.global-assistant-user-text {
+  padding: 8px 12px;
+  border-radius: 10px 10px 2px 10px;
+  background: var(--ant-color-primary);
+  color: #fff;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.global-assistant-message--assistant {
+  align-self: flex-start;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px 10px 10px 2px;
+  background: #f5f8fc;
+  border: 1px solid #e3e9ef;
+}
+
+.global-assistant-message--assistant.is-error {
+  border-color: #ffccc7;
+  background: #fff2f0;
+}
+
+.global-assistant-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.global-assistant-input-actions {
+  display: flex;
+  justify-content: flex-end;
+}

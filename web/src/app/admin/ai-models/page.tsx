@@ -33,10 +33,12 @@ import {
   apiCreateModel,
   apiDebugModel,
   apiDeleteModel,
+  apiGetAssistantConfig,
   apiListModelProviders,
   apiListModels,
   apiSetModelDefault,
   apiTestModel,
+  apiUpdateAssistantConfig,
   apiUpdateModel,
   type ModelPayload,
 } from "@/lib/ai-chat-api";
@@ -77,6 +79,9 @@ export default function AiModelsPage() {
   const [debugResult, setDebugResult] = useState<ModelDebugResult | null>(null);
   const [debugLoading, setDebugLoading] = useState(false);
 
+  const [assistantEnabled, setAssistantEnabled] = useState(true);
+  const [assistantSaving, setAssistantSaving] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -103,7 +108,33 @@ export default function AiModelsPage() {
         // ignore
       }
     })();
+    void (async () => {
+      try {
+        const res = await apiGetAssistantConfig();
+        if (res.success) setAssistantEnabled(!!res.data?.enabled);
+      } catch {
+        // ignore
+      }
+    })();
   }, [user, load]);
+
+  const toggleAssistant = useCallback(
+    async (checked: boolean) => {
+      setAssistantSaving(true);
+      try {
+        const res = await apiUpdateAssistantConfig(checked);
+        if (res.success) {
+          setAssistantEnabled(!!res.data?.enabled);
+          toast.success(checked ? "全局智能助手已开启" : "全局智能助手已关闭");
+        }
+      } catch (e) {
+        toast.error((e as Error)?.message || "更新全局智能助手开关失败");
+      } finally {
+        setAssistantSaving(false);
+      }
+    },
+    [toast],
+  );
 
   const openCreate = useCallback(() => {
     setEditing(null);
@@ -412,6 +443,24 @@ export default function AiModelsPage() {
           </Button>
         </Space>
       </div>
+
+      {isAdmin && (
+        <div className="ai-models-assistant-switch">
+          <Switch
+            checked={assistantEnabled}
+            loading={assistantSaving}
+            onChange={(checked) => void toggleAssistant(checked)}
+          />
+          <div>
+            <Text strong>全局智能助手</Text>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                开启后任意页面右下角可唤起智能助手；关闭后全局隐藏入口并拒绝助手请求。
+              </Text>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Table<ModelItem>
         rowKey="id"

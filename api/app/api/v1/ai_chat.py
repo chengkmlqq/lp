@@ -82,6 +82,13 @@ from ...services.ai_chat_tools import execute_tool, get_tool_definitions
 from ...services.ai_chat_trace import TraceCollector, save_trace
 from ...services.ai_chat_image import plan_image_input
 from ...services.ai_model_service import list_visible_models
+from ...services.assistant_config_service import (
+    ASSISTANT_CONFIG_EVENT,
+    ASSISTANT_CONFIG_TOPIC,
+    is_global_assistant_enabled,
+    set_global_assistant_enabled,
+)
+from ...services.push_service import publish_topic
 
 router = APIRouter(prefix="/ai-chat", tags=["ai-chat"])
 logger = logging.getLogger(__name__)
@@ -445,6 +452,14 @@ def api_get_attachment_content(
 # ---------------------------------------------------------------------------
 
 
+class PageContext(BaseModel):
+    route: str = ""
+    page_title: str = ""
+    selected_text: str = ""
+    summary: str = ""
+    data: dict | None = None
+
+
 class QARequest(BaseModel):
     question: str = ""
     session_id: str | None = None
@@ -453,6 +468,8 @@ class QARequest(BaseModel):
     thinking: bool | None = None
     image_attachment_ids: list[str] | None = None
     attachment_ids: list[str] | None = None
+    page_context: PageContext | None = None
+    source: str | None = None
 
     @field_validator("question")
     @classmethod
@@ -463,6 +480,10 @@ class QARequest(BaseModel):
         return v
 
 
+class AssistantConfigRequest(BaseModel):
+    enabled: bool
+
+
 def _sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
@@ -471,6 +492,62 @@ def _fail(stream_id: str, message: str) -> None:
     store.append_event(stream_id, {"type": "error", "message": message})
     store.append_event(stream_id, {"type": "done"})
     store.mark_done(stream_id)
+
+
+@router.get("/assistant/config")
+def get_assistant_config(
+    _: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return {
+        "success": True,
+        "data": {"enabled": is_global_assistant_enabled(db)},
+    }
+
+
+@router.put("/assistant/config")
+async def update_assistant_config(
+    req: AssistantConfigRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="仅管理员可修改全局智能助手开关")
+    enabled = set_global_assistant_enabled(
+        db, req.enabled, actor_user_id=current_user.user.id
+    )
+    try:
+        await publish_topic(
+            ASSISTANT_CONFIG_TOPIC,
+            name=ASSISTANT_CONFIG_EVENT,
+            payload={"enabled": enabled},
+            requires_refetch=["/api/v1/ai-chat/assistant/config"],
+            dedupe_key=f"assistant-config:{'true' if enabled else 'false'}",
+        )
+    except Exception:  # noqa: BLE001
+        logger.debug("publish assistant config event skipped", exc_info=True)
+    return {"success": True, "data": {"enabled": enabled}}
+
+
+def _build_page_context_text(page_context: PageContext | None) -> str:
+    if page_context is None:
+        return ""
+    parts: list[str] = []
+    if page_context.page_title.strip():
+        parts.append(f"页面：{page_context.page_title.strip()[:200]}")
+    if page_context.route.strip():
+        parts.append(f"路由：{page_context.route.strip()[:300]}")
+    if page_context.summary.strip():
+        parts.append(f"页面摘要：{page_context.summary.strip()[:2000]}")
+    if page_context.selected_text.strip():
+        parts.append(f"用户选中内容：{page_context.selected_text.strip()[:500]}")
+    if page_context.data:
+        try:
+            data_text = json.dumps(page_context.data, ensure_ascii=False)
+        except (TypeError, ValueError):
+            data_text = str(page_context.data)
+        parts.append(f"页面数据：{data_text[:2000]}")
+    return "\n".join(parts)
 
 
 @router.get("/qa/config")
@@ -489,9 +566,15 @@ def _run_generation(req: QARequest, user_id: str, is_admin: bool, stream_id: str
     """后台线程：执行问答生成并追加事件到缓冲区。"""
     db = SessionLocal()
     try:
+        is_assistant_request = req.page_context is not None or req.source == "global_assistant"
+        if is_assistant_request and not is_global_assistant_enabled(db):
+            _fail(stream_id, "全局智能助手已关闭")
+            return
+
         session = None
         user_message_id = ""
         attachment_ctx = ""
+        page_context_text = _build_page_context_text(req.page_context)
         image_urls: list[str] = []
         turn_image_ids: list[str] = []
         images_scoped = req.image_attachment_ids is not None
@@ -690,6 +773,7 @@ def _run_generation(req: QARequest, user_id: str, is_admin: bool, stream_id: str
                 history=history,
                 chat_cfg=requested_cfg,
                 extra_context=attachment_ctx,
+                page_context=page_context_text,
                 image_urls=plan_images,
                 image_description=image_description,
                 user_id=user_id,

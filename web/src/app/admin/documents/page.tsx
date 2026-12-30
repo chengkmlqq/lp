@@ -46,6 +46,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { ApiError, readApiError } from "@/lib/api";
@@ -129,6 +130,20 @@ export default function AdminDocumentsPage() {
   const [viewDocument, setViewDocument] = useState<Document | null>(null);
   const [viewDocumentOpen, setViewDocumentOpen] = useState(false);
   const [viewDocumentLoading, setViewDocumentLoading] = useState(false);
+
+  useAssistantPageContext({
+    page_title: "文档管理",
+    summary: viewDocument
+      ? `正在查看文档《${viewDocument.title}》（状态：${viewDocument.status === "published" ? "已发布" : "草稿"}）`
+      : "文档管理页面，可管理章节与文档、查看文档并通过双链跳转",
+    data: viewDocument
+      ? {
+          document_id: viewDocument.id,
+          title: viewDocument.title,
+          status: viewDocument.status,
+        }
+      : null,
+  });
 
   // LP-230: 与系统参数/维度管理页一致的左侧栏拖拽宽度
   const [leftPanelWidth, setLeftPanelWidth] = useState(240);

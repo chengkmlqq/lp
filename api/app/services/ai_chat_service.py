@@ -192,9 +192,10 @@ SYSTEM_PROMPT = (
     "回答要求：\n"
     "1. 涉及系统内数据时，优先调用工具获取真实数据，不要编造；\n"
     "2. 涉及系统功能、术语、计算口径、页面使用方法时，优先参考系统知识文档；\n"
-    "3. 工具返回为空或信息不足时，明确说明，不要臆测；\n"
-    "4. 回答使用简体中文，条理清晰、简洁准确；\n"
-    "5. 不要向用户暴露工具的内部名称或原始 JSON，除非用户明确要求。"
+    "3. 当提供当前页面上下文时，结合页面信息理解用户所指的词语或数据；\n"
+    "4. 工具返回为空或信息不足时，明确说明，不要臆测；\n"
+    "5. 回答使用简体中文，条理清晰、简洁准确；\n"
+    "6. 不要向用户暴露工具的内部名称或原始 JSON，除非用户明确要求。"
 )
 
 VISUALIZATION_PROMPT = """<visualization>
@@ -216,6 +217,7 @@ def build_messages(
     image_description: str = "",
     language: str = "zh-CN",
     knowledge_context: str = "",
+    page_context: str = "",
 ) -> list[ChatMessage]:
     system = SYSTEM_PROMPT
     if extra_context:
@@ -224,6 +226,11 @@ def build_messages(
     # LP-290：命中已发布知识文档及其双链关联关系时，注入 system 上下文供模型引用。
     if knowledge_context:
         system += "\n\n" + knowledge_context
+    if page_context:
+        system += (
+            "\n\n以下为当前页面上下文（用户正在浏览的页面信息，回答时结合它理解用户所指的词语或数据）：\n"
+            + page_context
+        )
     lang_instr = language_instructions(language)
     if lang_instr and lang_instr not in system:
         system = system + "\n\n" + lang_instr
@@ -503,6 +510,7 @@ def answer_question(
     history: list[ChatMessage] | list[dict] | None = None,
     chat_cfg: ChatConfig | None = None,
     extra_context: str = "",
+    page_context: str = "",
     image_urls: list[str] | None = None,
     image_description: str = "",
     user_id: str = "",
@@ -526,7 +534,8 @@ def answer_question(
 
     knowledge_context = ""
     try:
-        knowledge = build_knowledge_context(db, question)
+        knowledge_query = f"{question}\n{page_context}" if page_context else question
+        knowledge = build_knowledge_context(db, knowledge_query)
         if not knowledge.is_empty:
             knowledge_context = knowledge.text
     except Exception:  # noqa: BLE001
@@ -540,6 +549,7 @@ def answer_question(
         image_urls=image_urls,
         image_description=image_description,
         knowledge_context=knowledge_context,
+        page_context=page_context,
     )
     client = ChatClient(chat_cfg)
 
