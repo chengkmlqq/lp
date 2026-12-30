@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { readApiError } from "@/lib/api";
 import { OverviewConfigModal } from "@/components/overview/overview-config-modal";
 import {
@@ -80,6 +81,11 @@ export default function AdminOverviewPage() {
     onError: (error) => {
       void messageApi.error(`${t("保存失败：")}${error instanceof Error ? error.message : t("未知错误")}`);
     },
+  });
+
+  useAssistantPageContext({
+    page_title: "系统总览",
+    summary: "系统总览页面，展示各业务模块的统计概览与快捷入口",
   });
 
   if (overviewQuery.isLoading || (configQuery.isLoading && !configQuery.data)) {

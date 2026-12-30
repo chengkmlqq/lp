@@ -46,6 +46,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { Card } from "@/components/ui-antd";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
@@ -96,6 +97,8 @@ export default function AdminLightningRetrofitPage() {
   // 动态选项卡：固定「防雷改造任务」列表，点任务「查看详情」在当前页 append 动态详情 tab（不跳转页面），可关闭
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的业务记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<Record<string, FlAnalysisJobSummary>>({});
 
   // ── 任务列表（Tab1）────────────────────────────────────────────
   const [keywordInput, setKeywordInput] = useState("");
@@ -175,6 +178,7 @@ export default function AdminLightningRetrofitPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: job }));
     setActiveTabKey(key);
   };
 
@@ -187,6 +191,12 @@ export default function AdminLightningRetrofitPage() {
       const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
       const next = detailTabs.filter((tab) => tab.key !== key);
       setDetailTabs(next);
+      setDetailRecordMap((prev) => {
+        if (!(key in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
       if (activeTabKey === key) {
         const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
         setActiveTabKey(fallback);
@@ -194,6 +204,28 @@ export default function AdminLightningRetrofitPage() {
     },
     [detailTabs, activeTabKey],
   );
+
+  // 全局智能助手页面上下文：当前查看的防雷改造任务
+  const activeRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "防雷改造",
+    summary: activeRecord
+      ? `正在查看防雷改造任务「${activeRecord.job_name || activeRecord.line_name || activeRecord.id}」（线路：${activeRecord.line_name || "-"}，状态：${activeRecord.status}）`
+      : "防雷改造页面，可创建、查看防雷改造任务及其措施与报告",
+    data: activeRecord
+      ? {
+          job_id: activeRecord.id,
+          job_name: activeRecord.job_name,
+          line_name: activeRecord.line_name,
+          voltage_kv: activeRecord.voltage_kv,
+          job_type: activeRecord.job_type,
+          status: activeRecord.status,
+          total_tower_count: activeRecord.total_tower_count,
+          result_tower_count: activeRecord.result_tower_count,
+          error_message: activeRecord.error_message,
+        }
+      : null,
+  });
 
   // 从任务列表 ?jobId= 跳转：直接打开该任务详情动态 tab（不跳转）
   useEffect(() => {

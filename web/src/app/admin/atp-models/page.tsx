@@ -45,6 +45,7 @@ import { AtpModelCardList } from "@/components/atp-models/atp-model-card-list";
 import { AtpModelDetailTab } from "@/components/atp-models/atp-model-detail-tab";
 import { AtpModelOverviewTab } from "@/components/atp-models/atp-model-overview-tab";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { ApiError, getApiBaseUrl, readApiError } from "@/lib/api";
@@ -1138,6 +1139,32 @@ export default function AtpModelsPage() {
     });
     setActiveTabKey(id);
   }, [assetItems, openDetail, t]);
+
+  // 全局智能助手页面上下文：当前查看的 ATP 模型
+  const activeAssetId = detailTabs.find((tab) => tab.key === activeTabKey)?.assetId ?? null;
+  const activeAsset = activeAssetId ? assetItems.find((item) => item.id === activeAssetId) ?? null : null;
+  useAssistantPageContext({
+    page_title: "ATP 模型管理",
+    summary: activeAsset
+      ? `正在查看 ATP 模型「${activeAsset.name || activeAsset.code}」（编码：${activeAsset.code}，版本：${activeAsset.version}，电压等级：${activeAsset.voltage_level_label || activeAsset.voltage_level || "-"}，塔型：${activeAsset.tower_type_label || activeAsset.tower_type || "-"}）`
+      : "ATP 模型管理页面，可管理 ATP 仿真模型资产及其版本、发布状态",
+    data: activeAsset
+      ? {
+          asset_id: activeAsset.id,
+          code: activeAsset.code,
+          name: activeAsset.name,
+          version: activeAsset.version,
+          status: activeAsset.status,
+          publish_state: activeAsset.publish_state,
+          voltage_level: activeAsset.voltage_level_label || activeAsset.voltage_level,
+          tower_type: activeAsset.tower_type_label || activeAsset.tower_type,
+          scene_type: activeAsset.scene_type_label || activeAsset.scene_type,
+          arrester_config: activeAsset.arrester_config_label || activeAsset.arrester_config,
+          test_status: activeAsset.test_status,
+          description: activeAsset.description,
+        }
+      : null,
+  });
 
   /** 打开「模型总览」Tab（已打开则直接切过去）。 */
   const openOverviewTab = useCallback(() => {

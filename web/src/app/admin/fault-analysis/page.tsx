@@ -28,6 +28,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AnalysisCardList } from "@/components/fault-analysis/analysis-card-list";
 import { AnalysisDetailView } from "@/components/fault-analysis/analysis-detail-view";
 import { CreateAnalysisFormTab } from "@/components/fault-analysis/create-analysis-form-tab";
@@ -177,6 +178,10 @@ export default function AdminFaultAnalysisPage() {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 20 });
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的业务记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<
+    Record<string, { id: string; title?: string; fault_type?: string }>
+  >({});
   const [tableScrollY, setTableScrollY] = useState(FAULT_TABLE_MIN_SCROLL_Y);
   const [viewMode, setViewMode] = useState<"card" | "list">("card");
   // LP-546：新建/编辑改为固定高度分步弹窗（参照防雷计算任务新建表单），不再走 Tab。
@@ -569,6 +574,7 @@ export default function AdminFaultAnalysisPage() {
         } satisfies DetailTabItem,
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [tabKey]: record }));
     setActiveTabKey(tabKey);
   }, []);
 
@@ -599,11 +605,33 @@ export default function AdminFaultAnalysisPage() {
     const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
     const next = detailTabs.filter((tab) => tab.key !== key);
     setDetailTabs(next);
+    setDetailRecordMap((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
     if (activeTabKey === key) {
       const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
       setActiveTabKey(fallback);
     }
   }, [detailTabs, activeTabKey]);
+
+  // 全局智能助手页面上下文：当前查看的故障分析记录
+  const activeRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "故障分析",
+    summary: activeRecord
+      ? `正在查看故障分析「${activeRecord.title || activeRecord.id}」${activeRecord.fault_type ? `（故障类型：${activeRecord.fault_type}）` : ""}`
+      : "故障分析页面，可创建、查看故障分析记录及其报告、计算过程与产物",
+    data: activeRecord
+      ? {
+          analysis_id: activeRecord.id,
+          title: activeRecord.title,
+          fault_type: activeRecord.fault_type,
+        }
+      : null,
+  });
 
   const columns = useMemo<ColumnsType<FaultAnalysis>>(
     () => [

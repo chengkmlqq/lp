@@ -55,6 +55,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { useBackfillTaskProgressSync, type BackfillTaskPatch } from "@/hooks/use-backfill-task-progress";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
@@ -279,6 +280,8 @@ export default function AdminLightningDistributionPage() {
   const [uploadError, setUploadError] = useState("");
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的业务记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<Record<string, LightningDistributionRecord>>({});
 
   const [keywordInput, setKeywordInput] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
@@ -628,6 +631,7 @@ export default function AdminLightningDistributionPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: record }));
     setActiveTabKey(key);
   }, [fetchWithAuth]);
 
@@ -656,6 +660,7 @@ export default function AdminLightningDistributionPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: record }));
     setActiveTabKey(key);
   }, [canManage, fetchWithAuth, canReadLogs, openLogViewer]);
 
@@ -678,11 +683,43 @@ export default function AdminLightningDistributionPage() {
     const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
     const next = detailTabs.filter((tab) => tab.key !== key);
     setDetailTabs(next);
+    setDetailRecordMap((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
     if (activeTabKey === key) {
       const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
       setActiveTabKey(fallback);
     }
   }, [detailTabs, activeTabKey]);
+
+  // 全局智能助手页面上下文：当前查看的地闪密度记录
+  const activeDetailRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "地闪密度统计",
+    summary: activeDetailRecord
+      ? `正在查看地闪密度记录「${activeDetailRecord.source_file_name || activeDetailRecord.id}」（状态：${activeDetailRecord.status}，年份：${activeDetailRecord.event_year ?? "-"}，平均地闪密度：${activeDetailRecord.overall_ng ?? "-"} 次/km²·年）`
+      : "地闪密度统计页面，可导入、查看地闪密度记录及其回填线路",
+    data: activeDetailRecord
+      ? {
+          distribution_id: activeDetailRecord.id,
+          source_file_name: activeDetailRecord.source_file_name,
+          status: activeDetailRecord.status,
+          event_year: activeDetailRecord.event_year,
+          data_years: activeDetailRecord.data_years,
+          area_km2: activeDetailRecord.area_km2,
+          overall_ng: activeDetailRecord.overall_ng,
+          max_abs_current: activeDetailRecord.max_abs_current,
+          avg_abs_current: activeDetailRecord.avg_abs_current,
+          total_lines: activeDetailRecord.total_lines,
+          valid_count: activeDetailRecord.valid_count,
+          linked_line_count: activeDetailRecord.linked_line_count,
+          city: activeDetailRecord.city,
+        }
+      : null,
+  });
 
   const closeImportModal = () => {
     setImportModalOpen(false);

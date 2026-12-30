@@ -58,6 +58,7 @@ import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { LightningCurrentBackfillHistoryTable } from "@/components/lightning-current-backfill-history";
 import { Card } from "@/components/ui-antd";
@@ -166,6 +167,8 @@ export default function AdminLightningCurrentsPage() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
+  // 详情 Tab 对应的业务记录（供全局智能助手读取当前查看的数据）
+  const [detailRecordMap, setDetailRecordMap] = useState<Record<string, LightningAmplitudeRecord>>({});
   const [backfillLinesOpen, setBackfillLinesOpen] = useState(false);
   const [backfillLinesRecord, setBackfillLinesRecord] = useState<LightningAmplitudeRecord | null>(null);
   const [tableScrollY, setTableScrollY] = useState(LIGHTNING_TABLE_MIN_SCROLL_Y);
@@ -622,6 +625,7 @@ export default function AdminLightningCurrentsPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: record }));
     setActiveTabKey(key);
   }, [canManage, retryMutation]);
 
@@ -642,6 +646,7 @@ export default function AdminLightningCurrentsPage() {
         },
       ];
     });
+    setDetailRecordMap((prev) => ({ ...prev, [key]: record }));
     setActiveTabKey(key);
   }, []);
 
@@ -699,11 +704,42 @@ export default function AdminLightningCurrentsPage() {
     const removedIndex = detailTabs.findIndex((tab) => tab.key === key);
     const next = detailTabs.filter((tab) => tab.key !== key);
     setDetailTabs(next);
+    setDetailRecordMap((prev) => {
+      if (!(key in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
     if (activeTabKey === key) {
       const fallback = next[Math.max(0, removedIndex - 1)]?.key ?? next[0]?.key ?? LIST_TAB_KEY;
       setActiveTabKey(fallback);
     }
   }, [detailTabs, activeTabKey]);
+
+  // 全局智能助手页面上下文：当前查看的雷电流幅值记录
+  const activeRecord = detailRecordMap[activeTabKey] ?? null;
+  useAssistantPageContext({
+    page_title: "雷电流幅值统计",
+    summary: activeRecord
+      ? `正在查看雷电流幅值记录「${activeRecord.source_file_name || activeRecord.id}」（状态：${activeRecord.status}，峰值电流：${activeRecord.peak_current_ka ?? "-"} kA，回填线路数：${activeRecord.backfill_line_count}）`
+      : "雷电流幅值统计页面，可导入、查看雷电流幅值记录及其回填线路",
+    data: activeRecord
+      ? {
+          amplitude_id: activeRecord.id,
+          source_file_name: activeRecord.source_file_name,
+          status: activeRecord.status,
+          event_time: activeRecord.event_time,
+          peak_current_ka: activeRecord.peak_current_ka,
+          peak_abs_current_ka: activeRecord.peak_abs_current_ka,
+          wavefront_time_t1_us: activeRecord.wavefront_time_t1_us,
+          half_value_time_t2_us: activeRecord.half_value_time_t2_us,
+          steepness_ka_per_us: activeRecord.steepness_ka_per_us,
+          polarity: activeRecord.polarity,
+          city: activeRecord.city,
+          backfill_line_count: activeRecord.backfill_line_count,
+        }
+      : null,
+  });
 
   const handleKeywordChange = (value: string) => {
     setKeywordInput(value);

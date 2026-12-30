@@ -51,6 +51,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { ModoPagination } from "@/components/biz/modo-pagination";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -400,6 +401,31 @@ export default function WindTurbineCalcListPage() {
     },
     [closeDetailTab],
   );
+
+  // 全局智能助手页面上下文：当前查看的风机计算任务
+  const activeTab = detailTabsData.find((tab) => tab.key === activeTabKey) ?? null;
+  const activeRecord = activeTab ? records.find((item) => item.id === activeTab.key) ?? null : null;
+  useAssistantPageContext({
+    page_title: "风机雷击风险评估",
+    summary: activeTab
+      ? `正在查看风机计算任务「${activeRecord?.name || activeTab.title}」（状态：${activeRecord?.status ?? "-"}，轮毂高度：${activeRecord?.hub_height ?? "-"} m，平均失效概率：${activeRecord?.mean_failure_rate ?? "-"}）`
+      : "风机雷击风险评估页面，可创建、查看风机计算任务及其失效概率结果",
+    data: activeTab
+      ? {
+          job_id: activeTab.key,
+          name: activeRecord?.name ?? activeTab.title,
+          status: activeRecord?.status,
+          progress: activeRecord?.progress,
+          hub_height: activeRecord?.hub_height,
+          blade_length: activeRecord?.blade_length,
+          start_current: activeRecord?.start_current,
+          mean_failure_rate: activeRecord?.mean_failure_rate,
+          min_failure_rate: activeRecord?.min_failure_rate,
+          max_failure_rate: activeRecord?.max_failure_rate,
+          error_message: activeRecord?.error_message,
+        }
+      : null,
+  });
 
   const detailTabs = useMemo<NonNullable<TabsProps["items"]>>(
     () =>

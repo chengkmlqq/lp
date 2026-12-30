@@ -47,6 +47,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { WindFarmCalcDetailView } from "@/components/wind-farm-calc-detail-view";
 import { ModoPagination } from "@/components/biz/modo-pagination";
@@ -261,6 +262,31 @@ export default function WindFarmCalcListPage() {
     },
     [closeDetailTab],
   );
+
+  // 全局智能助手页面上下文：当前查看的风电场计算任务
+  const activeTab = detailTabsData.find((tab) => tab.key === activeTabKey) ?? null;
+  const activeRecord = activeTab ? records.find((item) => item.id === activeTab.key) ?? null : null;
+  useAssistantPageContext({
+    page_title: "风电场雷击风险评估",
+    summary: activeTab
+      ? `正在查看风电场计算任务「${activeRecord?.name || activeTab.title}」（状态：${activeRecord?.status ?? "-"}，风机数：${activeRecord?.turbine_count ?? "-"}，停机数：${activeRecord?.shutdown_count ?? "-"}）`
+      : "风电场雷击风险评估页面，可创建、查看风电场计算任务及其风险分级结果",
+    data: activeTab
+      ? {
+          job_id: activeTab.key,
+          name: activeRecord?.name ?? activeTab.title,
+          status: activeRecord?.status,
+          progress: activeRecord?.progress,
+          turbine_count: activeRecord?.turbine_count,
+          risk_I_count: activeRecord?.risk_I_count,
+          risk_II_count: activeRecord?.risk_II_count,
+          risk_III_count: activeRecord?.risk_III_count,
+          risk_IV_count: activeRecord?.risk_IV_count,
+          shutdown_count: activeRecord?.shutdown_count,
+          error_message: activeRecord?.error_message,
+        }
+      : null,
+  });
 
   const detailTabs = useMemo<NonNullable<TabsProps["items"]>>(
     () =>

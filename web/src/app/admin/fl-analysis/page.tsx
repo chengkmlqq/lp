@@ -23,6 +23,7 @@ import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
+import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { Card } from "@/components/ui-antd";
@@ -627,6 +628,33 @@ export default function AdminFlAnalysisPage() {
       return next;
     });
   }, [activeTabKey]);
+
+  // 全局智能助手页面上下文：当前查看的防雷计算任务
+  const activeJob = useMemo(
+    () => detailTabs.find((tab) => tab.key === activeTabKey)?.job ?? null,
+    [detailTabs, activeTabKey],
+  );
+  useAssistantPageContext({
+    page_title: "防雷计算",
+    summary: activeJob
+      ? `正在查看防雷计算任务「${activeJob.job_name || activeJob.id}」（线路：${activeJob.line_name || "-"}，类型：${formatJobType(activeJob.job_type)}，状态：${activeJob.status}）`
+      : "防雷计算页面，可创建、查看防雷计算任务及其杆塔结果",
+    data: activeJob
+      ? {
+          job_id: activeJob.id,
+          job_name: activeJob.job_name,
+          line_name: activeJob.line_name,
+          voltage_kv: activeJob.voltage_kv,
+          job_type: activeJob.job_type,
+          status: activeJob.status,
+          total_tower_count: activeJob.total_tower_count,
+          result_tower_count: activeJob.result_tower_count,
+          fractional_progress: activeJob.fractional_progress,
+          current_step_text: activeJob.current_step_text,
+          error_message: activeJob.error_message,
+        }
+      : null,
+  });
 
   // ---- 措施推荐 / 加装避雷器复算 / 报告生成 Modal 状态 ----
   const mitigationForm = Form.useForm<MitigationFormValues>()[0];
