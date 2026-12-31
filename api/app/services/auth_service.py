@@ -121,7 +121,7 @@ def login_user(
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user_id or password",
+            detail="用户 ID 或密码错误",
         )
 
     # Check if account is locked
@@ -186,7 +186,7 @@ def login_user(
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user_id or password",
+            detail="用户 ID 或密码错误",
         )
 
     if not is_user_enabled(user.status):

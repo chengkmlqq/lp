@@ -22,6 +22,11 @@ const LOGIN_USER_ID_KEY = "login.user_id";
 const LOGIN_PASSWORD_KEY = "login.password";
 
 // 登录成功/会话失效重登后的落地页：固定为「线路管理」（此前会落到「用户管理」）
+// 后端历史英文错误 → 中文 i18n 原文，避免中文界面直接透传英文提示
+const AUTH_ERROR_ALIASES: Record<string, string> = {
+  "Invalid user_id or password": "用户 ID 或密码错误",
+};
+
 const DEFAULT_LANDING_PATH = "/admin/power-lines";
 
 function findFirstMenuPath(items: MenuTreeItem[]): string | null {
@@ -43,6 +48,11 @@ export default function LoginPage() {
   const router = useRouter();
   const { user, initializing, login, fetchWithAuth } = useAuth();
   const { t, lang, setLang } = useI18n();
+
+  const localizeAuthError = useCallback(
+    (message: string) => t(AUTH_ERROR_ALIASES[message] ?? message),
+    [t],
+  );
 
   const [userId, setUserId] = useState("");
   const [password, setPassword] = useState("");
@@ -156,7 +166,7 @@ export default function LoginPage() {
       void refreshCaptcha();
     } catch (sendError) {
       const message = sendError instanceof Error ? sendError.message : t("未知错误");
-      setError(message);
+      setError(localizeAuthError(message));
       void refreshCaptcha();
     } finally {
       setSmsSending(false);
@@ -210,7 +220,7 @@ export default function LoginPage() {
       setPassword("");
     } catch (submitError) {
       const message = submitError instanceof Error ? submitError.message : t("未知错误");
-      setError(message);
+      setError(localizeAuthError(message));
       // 验证码一次性使用,失败后立即刷新,防止旧验证码重放
       void refreshCaptcha();
     } finally {
