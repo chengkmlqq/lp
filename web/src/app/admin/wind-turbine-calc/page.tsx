@@ -34,7 +34,6 @@ import {
   Spin,
   Switch,
   Table,
-  Tag,
   Tooltip,
   Typography,
   type MenuProps,
@@ -682,7 +681,9 @@ export default function WindTurbineCalcListPage() {
         key: "status",
         render: (status: string, record) => (
           <Space direction="vertical" size={0}>
-            <Tag color={STATUS_META[status]?.color ?? "default"}>{STATUS_META[status]?.label ?? status}</Tag>
+            <span className={`admin-tpl-status admin-tpl-status-${STATUS_META[status]?.color ?? "default"}`}>
+              {STATUS_META[status]?.label ?? status}
+            </span>
             {(record.status === "processing" || record.status === "pending") && (
               <Progress percent={record.progress} size="small" style={{ width: 90 }} showInfo={false} />
             )}
@@ -868,9 +869,7 @@ export default function WindTurbineCalcListPage() {
                   {title}
                 </Text>
               </Tooltip>
-              <Tag color={meta.color} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                {t(meta.label)}
-              </Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
             </div>
           </div>
 

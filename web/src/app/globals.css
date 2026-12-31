@@ -8469,6 +8469,99 @@ h5.ant-typography,
   flex: 0 0 auto;
 }
 
+/* LP-325: 风电四列表状态改为点状指示器（6px 圆点 + 3px 光晕 + 12px 深色文字）。
+   替代原先 10px 浅绿/浅橙彩色 Tag，文字对比度均 ≥ 4.5:1（WCAG AA）。 */
+.admin-tpl-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: #5b6b82;
+}
+
+.admin-tpl-status::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #98a2b3;
+  box-shadow: 0 0 0 3px rgba(152, 162, 179, 0.2);
+}
+
+.admin-tpl-status-success {
+  color: #267348;
+}
+.admin-tpl-status-success::before {
+  background: #4caf7d;
+  box-shadow: 0 0 0 3px rgba(76, 175, 125, 0.22);
+}
+
+.admin-tpl-status-processing {
+  color: #3261ce;
+}
+.admin-tpl-status-processing::before {
+  background: #3261ce;
+  box-shadow: 0 0 0 3px rgba(50, 97, 206, 0.2);
+}
+
+.admin-tpl-status-error {
+  color: #b42318;
+}
+.admin-tpl-status-error::before {
+  background: #c3342f;
+  box-shadow: 0 0 0 3px rgba(195, 52, 47, 0.2);
+}
+
+.admin-tpl-status-warning {
+  color: #8a5300;
+}
+.admin-tpl-status-warning::before {
+  background: #f5a623;
+  box-shadow: 0 0 0 3px rgba(245, 166, 35, 0.2);
+}
+
+/* LP-325: 风险等级 chip 显式加深文字并提到 12px；
+   用 !important 覆盖上方 MODO 预设 .ant-tag-* 的浅色文字 !important。 */
+.admin-wind-risk-tag.ant-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-end: 0;
+  padding: 0 6px;
+  height: 20px;
+  border-radius: 4px;
+  border-width: 1px;
+  font-size: 12px !important;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.admin-wind-risk-tag-i.ant-tag {
+  color: #0c6845 !important;
+  background: #eff7f1 !important;
+  border-color: #d5e9dc !important;
+}
+.admin-wind-risk-tag-ii.ant-tag {
+  color: #115e8d !important;
+  background: #ebf2fc !important;
+  border-color: #d7e4f8 !important;
+}
+.admin-wind-risk-tag-iii.ant-tag {
+  color: #8a5300 !important;
+  background: #fbf4e7 !important;
+  border-color: #f2e5cc !important;
+}
+.admin-wind-risk-tag-iv.ant-tag {
+  color: #881014 !important;
+  background: #faf0ee !important;
+  border-color: #f1dbd7 !important;
+}
+
 /* ======================================
    基础数据包导出/导入页（LP-130：对齐线路管理布局）
    列表面板 + 卡片/列表双视图 + 任务详情 Tab

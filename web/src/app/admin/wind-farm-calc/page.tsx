@@ -52,7 +52,7 @@ import type {
   WindFarmCalcJobSummary,
   WindFarmCalcPrepBatchOptions,
 } from "@/types/wind-farm-calc";
-import { RISK_COLORS, RISK_LABELS } from "@/types/wind-farm-calc";
+import { RISK_LABELS } from "@/types/wind-farm-calc";
 
 const { Text } = Typography;
 const API_BASE = "/api/v1/wind-farm-calc";
@@ -63,16 +63,8 @@ const STATUS_META: Record<string, { color: string; label: string }> = {
   processing: { color: "processing", label: "计算中" },
   completed: { color: "success", label: "已完成" },
   failed: { color: "error", label: "失败" },
-  cancelled: { color: "warning", label: "已取消" },
-};
-
-// 风险 chip 覆盖 antd 浅色底上的默认文字色：用 MODO 色板 8 级加深文字，
-// 并把计数加粗，避免「II 21」里罗马数字与计数同权重、难以扫读。
-const RISK_TAG_TEXT_COLORS: Record<number, string> = {
-  1: "#0C6845",
-  2: "#115E8D",
-  3: "#A15E0B",
-  4: "#881014",
+  // 已取消是终止态而非告警态，用中性灰避免读成「警告/进行中」
+  cancelled: { color: "default", label: "已取消" },
 };
 
 const RISK_COUNT_KEYS: Record<number, keyof WindFarmCalcJobSummary> = {
@@ -425,16 +417,12 @@ export default function WindFarmCalcListPage() {
       {
         title: t("风险分布 I/II/III/IV"),
         key: "risk",
-        width: 170,
+        width: 230,
         render: (_value, record) => (
-          <Space size={2}>
+          <Space size={4} wrap>
             {[1, 2, 3, 4].map((level) => (
-              <Tag
-                key={level}
-                color={RISK_COLORS[level]}
-                style={{ marginInlineEnd: 0, color: RISK_TAG_TEXT_COLORS[level] }}
-              >
-                {RISK_LABELS[level]} <span className="font-semibold">{record[RISK_COUNT_KEYS[level]] as number}</span>
+              <Tag key={level} className={`admin-wind-risk-tag admin-wind-risk-tag-${RISK_LABELS[level].toLowerCase()}`}>
+                {RISK_LABELS[level]} · <span className="font-semibold">{record[RISK_COUNT_KEYS[level]] as number}</span> 台
               </Tag>
             ))}
           </Space>
@@ -449,7 +437,7 @@ export default function WindFarmCalcListPage() {
           const meta = STATUS_META[value] ?? STATUS_META.pending;
           return (
             <Space direction="vertical" size={2} style={{ width: "100%" }}>
-              <Tag color={meta.color}>{t(meta.label)}</Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
               {value === "processing" || value === "pending" ? (
                 <Progress percent={record.progress} size="small" showInfo={false} />
               ) : null}
@@ -661,9 +649,7 @@ export default function WindFarmCalcListPage() {
                   {record.name || record.id}
                 </Text>
               </Tooltip>
-              <Tag color={meta.color} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                {t(meta.label)}
-              </Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
             </div>
           </div>
 
@@ -678,14 +664,10 @@ export default function WindFarmCalcListPage() {
               <Text type="secondary" className="text-xs shrink-0">
                 {t("风险等级")}：
               </Text>
-              <Space size={2} wrap>
+              <Space size={4} wrap>
                 {[1, 2, 3, 4].map((level) => (
-                  <Tag
-                    key={level}
-                    color={RISK_COLORS[level]}
-                    style={{ marginInlineEnd: 0, color: RISK_TAG_TEXT_COLORS[level] }}
-                  >
-                    {RISK_LABELS[level]} <span className="font-semibold">{record[RISK_COUNT_KEYS[level]] as number}</span>
+                  <Tag key={level} className={`admin-wind-risk-tag admin-wind-risk-tag-${RISK_LABELS[level].toLowerCase()}`}>
+                    {RISK_LABELS[level]} · <span className="font-semibold">{record[RISK_COUNT_KEYS[level]] as number}</span> 台
                   </Tag>
                 ))}
               </Space>

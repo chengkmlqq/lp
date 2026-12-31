@@ -31,7 +31,6 @@ import {
   Space,
   Spin,
   Table,
-  Tag,
   Tooltip,
   Typography,
   Upload,
@@ -562,7 +561,7 @@ export default function WindDataPrepListPage() {
           const meta = STATUS_META[value] ?? STATUS_META.pending;
           return (
             <Space direction="vertical" size={2} style={{ width: "100%" }}>
-              <Tag color={meta.color}>{t(meta.label)}</Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
               {value === "processing" || value === "pending" ? (
                 <Progress percent={record.progress} size="small" showInfo={false} />
               ) : null}
@@ -664,9 +663,7 @@ export default function WindDataPrepListPage() {
                   {record.name || record.id}
                 </Text>
               </Tooltip>
-              <Tag color={meta.color} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                {t(meta.label)}
-              </Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
             </div>
           </div>
 

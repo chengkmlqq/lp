@@ -31,7 +31,6 @@ import {
   Space,
   Spin,
   Table,
-  Tag,
   Tooltip,
   Typography,
   type TabsProps,
@@ -595,7 +594,7 @@ export default function WindLightningDensityListPage() {
           const meta = STATUS_META[value] ?? STATUS_META.pending;
           return (
             <Space direction="vertical" size={2} style={{ width: "100%" }}>
-              <Tag color={meta.color}>{t(meta.label)}</Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
               {value === "failed" && record.error_message ? (
                 <Text type="danger" style={{ fontSize: 12 }} ellipsis={{ tooltip: record.error_message }}>
                   {record.error_message}
@@ -694,9 +693,7 @@ export default function WindLightningDensityListPage() {
                   {record.batch_name || record.id}
                 </Text>
               </Tooltip>
-              <Tag color={meta.color} style={{ marginInlineEnd: 0, flexShrink: 0 }}>
-                {t(meta.label)}
-              </Tag>
+              <span className={`admin-tpl-status admin-tpl-status-${meta.color}`}>{t(meta.label)}</span>
             </div>
           </div>
 
