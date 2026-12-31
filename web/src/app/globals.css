@@ -8272,6 +8272,15 @@ h5.ant-typography,
   overflow-y: auto;
 }
 
+/* LP-340: 执行详情「用例明细」Tab 的概览 Descriptions 与用例表格同为 .ant-tabs-content 的
+   直接子 div，上面 flex:1 规则会把概览区也等分拉伸（内容仅两行却被撑到半屏高的大块空白）。
+   概览区按内容自然高度渲染，仅让用例表格占满剩余高度并内部滚动。 */
+.admin-fl-test-sets-detail-pane > .ant-tabs .ant-tabs-content > .ant-descriptions {
+  flex: 0 0 auto;
+  min-height: 0;
+  overflow-y: visible;
+}
+
 /* 测试集卡片视图：对齐线路管理卡片口径（主题色渐变底、同系描边、柔和阴影） */
 .admin-fl-test-sets-card-scroll {
   display: flex;
