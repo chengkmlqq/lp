@@ -703,7 +703,8 @@ export default function WindDataPrepListPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<LpToolIcon name="eye" size={14} />}
+                  aria-label={t("详情")}
+                  icon={<LpToolIcon name="eye" size={14} decorative />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openDetail(record.id, record.name || record.id);
@@ -715,7 +716,8 @@ export default function WindDataPrepListPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<LpToolIcon name="documents" size={14} />}
+                    aria-label={t("运行日志")}
+                    icon={<LpToolIcon name="documents" size={14} decorative />}
                     onClick={(event) => {
                       event.stopPropagation();
                       openLogViewer(record.task_id, t("任务执行日志"), record.name || record.id);
@@ -769,7 +771,8 @@ export default function WindDataPrepListPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<LpToolIcon name="more" size={14} />}
+                    aria-label={t("更多")}
+                    icon={<LpToolIcon name="more" size={14} decorative />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>

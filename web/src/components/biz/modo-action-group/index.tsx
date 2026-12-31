@@ -74,7 +74,7 @@ export const ModoActionGroup: React.FC<ModoActionGroupProps> = ({ actions = [], 
       ))}
       {secondaryActions.length > 0 && (
         <Dropdown menu={{ items: menuItems }} trigger={["click"]}>
-          <Button size="small" icon={<LpToolIcon name="more" size={14} />} aria-label={t("更多操作")} />
+          <Button size="small" icon={<LpToolIcon name="more" size={14} decorative />} aria-label={t("更多操作")} />
         </Dropdown>
       )}
     </Space>

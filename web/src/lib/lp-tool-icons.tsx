@@ -190,10 +190,15 @@ export type LpToolIconProps = {
   className?: string;
   style?: CSSProperties;
   title?: string;
+  /**
+   * 装饰性用法：图标置于已有语义的容器（如带 aria-label 的图标按钮）内时，
+   * 设为 true 使 SVG 变为 aria-hidden，避免图标名覆盖容器语义。
+   */
+  decorative?: boolean;
 };
 
 function createToolIcon(name: LpToolIconName, label: string, paths: React.ReactNode) {
-  function Icon({ size = 24, className, style, title }: LpToolIconProps) {
+  function Icon({ size = 24, className, style, title, decorative }: LpToolIconProps) {
     return (
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -201,12 +206,13 @@ function createToolIcon(name: LpToolIconName, label: string, paths: React.ReactN
         width={size}
         height={size}
         fill="none"
-        role="img"
-        aria-label={title ?? label}
+        {...(decorative
+          ? { "aria-hidden": true }
+          : { role: "img", "aria-label": title ?? label })}
         className={className}
         style={style}
       >
-        {title ? <title>{title}</title> : null}
+        {title && !decorative ? <title>{title}</title> : null}
         <g
           id={`lp-tool/${name}`}
           fill="none"
