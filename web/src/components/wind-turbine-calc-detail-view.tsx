@@ -70,6 +70,17 @@ function formatRate(value: number | null | undefined): string {
   return `${(Number(value) * 100).toFixed(4)}%`;
 }
 
+/**
+ * 逐角度表格的屏蔽失效率：保留 4 位小数（如 0.0074），
+ * 数值过小（<1e-4）时 toFixed 会归零，退回 3 位有效数字的科学计数法（如 7.40e-5）。
+ */
+function formatRawRate(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "-";
+  const num = Number(value);
+  if (num !== 0 && Math.abs(num) < 1e-4) return num.toExponential(2);
+  return num.toFixed(4);
+}
+
 /** 表头显式渲染灰色问号图标，悬浮显示解释文案；不依赖 antd Table 的 column.tooltip。 */
 function columnTitle(label: string, tip: string) {
   return (
@@ -192,16 +203,19 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
         render: (v: number) => v.toFixed(2),
       },
       {
-        title: columnTitle(t("屏蔽失效率"), t("该旋转角度下计算得到的屏蔽失效率")),
+        title: columnTitle(
+          t("屏蔽失效率"),
+          t("该旋转角度下计算得到的屏蔽失效率，保留 4 位小数（极小值以科学计数法显示）"),
+        ),
         dataIndex: "failure_rate",
         key: "failure_rate",
-        render: (v: number) => v.toExponential(12),
+        render: (v: number) => formatRawRate(v),
       },
       {
-        title: columnTitle(t("失效率 (%)"), t("屏蔽失效率换算成百分比（%）")),
+        title: columnTitle(t("失效率 (%)"), t("屏蔽失效率换算成百分比（%），保留 2 位小数，与左侧 4 位小数精度对应")),
         dataIndex: "failure_rate_pct",
         key: "failure_rate_pct",
-        render: (v: number) => `${v.toFixed(9)}%`,
+        render: (v: number) => `${v.toFixed(2)}%`,
       },
     ],
     [t],
