@@ -20,7 +20,6 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  BellOutlined,
   CaretDownOutlined,
   LogoutOutlined,
   MenuOutlined,
@@ -764,7 +763,17 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               placement="bottomRight"
             >
               <Badge count={unreadMessageCount} size="small">
-                <Button icon={<BellOutlined />} type="text" />
+                <Button
+                  type="text"
+                  icon={<LpToolIcon name="system-messages" size={18} />}
+                  aria-label={
+                    unreadMessageCount > 0
+                      ? (lang === "en"
+                        ? `System messages, ${unreadMessageCount} unread`
+                        : `系统消息，未读 ${unreadMessageCount} 条`)
+                      : t("系统消息")
+                  }
+                />
               </Badge>
             </Popover>
           </Tooltip>
