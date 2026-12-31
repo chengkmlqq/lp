@@ -625,7 +625,9 @@ export default function AdminRolesPage() {
         title: t("操作"),
         key: "actions",
         fixed: "right",
-        width: 160,
+        // 权限/编辑/删除三个按钮总宽约 159px，加上单元格左右内边距需 ≥169px，
+        // 160px 会导致「删除」按钮向右溢出被裁切（LP-310）。
+        width: 190,
         render: (_, role) => {
           const isDeleting = deletingRoleId === role.id;
           const isSaving = savingRoleId === role.id;
