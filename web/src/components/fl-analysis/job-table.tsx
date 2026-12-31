@@ -64,41 +64,42 @@ export function JobTable({
       title: t("任务名"),
       dataIndex: "job_name",
       key: "job_name",
-      width: 280,
+      width: 180,
       ellipsis: true,
       render: (value: string | null, job) => value || job.line_name || job.line_code || "-",
     },
     {
       title: t("线路"),
       key: "line",
-      width: 200,
+      width: 130,
       ellipsis: true,
       render: (_value, job) => job.line_name || job.line_code || "-",
     },
     {
       title: t("任务类型"),
       key: "job_type",
-      width: 150,
+      width: 116,
+      ellipsis: true,
       render: (_value, job) => formatJobType(job.job_type, mitigationMode(job), t),
     },
     {
       title: t("杆塔数"),
       dataIndex: "total_tower_count",
       key: "total_tower_count",
-      width: 90,
+      width: 72,
       align: "center" as const,
     },
     {
       title: t("结果数"),
       dataIndex: "result_tower_count",
       key: "result_tower_count",
-      width: 90,
+      width: 72,
       align: "center" as const,
     },
     {
       title: t("状态"),
       key: "status",
-      width: 160,
+      width: 110,
       align: "center" as const,
       render: (_value, job) =>
         // 运行中在本列展示实时进度条（不再单独建「进度」列）；运行结束后进度条消失，展示状态标签
@@ -109,10 +110,12 @@ export function JobTable({
         ),
     },
     {
+      // LP-335: 时间列 nowrap + ellipsis（溢出省略并带 tooltip），避免被固定操作列遮挡后显示成截断日期
       title: t("创建时间"),
       dataIndex: "create_date",
       key: "create_date",
       width: 170,
+      ellipsis: true,
       render: (value: string | null) => formatDateTime(value),
     },
     {
@@ -120,6 +123,7 @@ export function JobTable({
       dataIndex: "finished_at",
       key: "finished_at",
       width: 170,
+      ellipsis: true,
       render: (value: string | null) => formatDateTime(value),
     },
     ...(onDeleteJob
@@ -127,7 +131,7 @@ export function JobTable({
           {
             title: t("操作"),
             key: "operation",
-            width: 200,
+            width: 116,
             align: "center" as const,
             fixed: "right" as const,
             render: (_value: unknown, job: FlAnalysisJobSummary) => {
@@ -208,7 +212,9 @@ export function JobTable({
           onPaginationChange({ current: page, pageSize });
         },
       })}
-      scroll={{ x: 1520, y: scrollY }}
+      // LP-335: 各列宽度合计（1136px）已可在 1440px 视口（可视区约 1264px）内完整展示，
+      // 不再出现固定操作列遮挡创建/完成时间的问题；更窄视口仍横向滚动
+      scroll={{ x: 1136, y: scrollY }}
       locale={{
         emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无防雷分析任务")} />,
       }}
