@@ -632,9 +632,7 @@ export function WindFarm3DPreview({ jobId }: { jobId: string }) {
           </div>
         ) : null}
         <div className="wind-farm-3d-note">
-          <span className="wind-farm-3d-note-seg">{t("低模实例化渲染")}</span> ·{" "}
-          <span className="wind-farm-3d-note-seg">{t("模型放大")} {VISUAL_SCALE}×</span>{" "}
-          {t("便于观察")}
+          {t("低模实例化渲染")} · {t("模型放大")} {VISUAL_SCALE}× {t("便于观察")}
         </div>
       </div>
 
