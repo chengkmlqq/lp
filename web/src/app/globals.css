@@ -9724,3 +9724,34 @@ h5.ant-typography,
 .admin-design-content .admin-matlab-page-body .admin-matlab-resize-handle {
   width: 12px;
 }
+
+/* ═══════════════════════════════════════════════════════════
+ * LP-324: 左树融入面板（ATP 模型管理 / ATP 参数模板管理 / 文档管理）
+ * 沿用 LP-309 口径：透明底 + 右侧 1px #E3E9F2 hairline + 12px 呼吸位，
+ * 覆盖水晶卡片层与 MODO 扁平化规则；树节点/搜索框/统计内容不变。
+ * ═══════════════════════════════════════════════════════════ */
+.admin-design-content .admin-atp-models-page-body .admin-atp-models-sider-card,
+.admin-design-content .admin-documents-page-body .admin-documents-tree-card {
+  background: transparent !important;
+  border: 0 !important;
+  border-right: 1px solid #e3e9f2 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+/* 去掉水晶体 hover 光泽扫过伪元素 */
+.admin-design-content .admin-atp-models-page-body .admin-atp-models-sider-card::before,
+.admin-design-content .admin-documents-page-body .admin-documents-tree-card::before {
+  content: none !important;
+}
+
+/* 拖拽手柄 12px 呼吸位；参数模板页无手柄，由主内容左内边距提供 */
+.admin-design-content .admin-atp-models-page-body .admin-atp-models-resize-handle,
+.admin-design-content .admin-documents-page-body .admin-documents-resize-handle {
+  width: 12px;
+}
+
+.admin-design-content .admin-atp-models-page-body .admin-tpl-main {
+  padding-left: 12px;
+}
