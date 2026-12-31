@@ -2091,6 +2091,7 @@ export const EN_DICT: Record<string, string> = {
   "结论": "Conclusion",
   "绕击": "Shielding Failure",
   "绕击/反击模式": "Shielding Failure / Back Flashover Mode",
+  "绕击反击": "Shielding Failure / Back Flashover",
   "绕击1": "Shielding Failure 1",
   "绕击2": "Shielding Failure 2",
   "绕击3": "Shielding Failure 3",

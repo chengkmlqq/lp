@@ -241,3 +241,68 @@ export function translateEnumValue(value: string | null | undefined, lang: AppLa
   }
   return EN_DICT[stripped] ?? value;
 }
+
+// LP-336：绕击/反击模式入库原值 → 中文标签。历史/导入数据（CSV「绕击反击」列）存在
+// 数字码与英文别名，数字码沿用 C# 口径 1 反击 / 2 绕击 / 3 绕击反击（与导入侧
+// `or 3` 默认值、fl_test_case_tower 的「绕击反击」标签一致）。
+const STROKE_MODE_ZH: Record<string, string> = {
+  "1": "反击",
+  "2": "绕击",
+  "3": "绕击反击",
+  counterstroke: "反击",
+  fanji: "反击",
+  shielding: "绕击",
+  raoji: "绕击",
+};
+
+// LP-336：雷电流波形入库原值 → 中文标签，口径与后端 atp_waveform.py 一致
+// （1 Heidler / 2 双斜角 / 3 双指数；line_prepared 等占位串回退 Heidler）。
+const CURRENT_TYPE_ZH: Record<string, string> = {
+  "1": "Heidler",
+  "2": "双斜角",
+  "3": "双指数",
+  heidler: "Heidler",
+  inphei: "Heidler",
+  double_slope: "双斜角",
+  inpslo: "双斜角",
+  double_exponential: "双指数",
+  inpsur: "双指数",
+  line_prepared: "Heidler",
+};
+
+/**
+ * 绕击/反击模式按语言翻译：数字码/英文别名先归一为中文，未识别的 ASCII 原值
+ * 显示「未知」并保留原值供排查；已是中文的值原样（英文界面查词典）。
+ */
+export function translateStrokeModeValue(value: string | null | undefined, lang: AppLang): string {
+  return translateRawCodedEnum(value, lang, STROKE_MODE_ZH);
+}
+
+/** 雷电流波形按语言翻译：取值口径见 CURRENT_TYPE_ZH。 */
+export function translateCurrentTypeValue(value: string | null | undefined, lang: AppLang): string {
+  return translateRawCodedEnum(value, lang, CURRENT_TYPE_ZH);
+}
+
+function translateRawCodedEnum(
+  value: string | null | undefined,
+  lang: AppLang,
+  dict: Record<string, string>
+): string {
+  if (!value) {
+    return "";
+  }
+  const stripped = value.trim();
+  if (!stripped) {
+    return "";
+  }
+  const zh = dict[stripped] ?? dict[stripped.toLowerCase()];
+  if (zh !== undefined) {
+    return zh;
+  }
+  // 已是中文可读值（如「反击绕击」）：中文原样，英文界面查词典，未命中原样回落
+  if (HAS_ZH.test(stripped)) {
+    return translateEnumValue(stripped, lang);
+  }
+  // 无法识别的存储原值：不直接暴露代码，标注未知并保留原值供查询
+  return lang === "en" ? `Unknown (raw: ${stripped})` : `未知（原值：${stripped}）`;
+}

@@ -29,7 +29,7 @@ import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import { useI18n } from "@/lib/i18n";
-import { translateEnumValue } from "@/lib/analysis-text";
+import { translateCurrentTypeValue, translateEnumValue, translateStrokeModeValue } from "@/lib/analysis-text";
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { useAuth } from "@/components/auth-provider";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
@@ -1163,8 +1163,8 @@ export function AdminPowerLinesDetailView({ lineId, canTowerRead }: AdminPowerLi
                     children: (
                       <Descriptions bordered size="small" column={3}>
                         <Descriptions.Item label={t("直线/耐张")}>{translateEnumValue(tower.structure_kind, lang) || "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("绕击/反击模式")}>{translateEnumValue(tower.stroke_mode, lang) || "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("雷电流波形")}>{tower.current_type ?? "-"}</Descriptions.Item>
+                        <Descriptions.Item label={t("绕击/反击模式")}>{translateStrokeModeValue(tower.stroke_mode, lang)}</Descriptions.Item>
+                        <Descriptions.Item label={t("雷电流波形")}>{translateCurrentTypeValue(tower.current_type, lang)}</Descriptions.Item>
                         <Descriptions.Item label={t("雷电流幅值 a")}>{tower.current_a ?? "-"}</Descriptions.Item>
                         <Descriptions.Item label={t("雷电流幅值 b")}>{tower.current_b ?? "-"}</Descriptions.Item>
                         <Descriptions.Item label={t("绝缘子串长度(mm)")}>{tower.insulator_length_m ?? "-"}</Descriptions.Item>
