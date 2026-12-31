@@ -1045,12 +1045,13 @@ def apply_electric_angle_slot(
     *,
     asset_code: str = "",
 ) -> tuple[str, bool]:
-    """按 C# 规则把 14XXSS 相角写进 work.atp，并在无槽位时记录降级（LP-294 第 3 条）。
+    """按 C# 规则把三相电源卡相角写进 work.atp，并在无完整三相组时记录降级（LP-294/297）。
 
-    LP-296：本函数是 14XXSS 相角的唯一写入来源，取值直接来自快照
+    LP-296：本函数是相角的唯一写入来源，取值直接来自快照
     profile.angle_deg（线路导入「电角度」），缺省 0.0；参数模板不再做相角插值。
-    ATPDraw 新模板（33.2 现网 312 个启用资产）可能不含 14XXSS 槽位，
-    此时相角沿用模板 /SOURCE 原值，angle_deg 不生效 —— 必须可观测，不能静默。
+    LP-297：识别范围从硬编码 `14XXSS*` 扩展为 `/SOURCE` 段内任意成组的
+    14XX 三相电源卡（如旧版 ATPDraw 的 `14X0259A/B/C`）；仍找不到完整三相组
+    时相角沿用模板 /SOURCE 原值，angle_deg 不生效 —— 必须可观测，不能静默。
     """
     from .atp_work_atp_slots import rewrite_electric_angle as _rewrite_electric_angle
 
@@ -1065,11 +1066,11 @@ def apply_electric_angle_slot(
         )
         return changed_text, True
     record_degradation(
-        f"angle_slot_not_found：{asset_code or '模型'} 的 work.atp 无 14XXSS 槽位，"
+        f"angle_slot_not_found：{asset_code or '模型'} 的 work.atp 无完整三相电源卡组，"
         f"angle_deg={effective_angle} 未生效，相角沿用模板值"
     )
     logger.warning(
-        "[ATP] 14XXSS 槽位未找到（%s），angle_deg=%s 未写入模型，相角沿用模板值",
+        "[ATP] 未找到完整三相电源卡组（%s），angle_deg=%s 未写入模型，相角沿用模板值",
         asset_code or "模型", effective_angle,
     )
     return changed_text, False

@@ -24,17 +24,23 @@ ComputeLightningProtection.cs:6128）。这些值**不是资产数据**，未跑
    · 逐塔型不同（220kV 实测）：ganzi 0.38 / guxing 0.35 / jiubei 0.27 / maotou 0.24
      —— 所以**不能把模板的 0.25 改成 0.38**（那只修好 ganzi），必须算。
 
-2. **`14XXSS` = 电源电角度** —— C# :1906-1916 / 读参 :1655（单回 IDin19）
+2. **三相电源卡 = 电源电角度** —— C# :1906-1916 / 读参 :1655（单回 IDin19）
    · 规则：`electricAngle = 电角度(角度制) − 90`；A/B/C = 该值 / 该值−120 / 该值−240
    · 资产模板原值为 `空 / -120 / -240`（= 电角度 0 时未减 90），C# 实跑写 `-90/-210/-330`。
    · 三相整体旋转 90°（1/4 工频周期）会改变雷击注入时刻的相电压 → 足以翻转闪络相。
+   · `14XXSS*` 只是老模板的卡名；现网旧版 ATPDraw 导出的真实电源卡名是
+     `14X0259A/B/C` 这类按节点编号变化的 14XX 卡（LP-297），必须按
+     `/SOURCE` 段内「同基名 A/B/C 成组」通用识别。
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Any, Mapping
+
+logger = logging.getLogger(__name__)
 
 RK = 0.0055
 """地线半径（分裂导线取几何均距），C# 常量，不随电压变。"""
@@ -54,7 +60,12 @@ _K0_SLOT = ("11K0", 10, 10, 2)              # 名称、偏移、宽、F2
 #   ⇒ 字段 = 偏移 32、宽 8、右对齐。ATP 是**固定列格式**，错 2 列会被读成别的值，
 #     实测导致 220/ganzi 的闪络相由 C1(SWU3) 翻成 B1(SWU2)。
 _ANGLE_OFFSET, _ANGLE_WIDTH = 32, 8
-_ANGLE_SLOTS = ("14XXSS2A", "14XXSS1A", "14XXSS2B", "14XXSS1B", "14XXSS2C", "14XXSS1C")
+# 电源卡在 ATP 卡名里以 `14` 开头（老模板 14XXSS2A、旧版 ATPDraw 14X0259A）；
+# 11XX/13XX/15XX 等是支路/开关/TACS 卡，即使末位成 A/B/C 也绝不能当电源卡改写。
+_SOURCE_CARD_PREFIX = "14"
+_NON_SOURCE_CARD_PREFIXES = ("11", "13", "15")
+_PHASE_AXIS = ("A", "B", "C")
+_PHASE_ANGLE_OFFSET = {"A": 0.0, "B": -120.0, "C": -240.0}
 
 _DOUBLE_CIRCUIT = {"guxing", "guxingd", "sihuita", "sihuitano", "guxingno"}
 _GUXINGD = {"guxingd"}
@@ -196,10 +207,76 @@ def rewrite_coupling_k0(text: str, k0: float | None) -> tuple[str, bool]:
     return text, False
 
 
-def rewrite_electric_angle(text: str, angle_deg: float | None) -> tuple[str, bool]:
-    """按 C# 规则写 `14XXSS` 三相电角度：A=angle−90、B=angle−210、C=angle−330。
+def _source_section_bounds(lines: list[str]) -> tuple[int, int] | None:
+    """返回 `/SOURCE` 段内容行区间 `[start, end)`；没有该段时返回 None。"""
+    start: int | None = None
+    for i, line in enumerate(lines):
+        if line.strip().upper() == "/SOURCE":
+            start = i + 1
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for j in range(start, len(lines)):
+        stripped = lines[j].strip()
+        upper = stripped.upper()
+        if (
+            upper == "BLANK"
+            or upper.startswith("BLANK ")
+            or stripped.startswith("/")
+            or upper.startswith("BEGIN NEW DATA CASE")
+        ):
+            end = j
+            break
+    return start, end
 
-    兼容两种模板形态（2026-11-06 修复 115/230 全量 fmt 假失败的根因）：
+
+def _find_three_phase_source_groups(
+    lines: list[str], start: int, end: int
+) -> list[tuple[str, dict[str, int]]]:
+    """在 `/SOURCE` 段内找完整的 A/B/C 三相电源卡组。
+
+    卡名 = 行前 8 列，末位 A/B/C、前三相共用一个 7 列基名且三张齐全才算一组。
+    """
+    by_base: dict[str, dict[str, int]] = {}
+    order: list[str] = []
+    for idx in range(start, end):
+        line = lines[idx]
+        if len(line) < 8:
+            continue
+        name = line[:8]
+        if name[-1] not in _PHASE_AXIS:
+            continue
+        if any(ch.isspace() for ch in name):
+            continue
+        if name[:2] in _NON_SOURCE_CARD_PREFIXES:
+            continue
+        if not name.startswith(_SOURCE_CARD_PREFIX):
+            continue
+        base, phase = name[:-1], name[-1]
+        phase_slots = by_base.setdefault(base, {})
+        if not phase_slots:
+            order.append(base)
+        phase_slots.setdefault(phase, idx)
+
+    groups: list[tuple[str, dict[str, int]]] = []
+    for base in order:
+        phase_slots = by_base[base]
+        if all(phase in phase_slots for phase in _PHASE_AXIS):
+            groups.append((base, phase_slots))
+    return groups
+
+
+def rewrite_electric_angle(text: str, angle_deg: float | None) -> tuple[str, bool]:
+    """按 C# 规则写三相电源卡电角度：A=angle−90、B=angle−210、C=angle−330。
+
+    兼容两类卡名（LP-297）：
+    - 老模板 `14XXSS2A/1A/...`；
+    - 旧版 ATPDraw 导出的真实三相电源卡，如 220kV guxing noM 的
+      `14X0259A/B/C`（卡名按节点编号变化，不再硬编码 `14XXSS*`）。
+
+    只在 `/SOURCE` 到 `BLANK SOURCE`/下一段之间扫描，避免误改 `/TACS`、`/BRANCH`。
+    兼容两种槽位形态（2026-11-06 修复 115/230 全量 fmt 假失败的根因）：
 
     - **老模板**（槽位是字面量角度，如 110/220/500）：直接覆写槽位
       （偏移 32、宽 8、右对齐；对 C# 对拍已验证）。
@@ -211,28 +288,34 @@ def rewrite_electric_angle(text: str, angle_deg: float | None) -> tuple[str, boo
     if angle_deg is None:
         return text, False
     base = float(angle_deg) - 90.0
-    values = {
-        "14XXSS2A": base, "14XXSS1A": base,
-        "14XXSS2B": base - 120.0, "14XXSS1B": base - 120.0,
-        "14XXSS2C": base - 240.0, "14XXSS1C": base - 240.0,
-    }
     lines = text.split("\n")
-    changed = False
+    bounds = _source_section_bounds(lines)
+    if bounds is None:
+        return text, False
+    groups = _find_three_phase_source_groups(lines, *bounds)
+    if not groups:
+        return text, False
+
+    logger.info(
+        "[ATP] 相角识别到 %d 组三相电源卡：%s",
+        len(groups),
+        ", ".join(f"{group_base}A/{group_base}B/{group_base}C" for group_base, _ in groups),
+    )
     var_targets: dict[str, float] = {}   # 卡片引用的变量名 -> 期望值
-    for i, line in enumerate(lines):
-        for slot, value in values.items():
-            if line.startswith(slot):
-                # 变量引用检测：卡名之后区域内出现 `NAME___` 形态（下划线填充别名）
-                m = _ANGLE_VAR_RE.search(line[8:])
-                if m:
-                    var_targets[m.group(0)] = value
-                else:
-                    lines[i] = _write_slot(line, _ANGLE_OFFSET, _ANGLE_WIDTH, 1, value)
-                changed = True
-                break
+    for _group_base, phase_slots in groups:
+        for phase in _PHASE_AXIS:
+            idx = phase_slots[phase]
+            line = lines[idx]
+            value = base + _PHASE_ANGLE_OFFSET[phase]
+            # 变量引用检测：卡名之后区域内出现 `NAME___` 形态（下划线填充别名）
+            m = _ANGLE_VAR_RE.search(line[8:])
+            if m:
+                var_targets[m.group(0)] = value
+            else:
+                lines[idx] = _write_slot(line, _ANGLE_OFFSET, _ANGLE_WIDTH, 1, value)
     if var_targets:
         lines = _rewrite_angle_param_values(lines, var_targets)
-    return ("\n".join(lines), True) if changed else (text, False)
+    return "\n".join(lines), True
 
 
 # 卡片相角槽位上的变量引用：`PHAGA_____`（≥3 个下划线结尾的别名形态）

@@ -222,7 +222,14 @@ def test_angle_missing_slot_records_degradation() -> None:
 
 
 def test_angle_with_slot_still_rewrites_without_degradation() -> None:
-    text = "14XXSS2A  89814.6239       50.      -90.                           -1.      100.\n"
+    text = (
+        "BEGIN NEW DATA CASE\n"
+        "/SOURCE\n"
+        "14XXSS2A  89814.6239       50.      -90.                           -1.      100.\n"
+        "14XXSS2B  89814.6239       50.     -210.                           -1.      100.\n"
+        "14XXSS2C  89814.6239       50.     -330.                           -1.      100.\n"
+        "BLANK SOURCE\n"
+    )
     new_text, changed = apply_electric_angle_slot(text, 0.0, asset_code="legacy")
     assert changed is True
     assert "-90." in new_text or "-210." in new_text

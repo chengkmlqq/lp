@@ -221,15 +221,19 @@ def test_override_numeric_current_params_skips_14xxss_line() -> None:
 
 def test_apply_electric_angle_slot_still_overwrites_legacy_slots() -> None:
     text = (
+        "BEGIN NEW DATA CASE\n"
+        "/SOURCE\n"
         "14XXSS2A  89814.6239       50.      -90.                           -1.      100.\n"
         "14XXSS2B  89814.6239       50.     -210.                           -1.      100.\n"
         "14XXSS2C  89814.6239       50.     -330.                           -1.      100.\n"
+        "BLANK SOURCE\n"
     )
     new_text, changed = apply_electric_angle_slot(text, 15.0, asset_code="legacy")
     assert changed is True
     values = []
     for line in new_text.splitlines():
-        values.append(line[32:40].strip())
+        if line[:8].startswith("14XXSS"):
+            values.append(line[32:40].strip())
     assert values == ["-75.", "-195.", "-315."]
     assert not collect_degradations()
 
