@@ -20,6 +20,23 @@ function looksLikeEChartsOption(code: string): boolean {
   );
 }
 
+// 图表卡片标题：优先取围栏 meta 的 title 参数，其次取 option.title.text，兜底「图表」
+function extractChartTitle(code: string, meta?: string): string {
+  const metaMatch = /(?:^|\s)title\s*[=:]\s*(?:"([^"]*)"|'([^']*)'|(\S+))/i.exec(meta || "");
+  const metaTitle = (metaMatch?.[1] ?? metaMatch?.[2] ?? metaMatch?.[3] ?? "").trim();
+  if (metaTitle) return metaTitle;
+  try {
+    const option = JSON.parse(code) as { title?: unknown };
+    const t = option?.title;
+    const first = Array.isArray(t) ? t[0] : t;
+    const text = (first as { text?: unknown } | undefined)?.text;
+    if (typeof text === "string" && text.trim()) return text.trim();
+  } catch {
+    // 非法 JSON 时走兜底标题
+  }
+  return "图表";
+}
+
 function EChartsBlock({ code }: { code: string }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [error, setError] = useState("");
@@ -65,13 +82,17 @@ function EChartsBlock({ code }: { code: string }) {
   return <div ref={ref} className="ai-chat-chart" style={{ width: "100%", height: 320 }} />;
 }
 
-function CodeBlock({ code, lang }: { code: string; lang: string }) {
+function CodeBlock({ code, lang, meta }: { code: string; lang: string; meta?: string }) {
   const [copied, setCopied] = useState(false);
   const isChart =
     lang === "echarts" ||
     lang.startsWith("echarts-") ||
     ((lang === "json" || lang === "json5" || lang === "javascript" || lang === "js") &&
       looksLikeEChartsOption(code));
+  const chartTitle = useMemo(
+    () => (isChart ? extractChartTitle(code, meta) : ""),
+    [isChart, code, meta],
+  );
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -84,7 +105,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   return (
     <div className={isChart ? "ai-chat-chart-block" : "ai-chat-code-block"}>
       <div className="ai-chat-code-bar">
-        <span className="ai-chat-code-lang">{lang || "text"}</span>
+        <span className="ai-chat-code-lang">{isChart ? chartTitle : lang || "text"}</span>
         <button type="button" className="ai-chat-code-copy" onClick={copy} title="复制代码">
           {copied ? <CheckOutlined /> : <LpToolIcon name="copy" size={14} />}
           <span>{copied ? "已复制" : "复制"}</span>
@@ -138,12 +159,14 @@ export default function MarkdownViewer({ text, streaming, docRefs }: Props) {
               {children}
             </a>
           ),
-          code: ({ className, children }) => {
+          code: ({ className, children, node }) => {
             const match = /language-([\w-]+)/.exec(className || "");
             const raw = String(children ?? "");
             if (match || raw.includes("\n")) {
               const lang = match?.[1] || "";
-              return <CodeBlock code={raw.replace(/\n$/, "")} lang={lang} />;
+              const metaRaw = node?.data?.meta;
+              const meta = typeof metaRaw === "string" ? metaRaw : "";
+              return <CodeBlock code={raw.replace(/\n$/, "")} lang={lang} meta={meta} />;
             }
             return <code className="ai-chat-inline-code">{children}</code>;
           },
