@@ -27,7 +27,9 @@ import { useAssistantPageContext } from "@/components/assistant/assistant-contex
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
+  WindDetailQueryBoundary,
   WindDetailSubline,
+  isValidWindDetailId,
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
 import {
@@ -96,7 +98,7 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
 
   const detailQuery = useQuery({
     queryKey: ["wind-turbine-calc", "detail", jobId],
-    enabled: Boolean(user) && Boolean(jobId),
+    enabled: Boolean(user) && isValidWindDetailId(jobId),
     queryFn: () => getJson<WindTurbineCalcJobDetail>(`${API_BASE}/${jobId}`),
     refetchInterval: (queryResult) => {
       const status = queryResult.state.data?.status;
@@ -364,42 +366,48 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
   ];
 
   return (
-    <div className="wind-detail-pane">
-      <WindDetailHero
-        icon={<ThunderboltOutlined />}
-        title={detail?.name || t("单风机计算详情")}
-        titleTooltip={detail?.name}
-        subline={
-          <WindDetailSubline
-            items={[
-              <span key="start">{t("开始时间")} {formatDateTime(detail?.started_at)}</span>,
-              <span key="duration">{t("耗时")} {formatDuration(detail?.duration_seconds)}</span>,
-              detail?.engine_version_tag ? <span key="engine">{detail.engine_version_tag}</span> : null,
-            ]}
-          />
-        }
-        actions={
-          detail?.status === "completed" ? (
-            <Button size="small" type="primary" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleExport}>
-              {t("导出结果包")}
-            </Button>
-          ) : (
-            <Button size="small" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={refresh}>
-              {t("刷新")}
-            </Button>
-          )
-        }
-      />
+    <WindDetailQueryBoundary
+      id={jobId}
+      query={detailQuery}
+      backToListHref="/admin/wind-turbine-calc"
+    >
+      <div className="wind-detail-pane">
+        <WindDetailHero
+          icon={<ThunderboltOutlined />}
+          title={detail?.name || t("单风机计算详情")}
+          titleTooltip={detail?.name}
+          subline={
+            <WindDetailSubline
+              items={[
+                <span key="start">{t("开始时间")} {formatDateTime(detail?.started_at)}</span>,
+                <span key="duration">{t("耗时")} {formatDuration(detail?.duration_seconds)}</span>,
+                detail?.engine_version_tag ? <span key="engine">{detail.engine_version_tag}</span> : null,
+              ]}
+            />
+          }
+          actions={
+            detail?.status === "completed" ? (
+              <Button size="small" type="primary" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleExport}>
+                {t("导出结果包")}
+              </Button>
+            ) : (
+              <Button size="small" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={refresh}>
+                {t("刷新")}
+              </Button>
+            )
+          }
+        />
 
-      <Tabs
-        className="admin-atp-models-detail-tabs wind-detail-tabs wind-turbine-detail-tabs"
-        items={tabItems}
-        activeKey={activeTab}
-        onChange={(key) => setActiveTab(key)}
-      />
+        <Tabs
+          className="admin-atp-models-detail-tabs wind-detail-tabs wind-turbine-detail-tabs"
+          items={tabItems}
+          activeKey={activeTab}
+          onChange={(key) => setActiveTab(key)}
+        />
 
-      <WindDetailPaginationFooter pagination={activePagination} />
-    </div>
+        <WindDetailPaginationFooter pagination={activePagination} />
+      </div>
+    </WindDetailQueryBoundary>
   );
 }
 

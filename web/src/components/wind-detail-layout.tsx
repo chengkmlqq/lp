@@ -2,11 +2,105 @@
 
 import { LpToolIcon } from "@/lib/lp-tool-icons";
 
-import { Fragment, type ReactNode } from "react";
-import { Button, Dropdown, Space } from "antd";
-
+import { Fragment, type ComponentType, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Dropdown, Result, Space, Spin, type ResultProps } from "antd";
 
 import { ModoPagination } from "@/components/biz/modo-pagination";
+import { ApiError } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+
+const AntResult = Result as unknown as ComponentType<ResultProps>;
+
+/** 四个风电详情页的主键均为后端 uuid4().hex（32 位十六进制）。 */
+export function isValidWindDetailId(id: string | null | undefined): boolean {
+  return typeof id === "string" && /^[0-9a-fA-F]{32}$/.test(id);
+}
+
+/** 记录不存在 / ID 非法 / 详情请求失败时的统一错误态，替代详情框架渲染。 */
+export function WindDetailErrorState({
+  title,
+  description,
+  onRetry,
+  backToListHref,
+}: {
+  title: string;
+  description?: string;
+  onRetry?: () => void;
+  backToListHref: string;
+}) {
+  const { t } = useI18n();
+  const router = useRouter();
+  return (
+    <div className="wind-detail-pane">
+      <AntResult
+        status="error"
+        title={title}
+        subTitle={description}
+        extra={[
+          onRetry ? (
+            <Button key="retry" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={onRetry}>
+              {t("重试")}
+            </Button>
+          ) : null,
+          <Button key="back" onClick={() => router.push(backToListHref)}>
+            {t("返回列表")}
+          </Button>,
+        ].filter(Boolean)}
+      />
+    </div>
+  );
+}
+
+/**
+ * 详情页详情接口加载 / 错误边界（LP-328）：
+ * 非法 ID 直接给出错误态；加载中居中 Spin；404 / 请求失败展示明确错误态与操作按钮，
+ * 不再继续渲染详情框架（避免把原始 ID 当标题或展示「任务完成后显示…」等误导文案）。
+ */
+export function WindDetailQueryBoundary({
+  id,
+  query,
+  backToListHref,
+  children,
+}: {
+  id: string;
+  query: { isPending: boolean; isError: boolean; error: unknown; data: unknown; refetch: () => unknown };
+  backToListHref: string;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
+  if (!isValidWindDetailId(id)) {
+    return (
+      <WindDetailErrorState
+        title={t("记录不存在或已被删除")}
+        description={t("链接中的记录 ID 无效，请返回列表重新选择记录。")}
+        backToListHref={backToListHref}
+      />
+    );
+  }
+  if (query.isPending && !query.isError) {
+    return (
+      <div className="wind-detail-pane" style={{ alignItems: "center", justifyContent: "center" }}>
+        <Spin size="large" />
+      </div>
+    );
+  }
+  if (query.isError || !query.data) {
+    const isNotFound = query.error instanceof ApiError && query.error.status === 404;
+    const description = query.error instanceof Error
+      ? query.error.message
+      : t("请检查链接是否正确，或返回列表重新选择记录。");
+    return (
+      <WindDetailErrorState
+        title={isNotFound ? t("记录不存在或已被删除") : t("详情加载失败")}
+        description={description}
+        onRetry={() => void query.refetch()}
+        backToListHref={backToListHref}
+      />
+    );
+  }
+  return <>{children}</>;
+}
 
 /**
  * 风电四个详情页的共用版式零件（LP-49）。

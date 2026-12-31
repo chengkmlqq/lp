@@ -28,7 +28,9 @@ import { useAssistantPageContext } from "@/components/assistant/assistant-contex
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
+  WindDetailQueryBoundary,
   WindDetailSubline,
+  isValidWindDetailId,
   type WindDetailMetaItem,
   type WindDetailMetricItem,
   type WindDetailPaginationConfig,
@@ -466,7 +468,7 @@ export function WindDataPrepDetailView(props: {
 
   const detailQuery = useQuery({
     queryKey: ["wind-data-prep-detail", batchId],
-    enabled: Boolean(user) && Boolean(batchId),
+    enabled: Boolean(user) && isValidWindDetailId(batchId),
     queryFn: async () => getJson<WindDataPrepBatchDetail>(`${API_BASE}/${batchId}`),
     refetchInterval: (queryResult) => {
       const status = queryResult.state.data?.status;
@@ -623,7 +625,7 @@ export function WindDataPrepDetailView(props: {
 
   if (initializing) return null;
 
-  const titleText = detail?.name || batchId;
+  const titleText = detail?.name || t("数据导入");
   // 概览第一块：非区域参数的基本信息（区域参数已移入第二块）。
   const basicMetaItems: WindDetailMetaItem[] = [
     { label: t("风电场"), value: detail?.wind_farm_name || "-" },
@@ -785,7 +787,11 @@ export function WindDataPrepDetailView(props: {
   ];
 
   return (
-    <>
+    <WindDetailQueryBoundary
+      id={batchId}
+      query={detailQuery}
+      backToListHref="/admin/wind-data-prep"
+    >
       <div className="wind-detail-pane">
         <WindDetailHero
           icon={<DatabaseOutlined />}
@@ -823,6 +829,6 @@ export function WindDataPrepDetailView(props: {
 
         <WindDetailPaginationFooter pagination={activePagination} />
       </div>
-    </>
+    </WindDetailQueryBoundary>
   );
 }

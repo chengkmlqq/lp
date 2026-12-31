@@ -155,7 +155,7 @@ export async function getJson<T = unknown>(
 ): Promise<T> {
   const response = await fetchWithAuth(path, init, retryOnUnauthorized);
   if (!response.ok) {
-    throw new Error(await readApiError(response));
+    throw new ApiError(await readApiError(response), { status: response.status });
   }
   return (await response.json()) as T;
 }

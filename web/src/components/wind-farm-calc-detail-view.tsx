@@ -28,7 +28,9 @@ import { useAssistantPageContext } from "@/components/assistant/assistant-contex
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
+  WindDetailQueryBoundary,
   WindDetailSubline,
+  isValidWindDetailId,
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
 import { WindFarmCalcStaticMap } from "@/components/wind-farm-calc-static-map";
@@ -96,7 +98,7 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
 
   const detailQuery = useQuery({
     queryKey: ["wind-farm-calc", "detail", jobId],
-    enabled: Boolean(user) && Boolean(jobId),
+    enabled: Boolean(user) && isValidWindDetailId(jobId),
     queryFn: () => getJson<WindFarmCalcJobDetail>(`${API_BASE}/${jobId}`),
     refetchInterval: (queryResult) => {
       const status = queryResult.state.data?.status;
@@ -106,7 +108,7 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
 
   const resultsQuery = useQuery({
     queryKey: ["wind-farm-calc", "results", jobId, riskFilter, suggestionFilter, RESULT_SORT_BY, RESULT_ORDER, page, pageSize],
-    enabled: Boolean(user) && Boolean(jobId),
+    enabled: Boolean(user) && isValidWindDetailId(jobId),
     queryFn: async () => {
       const query = new URLSearchParams();
       query.set("limit", String(pageSize));
@@ -190,7 +192,7 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
     [t],
   );
 
-  const titleText = detail?.name || jobId;
+  const titleText = detail?.name || t("风电场计算");
   const completed = detail?.status === "completed";
 
   const activePagination: WindDetailPaginationConfig = {
@@ -314,54 +316,60 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
   ];
 
   return (
-    <div className="wind-detail-pane">
-      <WindDetailHero
-        icon={<CalculatorOutlined />}
-        title={titleText}
-        titleTooltip={titleText}
-        subline={
-          <WindDetailSubline
-            items={[
-              <span key="start">{t("开始时间")} {formatDateTime(detail?.started_at)}</span>,
-              <span key="finish">{t("结束时间")} {formatDateTime(detail?.finished_at)}</span>,
-            ]}
+    <WindDetailQueryBoundary
+      id={jobId}
+      query={detailQuery}
+      backToListHref="/admin/wind-farm-calc"
+    >
+      <div className="wind-detail-pane">
+        <WindDetailHero
+          icon={<CalculatorOutlined />}
+          title={titleText}
+          titleTooltip={titleText}
+          subline={
+            <WindDetailSubline
+              items={[
+                <span key="start">{t("开始时间")} {formatDateTime(detail?.started_at)}</span>,
+                <span key="finish">{t("结束时间")} {formatDateTime(detail?.finished_at)}</span>,
+              ]}
+            />
+          }
+          actions={
+            completed ? null : (
+              <Button size="small" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={() => void detailQuery.refetch()}>
+                {t("刷新")}
+              </Button>
+            )
+          }
+        />
+
+        {detail?.error_message ? (
+          <Alert
+            className="wind-detail-alert"
+            type="error"
+            showIcon
+            message={t("失败原因")}
+            description={detail.error_message}
           />
-        }
-        actions={
-          completed ? null : (
-            <Button size="small" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={() => void detailQuery.refetch()}>
-              {t("刷新")}
-            </Button>
-          )
-        }
-      />
+        ) : null}
 
-      {detail?.error_message ? (
-        <Alert
-          className="wind-detail-alert"
-          type="error"
-          showIcon
-          message={t("失败原因")}
-          description={detail.error_message}
+        {detail && detail.risk_mismatch_count > 0 ? (
+          <Alert
+            className="wind-detail-alert"
+            type="info"
+            showIcon
+            message={t("GBK 风险列与后端重算不一致")}
+            description={t("以后端按 V 与 S 重算的风险等级为准，GBK 原文保留在结果表 raw_line 列。")}
+          />
+        ) : null}
+
+        <Tabs
+          className="admin-atp-models-detail-tabs wind-detail-tabs wind-farm-calc-detail-tabs"
+          items={tabItems}
+          activeKey={activeTab}
+          onChange={setActiveTab}
         />
-      ) : null}
-
-      {detail && detail.risk_mismatch_count > 0 ? (
-        <Alert
-          className="wind-detail-alert"
-          type="info"
-          showIcon
-          message={t("GBK 风险列与后端重算不一致")}
-          description={t("以后端按 V 与 S 重算的风险等级为准，GBK 原文保留在结果表 raw_line 列。")}
-        />
-      ) : null}
-
-      <Tabs
-        className="admin-atp-models-detail-tabs wind-detail-tabs wind-farm-calc-detail-tabs"
-        items={tabItems}
-        activeKey={activeTab}
-        onChange={setActiveTab}
-      />
-    </div>
+      </div>
+    </WindDetailQueryBoundary>
   );
 }

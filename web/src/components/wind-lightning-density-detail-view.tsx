@@ -28,7 +28,9 @@ import { useAssistantPageContext } from "@/components/assistant/assistant-contex
 import {
   WindDetailHero,
   WindDetailPaginationFooter,
+  WindDetailQueryBoundary,
   WindDetailSubline,
+  isValidWindDetailId,
   type WindDetailPaginationConfig,
 } from "@/components/wind-detail-layout";
 import { useI18n } from "@/lib/i18n";
@@ -206,7 +208,7 @@ export function WindLightningDensityDetailView({
 
   const detailQuery = useQuery({
     queryKey: ["wind-lightning-density-detail", batchId],
-    enabled: Boolean(user) && canRead && Boolean(batchId),
+    enabled: Boolean(user) && canRead && isValidWindDetailId(batchId),
     queryFn: async () => getJson<WindLightningDensityBatchDetail>(`${API_BASE}/${batchId}`),
     refetchInterval: (queryResult) => {
       const status = queryResult.state.data?.status;
@@ -489,50 +491,58 @@ export function WindLightningDensityDetailView({
     },
   ];
 
+  const titleText = detail?.batch_name || t("地闪密度统计");
+
   return (
-    <div className="wind-detail-pane wind-density-detail-pane">
-      <WindDetailHero
-        icon={<CloudOutlined />}
-        title={detail?.batch_name || batchId}
-        titleTooltip={detail?.batch_name || batchId}
-        subline={
-          <WindDetailSubline
-            items={[
-              detail?.wind_farm_name ? (
-                <span key="farm">{detail.wind_farm_name}</span>
-              ) : null,
-              detail ? (
-                <span key="created">
-                  {t("创建时间")} {formatDateTime(detail.create_date)}
-                </span>
-              ) : null,
-              detail && (detail.status === "pending" || detail.status === "processing") ? (
-                <Progress key="progress" percent={detail.progress} size="small" style={{ width: 140 }} />
-              ) : null,
-            ]}
-          />
-        }
-      />
-
-      {detail?.status === "failed" ? (
-        <Alert
-          className="wind-detail-alert"
-          type="error"
-          showIcon
-          message={t("统计失败")}
-          description={detail.error_message}
+    <WindDetailQueryBoundary
+      id={batchId}
+      query={detailQuery}
+      backToListHref="/admin/wind-lightning-density"
+    >
+      <div className="wind-detail-pane wind-density-detail-pane">
+        <WindDetailHero
+          icon={<CloudOutlined />}
+          title={titleText}
+          titleTooltip={titleText}
+          subline={
+            <WindDetailSubline
+              items={[
+                detail?.wind_farm_name ? (
+                  <span key="farm">{detail.wind_farm_name}</span>
+                ) : null,
+                detail ? (
+                  <span key="created">
+                    {t("创建时间")} {formatDateTime(detail.create_date)}
+                  </span>
+                ) : null,
+                detail && (detail.status === "pending" || detail.status === "processing") ? (
+                  <Progress key="progress" percent={detail.progress} size="small" style={{ width: 140 }} />
+                ) : null,
+              ]}
+            />
+          }
         />
-      ) : null}
 
-      <Tabs
-        className="admin-atp-models-detail-tabs wind-detail-tabs wind-density-detail-tabs"
-        items={tabItems}
-        activeKey={activeTab}
-        onChange={(key) => setActiveTab(key)}
-      />
+        {detail?.status === "failed" ? (
+          <Alert
+            className="wind-detail-alert"
+            type="error"
+            showIcon
+            message={t("统计失败")}
+            description={detail.error_message}
+          />
+        ) : null}
 
-      <WindDetailPaginationFooter pagination={activePagination} />
-    </div>
+        <Tabs
+          className="admin-atp-models-detail-tabs wind-detail-tabs wind-density-detail-tabs"
+          items={tabItems}
+          activeKey={activeTab}
+          onChange={(key) => setActiveTab(key)}
+        />
+
+        <WindDetailPaginationFooter pagination={activePagination} />
+      </div>
+    </WindDetailQueryBoundary>
   );
 }
 
