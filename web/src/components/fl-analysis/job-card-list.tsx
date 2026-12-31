@@ -92,6 +92,7 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {jobs.map((job) => {
           const lineName = job.line_name || job.line_code || "-";
+          const jobTitle = job.job_name || lineName;
 
           // 底部操作列表：查看结果/查看日志/删除；多于 2 个时其余收进 ⋯ 三点下拉
           const actions: CardAction[] = [];
@@ -163,8 +164,8 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
                 <ThunderboltOutlined className="text-base text-gray-500" />
                 <div className="flex flex-1 min-w-0 items-center justify-between gap-2">
                   <div className="flex flex-1 min-w-0">
-                    <Typography.Text strong className="truncate">
-                      {job.job_name || lineName}
+                    <Typography.Text strong className="truncate" title={jobTitle} ellipsis={{ tooltip: jobTitle }}>
+                      {jobTitle}
                     </Typography.Text>
                   </div>
                   <div className="flex flex-shrink-0 items-center gap-2">
@@ -177,7 +178,7 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
               <div className="flex flex-col gap-2 px-4 py-3">
                 <div className="flex items-center gap-2">
                   <ApartmentOutlined className="text-xs text-gray-500" />
-                  <Typography.Text type="secondary" className="text-xs truncate">
+                  <Typography.Text type="secondary" className="text-xs truncate" title={lineName} ellipsis={{ tooltip: lineName }}>
                     {lineName}
                   </Typography.Text>
                 </div>

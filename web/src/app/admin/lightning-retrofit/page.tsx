@@ -583,7 +583,12 @@ export default function AdminLightningRetrofitPage() {
                     >
                       <div className="flex flex-col">
                         <div className="admin-power-lines-line-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-                          <Typography.Text strong className="truncate flex-1">
+                          <Typography.Text
+                            strong
+                            className="truncate flex-1"
+                            title={job.job_name || job.line_name || job.line_code || "-"}
+                            ellipsis={{ tooltip: true }}
+                          >
                             {job.job_name || job.line_name || job.line_code || "-"}
                           </Typography.Text>
                           <div className="flex flex-shrink-0 items-center gap-2">
@@ -594,7 +599,12 @@ export default function AdminLightningRetrofitPage() {
                         <div className="flex flex-col gap-2 px-4 py-3">
                           <div className="flex items-center gap-2">
                             <LpToolIcon name="power-lines" size={14} className="text-gray-500" />
-                            <Typography.Text type="secondary" className="text-xs truncate">
+                            <Typography.Text
+                              type="secondary"
+                              className="text-xs truncate"
+                              title={`${t("线路：")}${job.line_name || job.line_code || "-"}`}
+                              ellipsis={{ tooltip: true }}
+                            >
                               {t("线路：")}{job.line_name || job.line_code || "-"}
                             </Typography.Text>
                           </div>
