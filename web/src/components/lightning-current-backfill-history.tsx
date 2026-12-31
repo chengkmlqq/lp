@@ -35,6 +35,8 @@ import { useAuth } from "@/components/auth-provider";
 
 import { useBackfillTaskProgressSync, type BackfillTaskPatch } from "@/hooks/use-backfill-task-progress";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import type { AdminStatusTone } from "@/lib/admin-status-tone";
 import { readApiError } from "@/lib/api";
 import type {
   LineListResponse,
@@ -56,15 +58,15 @@ type LightningCurrentBackfillHistoryTableProps = {
   amplitudeId?: string;
 };
 
-/** 回填任务状态 → 标签文案 / 标签色 / 进度条状态（逐行进度条用）。 */
+/** 回填任务状态 → 指示器文案 / 语义色 / 进度条状态（逐行进度条用）。 */
 const BACKFILL_STATUS_META: Record<
   string,
-  { label: string; tagColor: string; progressStatus: "normal" | "active" | "success" | "exception" }
+  { label: string; tone: AdminStatusTone; progressStatus: "normal" | "active" | "success" | "exception" }
 > = {
-  pending: { label: "排队中", tagColor: "default", progressStatus: "normal" },
-  processing: { label: "处理中", tagColor: "processing", progressStatus: "active" },
-  completed: { label: "已完成", tagColor: "success", progressStatus: "success" },
-  failed: { label: "失败", tagColor: "error", progressStatus: "exception" },
+  pending: { label: "排队中", tone: "neutral", progressStatus: "normal" },
+  processing: { label: "处理中", tone: "running", progressStatus: "active" },
+  completed: { label: "已完成", tone: "success", progressStatus: "success" },
+  failed: { label: "失败", tone: "error", progressStatus: "exception" },
 };
 
 /**
@@ -82,7 +84,7 @@ function renderBackfillProgressCell(
   const key = status || "pending";
   const meta = BACKFILL_STATUS_META[key] ?? {
     label: t(key),
-    tagColor: "default",
+    tone: "neutral" as const,
     progressStatus: "normal" as const,
   };
   const percent = Math.max(0, Math.min(100, Math.round(progress ?? 0)));
@@ -105,9 +107,9 @@ function renderBackfillProgressCell(
   }
   return (
     <Tooltip title={tip}>
-      <Tag color={meta.tagColor} style={{ marginInlineEnd: 0 }}>
+      <AdminStatusIndicator tone={meta.tone}>
         {t(meta.label)}
-      </Tag>
+      </AdminStatusIndicator>
     </Tooltip>
   );
 }

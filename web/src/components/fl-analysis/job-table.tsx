@@ -3,13 +3,15 @@
 import { LpToolIcon } from "@/lib/lp-tool-icons";
 
 import { useMemo } from "react";
-import { Button, Dropdown, Empty, Progress, Spin, Table, Tag, Space } from "antd";
+import { Button, Dropdown, Empty, Progress, Spin, Table, Space } from "antd";
 import type { MenuProps } from "antd";
 
 import type { ColumnsType } from "antd/es/table";
 
 import { useI18n } from "@/lib/i18n";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import type { FlAnalysisJobSummary } from "@/types/auth";
 
 import {
@@ -106,7 +108,9 @@ export function JobTable({
         job.status === "running" ? (
           <Progress percent={runningProgressPercent(job)} size="small" />
         ) : (
-          <Tag color={statusColor(job.status)}>{formatJobStatus(job.status, t)}</Tag>
+          <AdminStatusIndicator tone={toneFromTagColor(statusColor(job.status))}>
+            {formatJobStatus(job.status, t)}
+          </AdminStatusIndicator>
         ),
     },
     {

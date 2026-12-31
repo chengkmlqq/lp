@@ -53,8 +53,9 @@ import type {
 } from "@/types/auth";
 import { readApiError } from "@/lib/api";
 import { patchFlJobProgressInListCaches } from "@/components/fl-analysis/job-progress-patch";
-import { formatDateTime, formatJobStatus, formatRiskLevel, riskColor, runningProgressPercent } from "@/components/fl-analysis/types";
-import { statusColor } from "@/components/fl-analysis/types";
+import { formatDateTime, formatJobStatus, formatRiskLevel, riskColor, runningProgressPercent, statusColor } from "@/components/fl-analysis/types";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import { RetrofitCreateModal } from "@/components/fl-analysis/retrofit-create-modal";
 
 const TABLE_MIN_SCROLL_Y = 180;
@@ -435,7 +436,12 @@ export default function AdminLightningRetrofitPage() {
         width: 140,
         render: (value, job) => (
           <Space direction="vertical" size={2} style={{ width: "100%" }}>
-            <span style={{ color: statusColor(value) }}>{formatJobStatus(value, t)}</span>
+            <AdminStatusIndicator
+              tone={toneFromTagColor(statusColor(value))}
+              pulsing={value === "running"}
+            >
+              {formatJobStatus(value, t)}
+            </AdminStatusIndicator>
             {value === "running" ? (
               <Progress
                 percent={runningProgressPercent(job)}

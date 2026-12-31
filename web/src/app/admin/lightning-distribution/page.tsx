@@ -45,6 +45,8 @@ import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import { useBackfillTaskProgressSync, type BackfillTaskPatch } from "@/hooks/use-backfill-task-progress";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
@@ -834,7 +836,12 @@ export default function AdminLightningDistributionPage() {
           const meta = STATUS_META[row.status] ?? { color: "default", label: row.status };
           return (
             <Space size={6}>
-              <Tag color={meta.color}>{t(meta.label)}</Tag>
+              <AdminStatusIndicator
+                tone={toneFromTagColor(meta.color)}
+                pulsing={row.status === "processing"}
+              >
+                {t(meta.label)}
+              </AdminStatusIndicator>
               {row.status === "processing" && (
                 <Progress percent={row.progress} size="small" style={{ width: 80 }} />
               )}
@@ -1678,9 +1685,9 @@ function BackfillRecordsView({
           return (
             <Space direction="vertical" size={2} style={{ width: "100%" }}>
               <Tooltip title={tip}>
-                <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>
+                <AdminStatusIndicator tone={toneFromTagColor(meta.color)}>
                   {t(meta.label)}
-                </Tag>
+                </AdminStatusIndicator>
               </Tooltip>
               <Progress
                 percent={value === "completed" ? 100 : percent}

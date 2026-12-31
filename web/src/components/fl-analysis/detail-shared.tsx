@@ -3,6 +3,8 @@
 import { Alert, Button, Collapse, Descriptions, Divider, Empty, Space, Table, Tag, Typography } from "antd";
 import { useI18n, type AppLang } from "@/lib/i18n";
 import { translateAnalysisText } from "@/lib/analysis-text";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 
 const ATP_TOWER_TEXT: Record<string, string> = {
   guxing: "鼓型", maotou: "猫头型", ganzi: "干字型", jiubei: "酒杯型",
@@ -565,7 +567,9 @@ export function JobInfoDescriptions({
       <Descriptions bordered size="small" column={2}>
         <Descriptions.Item label={t("任务名称")}>{jobDetail.job_name || "-"}</Descriptions.Item>
         <Descriptions.Item label={t("任务状态")}>
-          <Tag color={statusColor(jobDetail.status)}>{JOB_STATUS_TEXT[jobDetail.status] ? t(JOB_STATUS_TEXT[jobDetail.status]) : jobDetail.status}</Tag>
+          <AdminStatusIndicator tone={toneFromTagColor(statusColor(jobDetail.status))}>
+            {JOB_STATUS_TEXT[jobDetail.status] ? t(JOB_STATUS_TEXT[jobDetail.status]) : jobDetail.status}
+          </AdminStatusIndicator>
         </Descriptions.Item>
         <Descriptions.Item label={t("线路")}>{jobDetail.line_name || jobDetail.line_code || "-"}</Descriptions.Item>
         <Descriptions.Item label={t("任务类型")}>{formatJobType(jobDetail.job_type, mitigationMode(jobDetail), t)}</Descriptions.Item>

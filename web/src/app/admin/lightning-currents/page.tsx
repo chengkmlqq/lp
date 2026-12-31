@@ -22,7 +22,6 @@ import {
   Space,
   Spin,
   Table,
-  Tag,
   Tooltip as AntTooltip,
   Typography,
   Upload,
@@ -48,6 +47,8 @@ import { useAssistantPageContext } from "@/components/assistant/assistant-contex
 import { AdminPageLoading } from "@/components/admin-page-loading";
 import { LightningCurrentBackfillHistoryTable } from "@/components/lightning-current-backfill-history";
 import { Card } from "@/components/ui-antd";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
@@ -958,16 +959,21 @@ export default function AdminLightningCurrentsPage() {
         render: (_: unknown, row) => {
           const meta = STATUS_META[row.status] ?? { color: "default", label: row.status };
           const failed = row.status === "failed";
-          const statusTag = (
-            <Tag color={meta.color}>{t(meta.label)}</Tag>
+          const statusIndicator = (
+            <AdminStatusIndicator
+              tone={toneFromTagColor(meta.color)}
+              pulsing={row.status === "processing"}
+            >
+              {t(meta.label)}
+            </AdminStatusIndicator>
           );
           return (
             <Space size={6}>
               {failed && row.error_message ? (
                 <AntTooltip title={row.error_message}>
-                  {statusTag}
+                  {statusIndicator}
                 </AntTooltip>
-              ) : statusTag}
+              ) : statusIndicator}
               {row.status === "processing" && (
                 <Progress percent={row.progress} size="small" style={{ width: 80 }} />
               )}

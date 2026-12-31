@@ -43,6 +43,8 @@ import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { Card } from "@/components/ui-antd";
 import { ElevationBackfillHistoryTable } from "@/components/elevation-backfill-history";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { downloadFileWithAuth, getApiBaseUrl, readApiError } from "@/lib/api";
 import type { ElevationDatasetTerrainStatus } from "@/types/auth";
@@ -825,7 +827,11 @@ export default function ElevationRecordsPage() {
       width: 120,
       render: (_value, record) => {
         const { label, color } = computedParseStatus(record, t);
-        return <Tag color={color}>{label}</Tag>;
+        return (
+          <AdminStatusIndicator tone={toneFromTagColor(color)} pulsing={color === "processing"}>
+            {label}
+          </AdminStatusIndicator>
+        );
       },
     },
     {
