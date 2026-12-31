@@ -150,7 +150,7 @@ function TreeNodeTitle({ node, t }: { node: TreeNodeData; t: (s: string) => stri
   return (
     <span className="admin-atp-models-tree-node">
       {icon}
-      <span className="admin-atp-models-tree-node-title">{node.label}</span>
+      <span className="admin-atp-models-tree-node-title" title={node.label}>{node.label}</span>
       <span className={`admin-tpl-tree-state ${state.className}`}>{state.text}</span>
       {node.rule_id || node.node_type === "global" ? (
         <span className="admin-atp-models-tree-node-count">
