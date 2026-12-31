@@ -755,7 +755,7 @@ export const LpToolIconWindDataPrep = createToolIcon("wind-data-prep", "风数�
 
 export const LpToolIconWindLightningDensity = createToolIcon("wind-lightning-density", "地闪密度统计（风电）", (
   <>
-    <path transform="translate(1.8 1.75) scale(0.85)" stroke-width="2.06" d="M17.5 19 H9 a7 7 0 1 1 6.71-9 h1.79 a4.5 4.5 0 1 1 0 9 Z" />
+    <path transform="translate(1.8 1.75) scale(0.85)" strokeWidth={2.06} d="M17.5 19 H9 a7 7 0 1 1 6.71-9 h1.79 a4.5 4.5 0 1 1 0 9 Z" />
     <path d="M13 9.4 L10.9 13.2 H13.3 L11.4 16.6" stroke="#3261CE" />
   </>
 ));

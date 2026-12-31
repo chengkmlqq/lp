@@ -10,7 +10,6 @@ import {
   CheckOutlined,
   CloseOutlined,
   ExclamationCircleOutlined,
-  RobotOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -486,7 +485,7 @@ export default function GlobalAssistant() {
         <aside className="global-assistant-panel">
           <div className="global-assistant-panel-header">
             <Space size={8}>
-              <RobotOutlined />
+              <LpToolIcon name="ai-assistant" size={16} />
               <span>智能助手</span>
             </Space>
             <Space size={8}>
@@ -543,7 +542,7 @@ export default function GlobalAssistant() {
               {messages.length === 0 ? (
                 <div className="ai-chat-welcome">
                   <div className="ai-chat-welcome-icon">
-                    <RobotOutlined />
+                    <LpToolIcon name="ai-assistant" size={48} />
                   </div>
                   <h2>智能助手</h2>
                   <p>选中页面文字或直接提问，我会结合当前页面与系统知识文档解答。</p>
@@ -557,7 +556,7 @@ export default function GlobalAssistant() {
                     >
                       {item.role === "assistant" && (
                         <div className="ai-chat-avatar">
-                          <RobotOutlined />
+                          <LpToolIcon name="ai-assistant" size={18} />
                         </div>
                       )}
                       <div className={`ai-chat-bubble ${item.role === "user" ? "is-user" : "is-assistant"}`}>

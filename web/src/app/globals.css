@@ -215,13 +215,6 @@ body {
   line-height: 1;
 }
 
-.admin-design-header-divider {
-  width: 1px;
-  height: 14px;
-  background: #e3e9ef;
-  margin-left: 8px;
-}
-
 .admin-design-header-right {
   display: flex;
   flex-shrink: 0;
@@ -377,9 +370,6 @@ body {
 }
 
 @media (max-width: 900px) {
-  .admin-design-header-divider {
-    display: none;
-  }
 }
 
 /* 语言切换：纯图标按钮 + 下拉（MODO 基线：控件 28px、圆角 2px） */
@@ -612,9 +602,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 24px;
-  font-size: 24px;
-  line-height: 24px;
+  flex: 0 0 28px;
+  font-size: 28px;
+  line-height: 28px;
   color: #4d5e7d;
 }
 .kb-nav-card-label {
@@ -8672,6 +8662,9 @@ h5.ant-typography,
   text-align: center;
 }
 .ai-chat-welcome-icon {
+  /* 裸 SVG 被 Tailwind preflight 设为 block，不受 text-align 影响，需 flex 居中 */
+  display: flex;
+  justify-content: center;
   font-size: 48px;
   color: var(--fquiz-theme-primary, #1677ff);
   margin-bottom: 8px;
@@ -8728,8 +8721,10 @@ h5.ant-typography,
   height: 32px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--fquiz-theme-primary, #1677ff);
-  color: #fff;
+  /* LP 图标主描边 currentColor + 品牌蓝四角星强调，深色底会让强调元素隐形，
+     故用浅蓝底 + 品牌蓝图标，与「白底 + 品牌蓝单强调」的图标设计语言一致 */
+  background: #e8f0fe;
+  color: #3261ce;
   font-size: 16px;
 }
 .ai-chat-bubble {
@@ -9459,9 +9454,6 @@ h5.ant-typography,
   background: var(--premium-sider-bg);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-.admin-design-header-divider {
-  background: rgba(255, 255, 255, 0.18);
-}
 .admin-design-header-title {
   color: #eaf2ff;
 }
@@ -9487,36 +9479,85 @@ h5.ant-typography,
 }
 
 /* ═══════════════════════════════════════════════════════════
- * 2026-12-31 卡片精修层（Card Refinement Layer）
- * 统一替代 LP-301 旧公式（26% 主色混边框 + 6% 主色淡蓝头 + 8px18px 重阴影）：
- * 纯白卡 + hairline 描边 + 轻阴影；主色只点亮标题图标与 hover 描边
+ * 2026-12-31 水晶卡片层（Crystal Card Layer · 替代旧卡片精修层）
+ * 水晶质感三要素：
+ *   1) 环境光斑 —— 内容区背景铺柔光，玻璃卡才有「透」的依据
+ *   2) 半透玻璃体 —— 毛玻璃 blur + 饱和度提升 + 顶部水晶高光带
+ *   3) 光泽扫过 —— hover 时一道斜向高光掠过卡面
  * ═══════════════════════════════════════════════════════════ */
 
-/* 卡片基线：纯白 + hairline + 轻阴影 + 8px 圆角 */
-.admin-design-content .ant-card {
-  /* 金属质感：顶部 10% 主色洗色渐隐 240px + 内顶白高光，缎面而非色块 */
+/* ── 环境光斑：浅蓝基底 + 品牌蓝/青双色柔光（水晶的折射背景） ── */
+.admin-design-content {
   background:
-    linear-gradient(180deg, rgba(50, 97, 206, 0.1) 0%, rgba(50, 97, 206, 0.03) 60%, rgba(50, 97, 206, 0) 240px),
-    linear-gradient(135deg, #f4f8fd 0%, #fdfefe 45%, #f0f6fc 100%) !important;
-  border: 1px solid #dbe4ef !important;
-  border-radius: 8px !important;
-  box-shadow:
-    0 1px 2px 0 rgba(20, 33, 61, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
-  transition:
-    box-shadow 0.15s ease,
-    transform 0.15s ease,
-    border-color 0.15s ease;
+    radial-gradient(680px 480px at 88% 4%, rgba(84, 140, 255, 0.17), transparent 66%),
+    radial-gradient(780px 560px at 6% 92%, rgba(45, 189, 224, 0.15), transparent 68%),
+    radial-gradient(520px 400px at 42% 48%, rgba(120, 165, 255, 0.1), transparent 70%),
+    linear-gradient(180deg, #e9eff8 0%, #eef2f8 100%) !important;
 }
 
-/* 头部去蓝调：白底 + hairline 分隔（覆盖 ant-card-head 与各页 *-card-title 头） */
+/* ── 环境通透层：页面级白容器半透明化，让光斑透进来（水晶效果的前提，
+ *    否则玻璃卡 backdrop-filter 透到的仍是实色白底，等于没有效果） ── */
+.admin-design-content .modo-page-card,
+.admin-design-content .modo-page-tabs {
+  background: rgba(255, 255, 255, 0.55) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  /* 实色 hairline 描边：半透白边在浅底上会发糊，圆角处尤其明显 */
+  border: 1px solid #c3d1e6 !important;
+  box-shadow:
+    0 8px 24px -6px rgba(40, 78, 160, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+/* ── 卡片水晶体：近实底 + 高光切面（不用卡片级 backdrop-filter：
+ *    毛玻璃在半透底上的边缘采样会让描边与圆角发糊，hover 进合成层后更明显） ── */
+.admin-design-content .ant-card {
+  position: relative;
+  /* 三层叠加：顶部水晶高光带（28px 内最亮）→ 左上斜射光斑 → 近实白底 */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.5) 28px, rgba(255, 255, 255, 0.14) 64px, rgba(255, 255, 255, 0) 110px),
+    radial-gradient(130% 90% at 14% 0%, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0.18) 52%, rgba(255, 255, 255, 0) 68%),
+    linear-gradient(165deg, #fdfefe 0%, #f7fafd 55%, #f1f6fc 100%) !important;
+  border: 1px solid #c3d1e6 !important;
+  border-radius: 10px !important;
+  /* 裁掉标题栏/操作条矩形的方角溢出：否则实底色带盖住圆角内侧，边框看起来在圆角处断开 */
+  overflow: hidden;
+  /* 水蓝投影（外阴影即可；内阴影高光会在圆角弧线处糊边，改由背景渐变承担） */
+  box-shadow:
+    0 10px 28px -6px rgba(40, 78, 160, 0.14),
+    0 2px 6px 0 rgba(40, 78, 160, 0.07) !important;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+
+/* hover 光泽扫过：一道斜向高光掠过卡面（background-position 动画，
+ * 光带始终被限制在卡面内，不溢出、无需 overflow:hidden） */
+.admin-design-content .ant-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0) 42%, rgba(255, 255, 255, 0.38) 50%, rgba(255, 255, 255, 0) 58%);
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: background-position 0.9s ease, opacity 0.25s ease;
+}
+.admin-design-content .ant-card[class].ant-card-hoverable:hover::before {
+  background-position: -30% 0;
+  opacity: 1;
+}
+
+/* ── 水晶标题栏：半透光带，保留与内容区的分层但融入玻璃 ── */
 .admin-design-content .ant-card > .ant-card-head,
 .admin-design-content .ant-card [class*="-card-head"],
 .admin-design-content .ant-card [class*="-card-title"],
 .admin-design-content .ant-card [class*="-card-header"] {
-  /* 标题栏色带：与内容区拉开（实底，盖在卡片洗色之上） */
-  background: #dde8f5 !important;
-  border-bottom: 1px solid #c9d7ea !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(224, 236, 252, 0.5) 100%) !important;
+  border-bottom: 1px solid rgba(130, 160, 214, 0.28) !important;
 }
 
 /* 标题排版：加重、墨色；标题图标用品牌蓝点亮（唯一的主色点缀） */
@@ -9533,20 +9574,22 @@ h5.ant-typography,
 /* 底部操作条：hairline 分隔，图标弱灰 */
 .admin-design-content .ant-card-actions,
 .admin-design-content .ant-card [class*="-card-actions"] {
-  border-top: 1px solid #dfe7f1 !important;
-  background: transparent !important;
+  border-top: 1px solid rgba(130, 160, 214, 0.24) !important;
+  background: rgba(255, 255, 255, 0.32) !important;
 }
 .admin-design-content .ant-card-actions > li {
-  border-inline-end-color: #eef2f7 !important;
+  border-inline-end-color: rgba(130, 160, 214, 0.18) !important;
 }
 .admin-design-content .ant-card [class*="-card-actions"] .anticon {
   color: #5b6b82;
 }
 
-/* hover：轻抬升 + 品牌浅蓝描边，替代 antd 默认重阴影 */
+/* hover：轻抬升 + 描边加深 + 投影加深（水晶被拿起的感觉） */
 .admin-design-content .ant-card[class].ant-card-hoverable:hover {
-  border-color: #a9c6f2 !important;
-  box-shadow: 0 6px 16px 0 rgba(20, 33, 61, 0.1) !important;
+  border-color: #9db8e4 !important;
+  box-shadow:
+    0 16px 40px -8px rgba(40, 78, 160, 0.22),
+    0 4px 10px 0 rgba(40, 78, 160, 0.1) !important;
   transform: translateY(-2px);
 }
 

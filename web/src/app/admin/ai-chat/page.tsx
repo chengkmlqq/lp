@@ -30,7 +30,6 @@ import {
   MenuUnfoldOutlined,
   PaperClipOutlined,
   PictureOutlined,
-  RobotOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
 
@@ -1333,7 +1332,7 @@ export default function AiChatPage() {
           ) : msgs.length === 0 ? (
             <div className="ai-chat-welcome">
               <div className="ai-chat-welcome-icon">
-                <RobotOutlined />
+                <LpToolIcon name="ai-assistant" size={48} />
               </div>
               <h2>智能问答</h2>
               <p>基于系统内的线路、杆塔、ATP 模型、系统参数等业务数据，为你提供智能问答。</p>
@@ -1361,7 +1360,7 @@ export default function AiChatPage() {
                 >
                   {m.role === "assistant" && (
                     <div className="ai-chat-avatar">
-                      <RobotOutlined />
+                      <LpToolIcon name="ai-assistant" size={18} />
                     </div>
                   )}
                   <div className={`ai-chat-bubble ${m.role === "user" ? "is-user" : "is-assistant"}`}>

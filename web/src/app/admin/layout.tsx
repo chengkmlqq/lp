@@ -151,17 +151,17 @@ function resolveMenuIcon(icon: string | null, menuName?: string): ReactNode {
   const name = icon.trim();
   // 1) 菜单名精确命中 LP 专属图标
   if (menuName && LP_MENU_ICON_BY_NAME[menuName]) {
-    return <LpToolIcon name={LP_MENU_ICON_BY_NAME[menuName]} size={20} />;
+    return <LpToolIcon name={LP_MENU_ICON_BY_NAME[menuName]} size={24} />;
   }
   const canonicalName = LEGACY_ICON_ALIASES[name] ?? name;
   // 2) icon 值本身就是 lp:xxx 前缀（图标选择器登记的新菜单）
   if (canonicalName.startsWith("lp:")) {
-    return <LpToolIcon name={canonicalName.slice(3) as LpToolIconName} size={20} />;
+    return <LpToolIcon name={canonicalName.slice(3) as LpToolIconName} size={24} />;
   }
   // 3) AntD kebab 名兜底映射到 LP 图标
   const lpByIcon = LP_MENU_ICON_BY_ICON[canonicalName];
   if (lpByIcon) {
-    return <LpToolIcon name={lpByIcon} size={20} />;
+    return <LpToolIcon name={lpByIcon} size={24} />;
   }
   // 4) AntD kebab → Pascal 归一后查注册表
   const IconComponent = resolveIcon(canonicalName);
@@ -504,7 +504,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 onClick={() => handleGroupClick(item)}
               >
                 <span className="kb-nav-card-icon">
-                  {resolveMenuIcon(item.icon, item.name) ?? <LpToolIcon name="users" size={14} />}
+                  {resolveMenuIcon(item.icon, item.name) ?? <LpToolIcon name="users" size={24} />}
                 </span>
                 <span className="kb-nav-card-label">{label}</span>
               </div>
@@ -657,7 +657,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             />
             <span className="admin-design-header-title">{t("防雷计算")}</span>
           </Link>
-          <div className="admin-design-header-divider" />
         </div>
 
         <div className="admin-design-header-right">
