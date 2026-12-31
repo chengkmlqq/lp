@@ -449,6 +449,9 @@ def execute_shielding_binary_search_external(
     # 一致（24.2077），C# EGM/ATP 绕击路径实际倍率=1.0（BeiShu.txt raoji 1.1 未作用于
     # AC 绕击耐雷显示）。乘 1.1 会得到 26.7 偏离基准。
     # final_withstand_ka 是乘倍率后的值，raw 用二分原始上界 high_ka（C# currentRight 语义）。
+    # LP-298：EGM 的 Ic=(int)mRaojiCurrent 必须取这个倍率前原始值；显式落
+    # shielding_withstand_raw_ka，供 service 侧调 EGM 时与显示值解耦，避免再次拿
+    # 带倍率的顶层值 int 截断。
     raw_high = search.get("high_ka")
     try:
         raw_withstand = round(float(raw_high), 4) if raw_high is not None else None
@@ -456,6 +459,7 @@ def execute_shielding_binary_search_external(
         raw_withstand = None
     withstand = raw_withstand
     merged["shielding_withstand_ka"] = withstand
+    merged["shielding_withstand_raw_ka"] = raw_withstand
     merged["binary_search"] = merged.get("binary_search") or {}
     # 绕击跳闸率用 rules 公式重算（对齐 C# EGM/规程跳闸率，avoid 511 残留值）
     from .fl_analysis_rules import _calculate_shielding_trip_rate  # noqa: PLC0415

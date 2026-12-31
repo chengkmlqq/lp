@@ -1075,6 +1075,52 @@ _EGM_UNSUPPORTED_NATIVE = (
 )
 
 
+def _is_egm_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value
+
+
+def _egm_raoji_raw_withstand_from_phase(phase_result: Any) -> float | None:
+    """取单相绕击耐雷的倍率前原始值（C# raoji 二分 currentRight，未乘 BeiShu）。
+
+    LP-298：EGM 的 Ic 必须与 C# `(int)mRaojiCurrent` 对齐，即用倍率前的二分原始
+    上界，不能拿带显示倍率（如 1.1）的顶层值直接 int 截断——后者会把多数塔的 Ic
+    多算 1 kA，导致 EGM 积分下限抬高、绕击跳闸率系统性偏低。
+    优先读显式原始值/二分 payload，缺失时才回退到顶层显示值。
+    """
+    if not isinstance(phase_result, Mapping):
+        return None
+    raw = phase_result.get("shielding_withstand_raw_ka")
+    if _is_egm_number(raw):
+        return float(raw)
+    search = phase_result.get("shielding_binary_search")
+    if isinstance(search, Mapping):
+        high = search.get("high_ka")
+        if _is_egm_number(high):
+            return float(high)
+    fallback = phase_result.get("shielding_withstand_ka")
+    if _is_egm_number(fallback):
+        return float(fallback)
+    return None
+
+
+def _resolve_egm_shielding_withstand_ka(
+    phase_results: Mapping[str, Any],
+    phase_values: Mapping[str, Any] | None = None,
+) -> float | None:
+    """EGM 绕击 Ic 输入：三相绕击耐雷倍率前原始值的最小值（C# 7891-7912/10425）。"""
+    candidates = [
+        raw
+        for raw in (
+            _egm_raoji_raw_withstand_from_phase(item)
+            for item in (phase_results or {}).values()
+        )
+        if raw is not None
+    ]
+    if not candidates and phase_values:
+        candidates = [float(v) for v in phase_values.values() if _is_egm_number(v)]
+    return min(candidates) if candidates else None
+
+
 def _compute_egm_trip_rate_with_fallback(
     *,
     tower_no: str,
@@ -1324,6 +1370,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                     # C# 普通计算输出含绕击耐雷水平 + 绕击跳闸率（如 500源上 1号塔
                     # 绕击耐雷 35.153 / 绕击跳闸率 1.2824），故此处与 tongtiao 同流程。
                     _raoji_values: dict[str, float | None] = {}
+                    _raoji_phase_results: dict[str, dict[str, Any]] = {}
                     _raoji_merged = dict(graded)
                     import concurrent.futures as _cf  # noqa: PLC0415
                     # LP-261：默认串行（1）。33.2 为 8 核 / 7.8G 无 swap，7 个 wine worker
@@ -1425,6 +1472,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                         _raoji_execs = {_idx: _run_raoji(_idx) for _idx in (1, 2, 3)}
                     for _idx, (_sh, _raoji_asset_info) in _raoji_execs.items():
                         _raoji_values[f"{['A', 'B', 'C'][_idx - 1]}相"] = _sh.result_json.get("shielding_withstand_ka")
+                        _raoji_phase_results[f"{['A', 'B', 'C'][_idx - 1]}相"] = _sh.result_json
                         for _key in (
                             "shielding_withstand_ka",
                             "shielding_trip_rate",
@@ -1449,7 +1497,13 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                     # C# ComputeLightningProtection.cs:7891-7912：顶层「绕击耐雷水平」与 EGM 的 Ic
                     # 都取三相绕击耐雷的最小值（不是 B 相 —— 相序测试上恰好相等）
                     _egm_ic = min(_vals) if _vals else None
-                    if _egm_ic is None:
+                    # LP-298：EGM 的 Ic 必须取倍率前原始值（C# (int)mRaojiCurrent 口径）。
+                    # 顶层显示值可能带 BeiShu 倍率（1.1），直接交给 build_ic 的 int() 会把
+                    # 多数塔 Ic 多算 1 kA，抬高积分下限、绕击跳闸率系统性偏低。
+                    _egm_raw_ic = _resolve_egm_shielding_withstand_ka(_raoji_phase_results, _raoji_values)
+                    if _egm_raw_ic is None:
+                        _egm_raw_ic = _egm_ic
+                    if _egm_raw_ic is None:
                         raise RuntimeError(
                             f"{snapshot.tower_no}: 绕击耐雷水平缺失，无法计算 EGM 绕击跳闸率"
                         )
@@ -1461,7 +1515,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                         base_tower=snapshot.base_tower_json or {},
                         profile=snapshot.profile_json or {},
                         tower_type=snapshot.tower_type or "",
-                        raoji_withstand_ka=float(_egm_ic),
+                        raoji_withstand_ka=float(_egm_raw_ic),
                         counterstrike_withstand_ka=_raoji_merged.get("counterstrike_withstand_ka"),
                         result=_raoji_merged,
                     )
@@ -1569,6 +1623,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                     if _method_raoji == "atp" or (job.adapter_config_json or {}).get("shielding_asset_id"):
                         logger.info("[ATP] 绕击循环触发(tongtiao)：method_raoji=%s, scene=raoji1/2/3", _method_raoji)
                         _raoji_values: dict[str, float | None] = {}
+                        _raoji_phase_results: dict[str, dict[str, Any]] = {}
                         _raoji_merged = dict(graded)
                         import concurrent.futures as _cf  # noqa: PLC0415
                         # LP-261：默认串行（1）。33.2 为 8 核 / 7.8G 无 swap，7 个 wine worker
@@ -1666,6 +1721,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                             _raoji_execs = {_idx: _run_raoji(_idx) for _idx in (1, 2, 3)}
                         for _idx, (_sh, _raoji_asset_info) in _raoji_execs.items():
                             _raoji_values[f"{['A', 'B', 'C'][_idx - 1]}相"] = _sh.result_json.get("shielding_withstand_ka")
+                            _raoji_phase_results[f"{['A', 'B', 'C'][_idx - 1]}相"] = _sh.result_json
                             for _key in (
                                 "shielding_withstand_ka",
                                 "shielding_trip_rate",
@@ -1692,7 +1748,12 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                         # （(int)mRaojiCurrent），跑 egm 两轮（地面倾角1 / -地面倾角2）求和，
                         # 鼓型塔再 ÷2。已用 C# 0913 中间文件逐位验证：0.406567 ✓
                         _egm_ic = min(_vals) if _vals else None
-                        if _egm_ic is None:
+                        # LP-298：EGM 的 Ic 必须取倍率前原始值（C# (int)mRaojiCurrent 口径），
+                        # 不能用可能带 BeiShu 倍率（1.1）的顶层显示值直接 int() 截断。
+                        _egm_raw_ic = _resolve_egm_shielding_withstand_ka(_raoji_phase_results, _raoji_values)
+                        if _egm_raw_ic is None:
+                            _egm_raw_ic = _egm_ic
+                        if _egm_raw_ic is None:
                             raise RuntimeError(
                                 f"{snapshot.tower_no}: 绕击耐雷水平缺失，无法计算 EGM 绕击跳闸率"
                             )
@@ -1705,7 +1766,7 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                             base_tower=snapshot.base_tower_json or {},
                             profile=snapshot.profile_json or {},
                             tower_type=snapshot.tower_type or "",
-                            raoji_withstand_ka=float(_egm_ic),
+                            raoji_withstand_ka=float(_egm_raw_ic),
                             counterstrike_withstand_ka=_raoji_merged.get("counterstrike_withstand_ka"),
                             result=_raoji_merged,
                         )
