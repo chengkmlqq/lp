@@ -953,11 +953,12 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
   return (
     <div className="modo-page-card admin-power-lines-list-pane">
       <div className="admin-filter-bar">
-        <Form layout="inline" className="flex flex-wrap items-center gap-2">
-          <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+        <Form layout="inline" className="admin-retrofit-filter-form flex flex-wrap items-center gap-2">
+          <Form.Item label={t("关键词")} style={{ marginBottom: 0 }}>
             <Input
               value={keywordInput}
               allowClear
+              style={{ width: 180 }}
               onChange={(event) => setKeywordInput(event.target.value)}
               placeholder={t("按塔号/模型筛选")}
               onPressEnter={handleSearch}
@@ -1004,10 +1005,11 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
               onChange={(value) => setConclusionInput(value ?? undefined)}
             />
           </Form.Item>
-          <Form.Item label={t("措施建议关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+          <Form.Item label={t("措施建议关键词")} style={{ marginBottom: 0 }}>
             <Input
               value={mitigationInput}
               allowClear
+              style={{ width: 180 }}
               onChange={(event) => setMitigationInput(event.target.value)}
               placeholder={t("按措施建议筛选")}
               onPressEnter={handleSearch}

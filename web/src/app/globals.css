@@ -5142,6 +5142,26 @@ body {
   text-overflow: ellipsis;
 }
 
+/* LP-331: 防雷改造详情筛选栏——各 Form.Item 内标签与控件同行对齐，
+   窄屏时整组换行，不出现仅标签折到上一行、输入框撑宽错位的情况 */
+.admin-retrofit-filter-form .ant-form-item-row {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.admin-retrofit-filter-form .ant-form-item {
+  margin-inline-end: 0;
+}
+
+.admin-retrofit-filter-form .ant-form-item-label,
+.admin-retrofit-filter-form .ant-form-item-control {
+  flex: none;
+}
+
+.admin-retrofit-filter-form .ant-form-item-label {
+  white-space: nowrap;
+}
+
 /* ======================================
    Unified filter bar for admin pages
    ====================================== */
