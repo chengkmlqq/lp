@@ -31,7 +31,6 @@ SEED_RESULT_CATEGORIES = (
     "dimensions",
     "param_categories",
     "matlab_engine_modules",
-    "knowledge_documents",
 )
 
 
@@ -553,25 +552,11 @@ def seed_defaults(db: Session, *, force: bool = False) -> SeedDefaultsResult:
     _seed_matlab_engine_modules(db, result=result)
     db.commit()
 
-    # 系统知识文档种子（文档管理初始化数据，供智能问答作为知识上下文）
-    _seed_knowledge_documents(db, result=result, force=force)
-    db.commit()
+    # LP-353：知识文档改为完全人工维护，seed-defaults 不再播种知识文档
+    # （否则清空后的文档管理数据会被重新写入）。
 
     return result
 
-
-def _seed_knowledge_documents(
-    db: Session, *, result: SeedDefaultsResult, force: bool
-) -> None:
-    from .knowledge_seed import seed_knowledge_documents
-
-    created, updated, unchanged = seed_knowledge_documents(db, force=force)
-    category = result.summary["knowledge_documents"]
-    category.created += created
-    category.updated += updated
-    category.unchanged += unchanged
-    if force and updated:
-        category.overwritten += updated
 
 def _seed_matlab_engine_modules(db: Session, *, result: SeedDefaultsResult) -> None:
     """确保 matlab_engine.modules 中含单风机计算模块（幂等，不覆盖已有配置）。"""

@@ -1723,21 +1723,8 @@ def _auto_seed_baseline() -> None:
                 seed_dimensions(db, force=False, operator="system")
                 seed_param_categories(db, force=False, operator="system")
                 db.commit()
-                # 系统知识文档种子（幂等补齐，不覆盖人工编辑）
-                try:
-                    from ..services.knowledge_seed import seed_knowledge_documents  # noqa: PLC0415
-
-                    created, updated, _ = seed_knowledge_documents(db, force=False)
-                    if created or updated:
-                        db.commit()
-                        logger.info(
-                            "seeded system knowledge documents: created=%d updated=%d",
-                            created,
-                            updated,
-                        )
-                except Exception:  # noqa: BLE001
-                    db.rollback()
-                    logger.debug("knowledge documents seed skipped", exc_info=True)
+                # LP-353：知识文档改为完全人工维护，不再自动播种
+                # （启动补种会把人工清空的文档管理数据重建回来）。
                 # 存量 app.language 行清理：表缺失/库未就绪时静默跳过，不阻断启动。
                 try:
                     if purge_legacy_app_language_param(db):
