@@ -355,20 +355,29 @@ export default function AdminPowerLineTowersPage() {
     },
   });
 
+  // LP-337: 各列宽合计（1010）需 ≤ 常见视口容器宽（1440 下约 1264px），
+  // 否则风险等级列会被右侧固定操作列遮挡、出现横向滚动。
   const towerColumns: ColumnsType<LineTowerSummary> = [
-    { title: t("序号"), dataIndex: "seq_no", width: 80 },
+    { title: t("序号"), dataIndex: "seq_no", width: 70 },
     {
       title: t("塔号"),
       dataIndex: "tower_no",
       width: 120,
       render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
     },
-    { title: t("模型"), dataIndex: "tower_model", width: 180, render: (value: string | null) => value || "-" },
-    { title: t("塔型"), dataIndex: "tower_type", width: 100, render: (value: string | null) => value || "-" },
+    {
+      title: t("模型"),
+      dataIndex: "tower_model",
+      width: 150,
+      ellipsis: { showTitle: true },
+      render: (value: string | null) => value || "-",
+    },
+    { title: t("塔型"), dataIndex: "tower_type", width: 90, render: (value: string | null) => value || "-" },
     {
       title: t("坐标"),
       key: "geo",
-      width: 200,
+      width: 180,
+      ellipsis: { showTitle: true },
       render: (_: unknown, row) =>
         row.longitude !== null && row.latitude !== null
           ? `${row.longitude.toFixed(6)}, ${row.latitude.toFixed(6)}`
@@ -385,7 +394,7 @@ export default function AdminPowerLineTowersPage() {
     {
       title: t("操作"),
       key: "actions",
-      width: 160,
+      width: 90,
       fixed: "right",
       render: (_: unknown, row) => (
         <ModoActionGroup
@@ -501,7 +510,9 @@ export default function AdminPowerLineTowersPage() {
             dataSource={towers}
             loading={towersQuery.isFetching}
             pagination={false}
-            scroll={{ x: 1400 }}
+            // LP-337: 与列宽合计一致（1010px），1440 视口下列表可完整展示、无需横向滚动；
+            // 更窄视口下仍保留横向滚动且操作列固定右侧
+            scroll={{ x: 1010 }}
           />
         )}
         {/* LP: 分页仅在表格有数据（total>0）时展示；空结果时不显示分页条 */}
