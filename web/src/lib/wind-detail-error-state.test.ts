@@ -39,6 +39,9 @@ test("详情标题不把原始路径 ID 当标题兜底", () => {
       `${file} 标题仍以原始 ID 兜底`,
     );
   }
+  const shellSource = readFileSync(join(SRC, "components/wind-detail-route-shell.tsx"), "utf-8");
+  assert.match(shellSource, /isValidWindDetailId\(recordId\)/);
+  assert.doesNotMatch(shellSource, /batch_name \|\| recordId/);
 });
 
 test("错误态文案均有英文映射", () => {

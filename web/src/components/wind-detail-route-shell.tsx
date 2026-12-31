@@ -10,6 +10,7 @@ import { ArrowLeftOutlined } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
 import { ModoTabs } from "@/components/biz/modo-tabs";
+import { isValidWindDetailId } from "@/components/wind-detail-layout";
 import { useI18n } from "@/lib/i18n";
 import { getJson } from "@/lib/api";
 
@@ -49,11 +50,15 @@ export function WindDetailRouteShell<T extends DetailRecord>({
   // 与详情视图共用同一 queryKey，不产生额外请求；仅用于取页面级页签的记录名称
   const detailQuery = useQuery<T>({
     queryKey: detailQueryKey,
-    enabled: Boolean(user) && Boolean(recordId),
+    enabled: Boolean(user) && isValidWindDetailId(recordId),
     queryFn: () => getJson<T>(detailApiPath),
   });
 
-  const recordTitle = detailQuery.data?.name || detailQuery.data?.batch_name || recordId;
+  // LP-328：ID 非法或记录不存在时不要把路径参数直接当页签标题展示。
+  const recordTitle =
+    detailQuery.data?.name ||
+    detailQuery.data?.batch_name ||
+    (isValidWindDetailId(recordId) ? t("详情") : t("记录不存在或已被删除"));
 
   const backToList = useCallback(() => {
     router.push(listHref);
