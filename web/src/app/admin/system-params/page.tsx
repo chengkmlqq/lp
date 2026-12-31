@@ -1310,6 +1310,8 @@ export default function AdminSystemParamsPage() {
             cancelText={t("取消")}
             confirmLoading={saveMutation.isPending}
             destroyOnHidden
+            style={{ top: 24 }}
+            styles={{ body: { maxHeight: "calc(100vh - 200px)", overflowY: "auto" } }}
           >
             <Form<FormState>
               form={formApi}
