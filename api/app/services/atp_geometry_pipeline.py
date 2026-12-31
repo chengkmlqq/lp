@@ -550,8 +550,7 @@ def build_dat_values(*, section: str, params: dict[str, str],
     )
 
 
-# C# Init_NoRelease_DangJu_LongDat_ShortDat() 默认值（NoRelease_long.txt / short.txt 不存在时）
-DEFAULT_LONG_SPAN_KM = 1.0
+# C# Init_NoRelease_DangJu_LongDat_ShortDat() 默认值（仅用于小号/大号侧档距缺失时的回退）
 DEFAULT_SHORT_SPAN_KM = 0.5
 
 
@@ -564,23 +563,25 @@ def _span_m_to_km(raw: Any, default_km: float) -> float:
     return meters / 1000.0 if meters > 0 else default_km
 
 
-def span_km_for(name: str, base_tower: dict[str, Any]) -> float:
+def span_km_for(name: str, base_tower: dict[str, Any]) -> float | None:
     """四个几何 .dat 的档距（km），对齐 C# Update_work_atp1 / Init_NoRelease_DangJu_LongDat_ShortDat。
 
     - xiaohao.dat ← 小号侧档距（span_small_m / 1000）
     - dahao.dat   ← 大号侧档距（span_large_m / 1000）
-    - long.dat    ← mDangJu_LongDat 默认 1.0 km
-    - short.dat   ← mDangJu_ShortDat 默认 0.5 km
+    - long.dat / short.dat → 返回 None（不写，保留模板值 5.0 / 0.5 km）
+
+    C# `mReady_DangJu_LongDat` / `mReady_DangJu_ShortDat` 初始为 false，只有执行
+    目录存在 NoRelease_long.txt / NoRelease_short.txt 并命中当前电压档时才写入
+    `mDangJu_LongDat`(1.0) / `mDangJu_ShortDat`(0.5)；本机 C# 执行目录无这两个
+    文件，实际保持模板 long.dat=5.0 km。此前无条件写 long.dat=1.0 km 导致直线塔
+    绕击耐雷 A/C 相偏低 4%~8%（LP-295）。
 
     小号侧/大号侧档距为空或非正数时回退到 C# 短档距默认 0.5 km；
-    此前返回 None → rewrite_dat_text 跳过写入，四个文件都停在静态资产模板值
-    （0.49/0.59/5.0/0.5 km），短端档距端塔（如 1/56 号塔 35/45 m）边界反射
-    时间被放大十余倍，反击耐雷偏低 9%~14%（LP-293）。
+    此前返回 None → rewrite_dat_text 跳过写入，短端档距端塔（如 1/56 号塔 35/45 m）
+    边界反射时间被放大十余倍，反击耐雷偏低 9%~14%（LP-293）。
     """
-    if name == "long":
-        return DEFAULT_LONG_SPAN_KM
-    if name == "short":
-        return DEFAULT_SHORT_SPAN_KM
+    if name in ("long", "short"):
+        return None
     if name == "xiaohao":
         return _span_m_to_km(
             base_tower.get("span_small_m") or base_tower.get("span_small_span_m"),

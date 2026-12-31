@@ -86,14 +86,28 @@ def test_rewrite_dat_12_conductor_skips_shield_slots_but_writes_span() -> None:
     [
         ("xiaohao", {"span_small_m": 35, "span_large_m": 368}, 0.035),
         ("dahao", {"span_small_m": 35, "span_large_m": 368}, 0.368),
-        ("long", {"span_small_m": 35, "span_large_m": 368}, 1.0),
-        ("short", {"span_small_m": 35, "span_large_m": 368}, 0.5),
         ("xiaohao", {"span_small_span_m": 300}, 0.3),
         ("dahao", {"span_large_span_m": 450}, 0.45),
     ],
 )
 def test_span_km_for_matches_csharp(name, base_tower, expected) -> None:
     assert span_km_for(name, base_tower) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("name", ["long", "short"])
+def test_span_km_for_long_short_keeps_template(name) -> None:
+    """LP-295：C# 无 NoRelease_long/short.txt 时不写 long/short，保持模板 5.0/0.5 km。"""
+    assert span_km_for(name, {"span_small_m": 35, "span_large_m": 368}) is None
+
+
+def test_rewrite_dat_span_none_preserves_template_value() -> None:
+    """span_km=None 时不改档距槽，模板原值保持不变。"""
+    out = rewrite_dat_text(
+        _TEMPLATE_8, section="guxing", values=_values_for_section("guxing"),
+        span_km=None, layout=_LAYOUT_8,
+    )
+    for r in (17, 18, 19):
+        assert _span_field(out, r) == _TEMPLATE_8.splitlines()[r - 1][44:52]
 
 
 @pytest.mark.parametrize("raw", [None, "", " ", 0, -10, "abc"])
