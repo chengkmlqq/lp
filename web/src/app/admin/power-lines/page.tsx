@@ -23,10 +23,6 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import {
-  ApartmentOutlined,
-  GlobalOutlined,
-} from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useMemo, useState, useEffect, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -834,7 +830,8 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
               <Button
                 type="text"
                 size="small"
-                icon={<ApartmentOutlined />}
+                aria-label={t("杆塔")}
+                icon={<LpToolIcon name="lightning-tower" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   onDetail(line);
@@ -845,7 +842,8 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
               <Button
                 type="text"
                 size="small"
-                icon={<GlobalOutlined />}
+                aria-label={canMap === false ? t("无地图预览权限") : t("预览")}
+                icon={<LpToolIcon name="eye" size={14} />}
                 disabled={canMap === false}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -899,6 +897,7 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
                 <Button
                   type="text"
                   size="small"
+                  aria-label={t("更多")}
                   icon={<LpToolIcon name="more" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
