@@ -78,7 +78,13 @@ from ...services.ai_chat_service import (
     update_message,
     update_session,
 )
-from ...services.ai_chat_tools import execute_tool, get_tool_definitions
+from ...services.ai_chat_tools import (
+    execute_tool,
+    get_tool_definitions,
+    is_ui_tool,
+    is_write_tool,
+    preview_tool_action,
+)
 from ...services.ai_chat_trace import TraceCollector, save_trace
 from ...services.ai_chat_image import plan_image_input
 from ...services.ai_model_service import list_visible_models
@@ -484,6 +490,36 @@ class AssistantConfigRequest(BaseModel):
     enabled: bool
 
 
+class ActionExecuteRequest(BaseModel):
+    tool: str
+    arguments: dict = Field(default_factory=dict)
+
+
+def _build_menu_hints(db: Session, role_codes: set[str] | None) -> list[str]:
+    """构建当前用户可访问的菜单路由提示，供 navigate_page 工具描述使用。"""
+    try:
+        from ...services.admin_service import build_menu_tree
+
+        tree = build_menu_tree(db, role_codes=role_codes)
+    except Exception:  # noqa: BLE001
+        logger.debug("build menu hints skipped", exc_info=True)
+        return []
+    hints: list[str] = []
+
+    def walk(nodes: list) -> None:
+        for node in nodes:
+            path = getattr(node, "path", None)
+            name = getattr(node, "name", None)
+            if path and name:
+                hints.append(f"{name}({path})")
+            children = getattr(node, "children", None) or []
+            if children:
+                walk(children)
+
+    walk(tree)
+    return hints[:80]
+
+
 def _sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
@@ -529,6 +565,21 @@ async def update_assistant_config(
     return {"success": True, "data": {"enabled": enabled}}
 
 
+@router.post("/actions/execute")
+def execute_action(
+    req: ActionExecuteRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """执行智能助手在前端确认后的动作（写操作需管理员权限）。"""
+    if is_write_tool(req.tool) and not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="仅管理员可执行该操作")
+    result = execute_tool(
+        db, req.tool, req.arguments or {}, actor_user_id=current_user.user.id
+    )
+    return {"success": True, "data": {"result": result}}
+
+
 def _build_page_context_text(page_context: PageContext | None) -> str:
     if page_context is None:
         return ""
@@ -562,7 +613,13 @@ def read_chat_config() -> dict:
     }
 
 
-def _run_generation(req: QARequest, user_id: str, is_admin: bool, stream_id: str) -> None:
+def _run_generation(
+    req: QARequest,
+    user_id: str,
+    is_admin: bool,
+    stream_id: str,
+    role_codes: set[str] | None = None,
+) -> None:
     """后台线程：执行问答生成并追加事件到缓冲区。"""
     db = SessionLocal()
     try:
@@ -761,12 +818,19 @@ def _run_generation(req: QARequest, user_id: str, is_admin: bool, stream_id: str
             trace_col.model = (requested_cfg.model or "") if requested_cfg else ""
 
             def _tool_executor(tc: dict) -> str:
+                name = tc.get("name") or ""
                 try:
                     args = json.loads(tc.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     args = {}
-                return execute_tool(db, tc.get("name") or "", args)
+                if is_ui_tool(name) or is_write_tool(name):
+                    result, action = preview_tool_action(db, name, args, is_admin=is_admin)
+                    if action:
+                        store.append_event(stream_id, {"type": "ui_action", **action})
+                    return result
+                return execute_tool(db, name, args, actor_user_id=user_id)
 
+            menu_hints = _build_menu_hints(db, role_codes)
             qa_events = answer_question(
                 db,
                 req.question,
@@ -778,7 +842,7 @@ def _run_generation(req: QARequest, user_id: str, is_admin: bool, stream_id: str
                 image_description=image_description,
                 user_id=user_id,
                 is_sys_admin=is_admin,
-                tools=get_tool_definitions(),
+                tools=get_tool_definitions(menu_hints=menu_hints),
                 tool_executor=_tool_executor,
                 thinking=req.thinking,
                 max_tool_iterations=3,
@@ -872,7 +936,13 @@ def qa_stream(
 
     t = threading.Thread(
         target=_run_generation,
-        args=(req, current_user.user.id, _is_admin(current_user), stream_id),
+        args=(
+            req,
+            current_user.user.id,
+            _is_admin(current_user),
+            stream_id,
+            current_user.role_codes,
+        ),
         daemon=True,
     )
     t.start()
@@ -949,7 +1019,13 @@ def qa_answer(
     store.start_stream(stream_id, {"user_id": current_user.user.id})
     thread = threading.Thread(
         target=_run_generation,
-        args=(req, current_user.user.id, _is_admin(current_user), stream_id),
+        args=(
+            req,
+            current_user.user.id,
+            _is_admin(current_user),
+            stream_id,
+            current_user.role_codes,
+        ),
         daemon=True,
     )
     thread.start()

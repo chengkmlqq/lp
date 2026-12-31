@@ -331,6 +331,14 @@ export function apiUpdateAssistantConfig(enabled: boolean) {
   );
 }
 
+/** 执行智能助手在前端确认后的动作（如修改系统参数）。 */
+export function apiExecuteAssistantAction(tool: string, args: Record<string, unknown>) {
+  return request<{ result: string }>(
+    "/api/v1/ai-chat/actions/execute",
+    jsonInit("POST", { tool, arguments: args }),
+  );
+}
+
 async function consumeSse(
   resp: Response,
   onEvent: (ev: QaStreamEvent) => void,

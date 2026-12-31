@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Input, Space, Spin, Tag, Tooltip, Typography } from "antd";
+import { App, Button, Input, Space, Spin, Tag, Tooltip, Typography } from "antd";
 import {
   CheckOutlined,
   CloseOutlined,
   CopyOutlined,
+  ExclamationCircleOutlined,
   FileTextOutlined,
   RobotOutlined,
   SendOutlined,
@@ -17,8 +18,13 @@ import {
 
 import { useAuth } from "@/components/auth-provider";
 import MarkdownViewer from "@/components/ai-chat/MarkdownViewer";
-import { streamQa } from "@/lib/ai-chat-api";
-import type { AssistantPageContext } from "@/types/ai-chat";
+import ToolCalls from "@/components/ai-chat/ToolCalls";
+import { apiExecuteAssistantAction, streamQa } from "@/lib/ai-chat-api";
+import type {
+  AssistantPageContext,
+  AssistantUiAction,
+  ChatToolEvent,
+} from "@/types/ai-chat";
 import type { DocumentTitleListResponse } from "@/types/document";
 import type { WikiDocRef } from "@/lib/wiki-links";
 import { useAssistant } from "./assistant-context";
@@ -28,6 +34,8 @@ interface AssistantMessage {
   content: string;
   streaming?: boolean;
   error?: boolean;
+  toolEvents?: ChatToolEvent[];
+  uiActions?: AssistantUiAction[];
 }
 
 interface SelectionBubble {
@@ -54,6 +62,8 @@ export function AssistantHeaderButton() {
 
 export default function GlobalAssistant() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { message: toast } = App.useApp();
   const { user, fetchWithAuth } = useAuth();
   const {
     enabled,
@@ -152,6 +162,93 @@ export default function GlobalAssistant() {
                 }
                 return next;
               });
+            } else if (event.type === "tool_call") {
+              const pending: ChatToolEvent[] = (event.tool_calls || []).map((tc, i) => ({
+                id: tc.id || `tool_${Date.now()}_${i}`,
+                name: tc.name || "unknown",
+                arguments: tc.arguments,
+                status: "running" as const,
+              }));
+              setMessages((prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.role === "assistant") {
+                  next[next.length - 1] = {
+                    ...last,
+                    toolEvents: [...(last.toolEvents || []), ...pending],
+                  };
+                }
+                return next;
+              });
+            } else if (event.type === "tool") {
+              const calls = event.tool_calls || [];
+              const results = event.results || [];
+              const durations = event.durations || [];
+              const cards = event.cards || [];
+              setMessages((prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.role === "assistant") {
+                  const existing = [...(last.toolEvents || [])];
+                  calls.forEach((tc, i) => {
+                    const id = tc.id || "";
+                    const res = results[i];
+                    const patch: Partial<ChatToolEvent> = {
+                      status: "done",
+                      result: res?.result,
+                      success: res?.success,
+                      error: res?.error,
+                      duration: durations[i],
+                      card: cards[i] ?? null,
+                    };
+                    const idx = existing.findIndex((x) => x.id === id);
+                    if (idx >= 0) {
+                      existing[idx] = { ...existing[idx], ...patch };
+                    } else {
+                      existing.push({
+                        id: id || `tool_${Date.now()}_${i}`,
+                        name: tc.name || "unknown",
+                        status: "done",
+                        result: res?.result,
+                        success: res?.success,
+                        error: res?.error,
+                        duration: durations[i],
+                        card: cards[i] ?? null,
+                      });
+                    }
+                  });
+                  next[next.length - 1] = { ...last, toolEvents: existing };
+                }
+                return next;
+              });
+            } else if (event.type === "ui_action") {
+              const action = event.action;
+              const payload = event.payload || {};
+              if (action === "navigate") {
+                const path = String(payload.path || "");
+                if (path) {
+                  router.push(path);
+                  toast.success(`已跳转到 ${String(payload.title || path)}`);
+                }
+              } else if (action === "confirm") {
+                const uiAction: AssistantUiAction = {
+                  id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+                  action: "confirm",
+                  payload,
+                  status: "pending",
+                };
+                setMessages((prev) => {
+                  const next = [...prev];
+                  const last = next[next.length - 1];
+                  if (last?.role === "assistant") {
+                    next[next.length - 1] = {
+                      ...last,
+                      uiActions: [...(last.uiActions || []), uiAction],
+                    };
+                  }
+                  return next;
+                });
+              }
             } else if (event.type === "error") {
               setMessages((prev) => {
                 const next = [...prev];
@@ -208,7 +305,7 @@ export default function GlobalAssistant() {
         });
       }
     },
-    [effectiveContext, input, messages, sending],
+    [effectiveContext, input, messages, router, sending, toast],
   );
 
   const stop = useCallback(() => {
@@ -226,6 +323,57 @@ export default function GlobalAssistant() {
       // 忽略剪贴板写入失败
     }
   }, []);
+
+  const patchAction = useCallback((actionId: string, patch: Partial<AssistantUiAction>) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.uiActions?.some((a) => a.id === actionId)
+          ? {
+              ...m,
+              uiActions: m.uiActions.map((a) => (a.id === actionId ? { ...a, ...patch } : a)),
+            }
+          : m,
+      ),
+    );
+  }, []);
+
+  const dismissAction = useCallback((actionId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.uiActions?.some((a) => a.id === actionId)
+          ? { ...m, uiActions: m.uiActions.filter((a) => a.id !== actionId) }
+          : m,
+      ),
+    );
+  }, []);
+
+  const confirmAction = useCallback(
+    async (actionId: string) => {
+      let target: AssistantUiAction | undefined;
+      for (const m of messages) {
+        const found = m.uiActions?.find((a) => a.id === actionId);
+        if (found) {
+          target = found;
+          break;
+        }
+      }
+      if (!target) return;
+      const tool = String(target.payload.tool || "");
+      const args = (target.payload.arguments as Record<string, unknown>) || {};
+      patchAction(actionId, { status: "running" });
+      try {
+        const res = await apiExecuteAssistantAction(tool, args);
+        const result = res.data?.result || "操作已完成";
+        patchAction(actionId, { status: "done", result });
+        toast.success(result);
+      } catch (error) {
+        const errText = (error as Error)?.message || "操作失败";
+        patchAction(actionId, { status: "error", result: errText });
+        toast.error(errText);
+      }
+    },
+    [messages, patchAction, toast],
+  );
 
   // 页面通过 ask() 触发的提问
   useEffect(() => {
@@ -418,35 +566,83 @@ export default function GlobalAssistant() {
                       <div className={`ai-chat-bubble ${item.role === "user" ? "is-user" : "is-assistant"}`}>
                         {item.role === "user" ? (
                           <div className="ai-chat-user-text">{item.content}</div>
-                        ) : item.error ? (
-                          <div className="ai-chat-error">
-                            <span>{item.content || "回答生成失败"}</span>
-                          </div>
-                        ) : item.content ? (
+                        ) : (
                           <>
-                            <MarkdownViewer
-                              text={item.content}
-                              streaming={item.streaming}
-                              docRefs={docRefs}
-                            />
-                            {!item.streaming && (
-                              <div className="ai-chat-msg-actions">
-                                <Tooltip title={copiedIndex === index ? "已复制" : "复制"}>
-                                  <Button
-                                    type="text"
-                                    size="small"
-                                    icon={copiedIndex === index ? <CheckOutlined /> : <CopyOutlined />}
-                                    onClick={() => void copyMessage(item.content, index)}
-                                  />
-                                </Tooltip>
+                            {item.toolEvents && item.toolEvents.length > 0 && (
+                              <ToolCalls events={item.toolEvents} answerStreaming={item.streaming} />
+                            )}
+                            {item.error ? (
+                              <div className="ai-chat-error">
+                                <span>{item.content || "回答生成失败"}</span>
+                              </div>
+                            ) : item.content ? (
+                              <>
+                                <MarkdownViewer
+                                  text={item.content}
+                                  streaming={item.streaming}
+                                  docRefs={docRefs}
+                                />
+                                {!item.streaming && (
+                                  <div className="ai-chat-msg-actions">
+                                    <Tooltip title={copiedIndex === index ? "已复制" : "复制"}>
+                                      <Button
+                                        type="text"
+                                        size="small"
+                                        icon={copiedIndex === index ? <CheckOutlined /> : <CopyOutlined />}
+                                        onClick={() => void copyMessage(item.content, index)}
+                                      />
+                                    </Tooltip>
+                                  </div>
+                                )}
+                              </>
+                            ) : item.streaming ? (
+                              <div className="ai-chat-typing">
+                                <Spin size="small" /> 正在思考…
+                              </div>
+                            ) : null}
+                            {item.uiActions && item.uiActions.length > 0 && (
+                              <div className="global-assistant-actions">
+                                {item.uiActions.map((action) => (
+                                  <div key={action.id} className="global-assistant-action-card">
+                                    <div className="global-assistant-action-title">
+                                      <ExclamationCircleOutlined />
+                                      <span>{String(action.payload.title || "待确认操作")}</span>
+                                    </div>
+                                    <div className="global-assistant-action-summary">
+                                      {String(action.payload.summary || "")}
+                                    </div>
+                                    {action.status === "pending" ? (
+                                      <div className="global-assistant-action-buttons">
+                                        <Button size="small" onClick={() => dismissAction(action.id)}>
+                                          取消
+                                        </Button>
+                                        <Button
+                                          size="small"
+                                          type="primary"
+                                          onClick={() => void confirmAction(action.id)}
+                                        >
+                                          确认执行
+                                        </Button>
+                                      </div>
+                                    ) : action.status === "running" ? (
+                                      <div className="global-assistant-action-status">
+                                        <Spin size="small" /> 正在执行…
+                                      </div>
+                                    ) : (
+                                      <div
+                                        className={`global-assistant-action-status ${
+                                          action.status === "error" ? "is-error" : "is-done"
+                                        }`}
+                                      >
+                                        {action.result}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
                               </div>
                             )}
                           </>
-                        ) : item.streaming ? (
-                          <div className="ai-chat-typing">
-                            <Spin size="small" /> 正在思考…
-                          </div>
-                        ) : null}
+                        )}
                       </div>
                     </div>
                   ))}

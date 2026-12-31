@@ -9273,6 +9273,71 @@ h5.ant-typography,
   margin: 24px auto 0;
 }
 
+.global-assistant-messages .ai-chat-message-list {
+  max-width: 100%;
+}
+
+.global-assistant-messages .ai-chat-bubble.is-assistant {
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.global-assistant-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.global-assistant-action-card {
+  padding: 10px 12px;
+  border: 1px solid #ffe0b2;
+  border-radius: 8px;
+  background: #fffaf0;
+}
+
+.global-assistant-action-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ad6800;
+}
+
+.global-assistant-action-summary {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #4d5e7d;
+  word-break: break-word;
+}
+
+.global-assistant-action-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.global-assistant-action-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #4d5e7d;
+  word-break: break-word;
+}
+
+.global-assistant-action-status.is-done {
+  color: #36a071;
+}
+
+.global-assistant-action-status.is-error {
+  color: #c3342f;
+}
+
 .global-assistant-input {
   display: flex;
   flex-direction: column;

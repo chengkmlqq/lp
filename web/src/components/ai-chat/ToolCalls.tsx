@@ -17,6 +17,10 @@ const TOOL_TITLES: Record<string, string> = {
   query_users: "查询用户",
   query_system_params: "查询系统参数",
   query_atp_models: "查询 ATP 模型",
+  search_knowledge_docs: "检索知识文档",
+  get_related_docs: "查询关联文档",
+  navigate_page: "跳转页面",
+  update_system_param: "修改系统参数",
   thinking: "思考",
 };
 

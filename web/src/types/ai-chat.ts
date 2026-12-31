@@ -99,6 +99,17 @@ export interface QaStreamEvent {
   total_duration_ms?: number;
   thinking_rounds?: number;
   tool_calls_count?: number;
+  action?: string;
+  payload?: Record<string, unknown>;
+}
+
+/** 智能助手下发的界面动作（跳转 / 待确认写操作）。 */
+export interface AssistantUiAction {
+  id: string;
+  action: "navigate" | "confirm";
+  payload: Record<string, unknown>;
+  status?: "pending" | "running" | "done" | "error";
+  result?: string;
 }
 
 export type ToolCard =

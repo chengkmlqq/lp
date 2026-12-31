@@ -1,6 +1,6 @@
 """智能问答工具定义与执行器（基于 lp 现有业务数据）。
 
-工具：
+只读查询工具：
 - query_tower_models：查询杆塔型号
 - query_lines：查询线路
 - query_users：查询系统用户
@@ -8,6 +8,12 @@
 - query_atp_models：查询 ATP 模型资产
 - search_knowledge_docs：检索已发布知识文档及其双链关联上下文
 - get_related_docs：查询指定知识文档的 1~2 跳双链关联文档
+
+前台操作工具（由前端执行）：
+- navigate_page：跳转到系统管理后台页面
+
+写操作工具（需用户在前端二次确认后执行）：
+- update_system_param：修改系统参数配置
 """
 from __future__ import annotations
 
@@ -18,9 +24,33 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
+# 需要用户在前端二次确认后才真正执行的写操作工具
+WRITE_TOOL_NAMES = {"update_system_param"}
+# 由前端执行的动作类工具（后端只做校验与事件下发）
+UI_TOOL_NAMES = {"navigate_page"}
 
-def get_tool_definitions() -> list[dict[str, Any]]:
+
+def is_write_tool(name: str) -> bool:
+    return name in WRITE_TOOL_NAMES
+
+
+def is_ui_tool(name: str) -> bool:
+    return name in UI_TOOL_NAMES
+
+
+def _mask_value(value: str, encrypted: bool) -> str:
+    if encrypted:
+        return "******"
+    if len(value) > 60:
+        return value[:60] + "…"
+    return value
+
+
+def get_tool_definitions(menu_hints: list[str] | None = None) -> list[dict[str, Any]]:
     """OpenAI function-calling 工具定义。"""
+    navigate_desc = "跳转到系统管理后台的指定页面。path 必须以 /admin 开头。"
+    if menu_hints:
+        navigate_desc += "可用页面：" + "；".join(menu_hints) + "。"
     return [
         {
             "type": "function",
@@ -137,12 +167,139 @@ def get_tool_definitions() -> list[dict[str, Any]]:
                 },
             },
         },
+        {
+            "type": "function",
+            "function": {
+                "name": "navigate_page",
+                "description": navigate_desc,
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "目标页面路由，必须以 /admin 开头，如 /admin/system-params",
+                        },
+                        "title": {"type": "string", "description": "页面名称（可选），用于提示"},
+                    },
+                    "required": ["path"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "update_system_param",
+                "description": (
+                    "修改系统参数配置的值。调用后会生成变更预览，需用户在界面上点击确认后才会真正执行。"
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "param_key": {"type": "string", "description": "系统参数键（唯一标识）"},
+                        "param_value": {"type": "string", "description": "新的参数值"},
+                    },
+                    "required": ["param_key", "param_value"],
+                },
+            },
+        },
     ]
 
 
-def execute_tool(db: Session, function_name: str, arguments: dict[str, Any]) -> str:
+def preview_tool_action(
+    db: Session,
+    function_name: str,
+    arguments: dict[str, Any],
+    *,
+    is_admin: bool,
+) -> tuple[str, dict[str, Any] | None]:
+    """对 UI 操作 / 写操作生成预览结果与前端动作事件（不直接执行写操作）。
+
+    返回 (给 LLM 的结果文本, 前端 ui_action 事件体或 None)。
+    """
+    if function_name == "navigate_page":
+        path = str(arguments.get("path") or "").strip()
+        title = str(arguments.get("title") or "").strip()
+        if not path.startswith("/admin") or ".." in path or "//" in path:
+            return "跳转失败：只能跳转到 /admin 下的合法页面路径。", None
+        return (
+            f"已跳转到页面：{title or path}",
+            {"action": "navigate", "payload": {"path": path, "title": title or None}},
+        )
+
+    if function_name == "update_system_param":
+        if not is_admin:
+            return "无权限：仅管理员可以修改系统参数。", None
+        param_key = str(arguments.get("param_key") or "").strip()
+        if not param_key:
+            return "修改失败：缺少参数键 param_key。", None
+        if "param_value" not in arguments or arguments.get("param_value") is None:
+            return "修改失败：缺少新的参数值 param_value。", None
+        from .system_param_service import get_system_param_by_key
+
+        item = get_system_param_by_key(db, param_key)
+        if not item:
+            return f"修改失败：未找到参数键为 {param_key} 的系统参数。", None
+        new_value = str(arguments.get("param_value"))
+        old_display = _mask_value(item.param_value or "", bool(item.is_encrypted))
+        new_display = _mask_value(new_value, bool(item.is_encrypted))
+        summary = (
+            f"将系统参数「{item.param_name}」（{param_key}）的值从「{old_display}」"
+            f"修改为「{new_display}」"
+        )
+        return (
+            f"已生成变更预览，等待用户在界面上确认后才会执行：{summary}。"
+            "请提示用户点击确认卡片执行，不要重复调用该工具。",
+            {
+                "action": "confirm",
+                "payload": {
+                    "tool": "update_system_param",
+                    "arguments": {"param_key": param_key, "param_value": new_value},
+                    "title": "修改系统参数",
+                    "summary": summary,
+                    "risk": "write",
+                },
+            },
+        )
+
+    return execute_tool(db, function_name, arguments), None
+
+
+def execute_tool(
+    db: Session,
+    function_name: str,
+    arguments: dict[str, Any],
+    *,
+    actor_user_id: str = "",
+) -> str:
     """执行工具调用并返回文本结果。"""
     try:
+        if function_name == "navigate_page":
+            path = str(arguments.get("path") or "").strip()
+            return f"已跳转到页面：{path}"
+
+        if function_name == "update_system_param":
+            from ..schemas.system_param import SystemParamUpdateRequest
+            from .system_param_service import get_system_param_by_key, update_system_param
+
+            param_key = str(arguments.get("param_key") or "").strip()
+            if not param_key:
+                return "修改失败：缺少参数键 param_key。"
+            if "param_value" not in arguments or arguments.get("param_value") is None:
+                return "修改失败：缺少新的参数值 param_value。"
+            item = get_system_param_by_key(db, param_key)
+            if not item:
+                return f"修改失败：未找到参数键为 {param_key} 的系统参数。"
+            new_value = str(arguments.get("param_value"))
+            payload = SystemParamUpdateRequest(param_value=new_value)
+            updated = update_system_param(
+                db, item.id, payload, actor_user_id=actor_user_id
+            )
+            if not updated:
+                return f"修改失败：系统参数 {param_key} 更新未生效。"
+            return (
+                f"已将系统参数「{updated.param_name}」（{param_key}）的值更新为「{new_value}」。"
+            )
+
         if function_name == "query_tower_models":
             from .tower_model_service import list_tower_models
 
@@ -284,4 +441,10 @@ def execute_tool(db: Session, function_name: str, arguments: dict[str, Any]) -> 
         return f"执行函数 {function_name} 时出错: {exc}"
 
 
-__all__ = ["execute_tool", "get_tool_definitions"]
+__all__ = [
+    "execute_tool",
+    "get_tool_definitions",
+    "is_ui_tool",
+    "is_write_tool",
+    "preview_tool_action",
+]
