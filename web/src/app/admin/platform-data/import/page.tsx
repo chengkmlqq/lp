@@ -255,6 +255,12 @@ export default function PlatformDataImportPage() {
                   fixedKind="import"
                   onOpenDetail={openDetail}
                   onJobDeleted={handleJobDeleted}
+                  emptyHint={t("导入基础数据包 ZIP 后可在此查看导入任务")}
+                  emptyAction={{
+                    label: t("导入数据包"),
+                    icon: <LpToolIcon name="data-import" size={14} />,
+                    onClick: openImportModal,
+                  }}
                 />
               </div>
             ),

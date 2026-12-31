@@ -8429,6 +8429,22 @@ h5.ant-typography,
   padding: 12px;
 }
 
+/* LP-312: 空态在内容区剩余高度内垂直/水平居中，避免贴靠筛选栏下方 */
+.admin-platform-data-empty {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 240px;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.admin-platform-data-empty-hint {
+  color: var(--gray-11);
+  font-size: 12px;
+}
+
 .admin-platform-data-card-scroll {
   display: flex;
   min-height: 0;

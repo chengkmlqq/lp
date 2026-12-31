@@ -887,6 +887,7 @@ export const EN_DICT: Record<string, string> = {
   "导出数据包": "Export data package",
   "任务列表": "Task list",
   "暂无任务记录": "No task records yet",
+  "导入基础数据包 ZIP 后可在此查看导入任务": "Import a base data package ZIP to view import tasks here",
   "系统参数": "System parameters",
   "已创建导入任务，正在写入…可在「任务监控」页查看结果": "Import job created. Check the Task Monitoring page for the result.",
   "导入为异步任务，提交后请到「任务监控」页查看执行结果。": "Import runs asynchronously. Check the Task Monitoring page for the result after submitting.",

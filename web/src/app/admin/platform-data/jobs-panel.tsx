@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import {
   Alert,
@@ -78,10 +79,17 @@ type PlatformDataJobsPanelProps = {
   onOpenDetail: (job: JobSummary) => void;
   /** 任务删除成功后回调（外层用于关闭对应详情 Tab）。 */
   onJobDeleted?: (jobId: string) => void;
+  /** 空态主行动按钮（传入后在空态内展示，引导用户创建任务）。 */
+  emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void };
+  /** 空态补充引导说明。 */
+  emptyHint?: ReactNode;
 };
 
 export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, PlatformDataJobsPanelProps>(
-  function PlatformDataJobsPanel({ fixedKind, defaultView = "card", onOpenDetail, onJobDeleted }, ref) {
+  function PlatformDataJobsPanel(
+    { fixedKind, defaultView = "card", onOpenDetail, onJobDeleted, emptyAction, emptyHint },
+    ref,
+  ) {
     const { t } = useI18n();
     const { fetchWithAuth } = useAuth();
     const { message, modal } = App.useApp();
@@ -413,7 +421,25 @@ export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, Pla
               <Spin />
             </div>
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("暂无任务记录")} />
+            <div className="admin-platform-data-empty">
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  <div className="flex flex-col items-center gap-1">
+                    <span>{t("暂无任务记录")}</span>
+                    {emptyHint ? (
+                      <span className="admin-platform-data-empty-hint">{emptyHint}</span>
+                    ) : null}
+                  </div>
+                }
+              >
+                {emptyAction ? (
+                  <Button type="primary" icon={emptyAction.icon} onClick={emptyAction.onClick}>
+                    {emptyAction.label}
+                  </Button>
+                ) : null}
+              </Empty>
+            </div>
           )
         ) : (
           <div className="relative flex min-h-0 flex-1 flex-col">
