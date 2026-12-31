@@ -511,11 +511,18 @@ export default function AdminScheduledTasksPage() {
       {
         title: t("任务"),
         key: "name",
-        width: 260,
+        width: 150,
         render: (_, record) => (
-          <Space direction="vertical" size={0}>
-            <Typography.Text strong>{record.name}</Typography.Text>
-            <Typography.Text type="secondary" className="font-mono text-xs">
+          <Space direction="vertical" size={0} style={{ width: "100%", minWidth: 0 }}>
+            <Typography.Text strong ellipsis={{ tooltip: record.name }} style={{ display: "block", maxWidth: "100%" }}>
+              {record.name}
+            </Typography.Text>
+            <Typography.Text
+              type="secondary"
+              className="font-mono text-xs"
+              ellipsis={{ tooltip: record.task_key }}
+              style={{ display: "block", maxWidth: "100%" }}
+            >
               {record.task_key}
             </Typography.Text>
           </Space>
@@ -525,28 +532,49 @@ export default function AdminScheduledTasksPage() {
         title: t("类型"),
         dataIndex: "task_type",
         key: "task_type",
-        width: 140,
+        width: 80,
         render: (value: ScheduledTaskSummary["task_type"]) => renderTaskType(value, t),
       },
       {
         title: t("Cron / 时区"),
         key: "cron",
-        // 加宽以容纳完整 cron 表达式 + 可读描述 + 时区，避免窄列裁切
-        width: 300,
-        render: (_, record) => (
-          <Space direction="vertical" size={0}>
-            <Typography.Text className="font-mono text-xs">{record.cron_expression}</Typography.Text>
-            <Typography.Text type="secondary" className="text-xs">
-              {describeCron(record.cron_expression)}
-            </Typography.Text>
-            <Typography.Text type="secondary" className="text-xs">{record.timezone}</Typography.Text>
-          </Space>
-        ),
+        // 列宽收窄以适配 1078px 内容区，超长表达式/描述通过省略号 + tooltip 查看
+        width: 160,
+        render: (_, record) => {
+          const cronDescription = describeCron(record.cron_expression);
+          return (
+            <Space direction="vertical" size={0} style={{ width: "100%", minWidth: 0 }}>
+              <Typography.Text
+                className="font-mono text-xs"
+                ellipsis={{ tooltip: record.cron_expression }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {record.cron_expression}
+              </Typography.Text>
+              <Typography.Text
+                type="secondary"
+                className="text-xs"
+                ellipsis={{ tooltip: cronDescription }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {cronDescription}
+              </Typography.Text>
+              <Typography.Text
+                type="secondary"
+                className="text-xs"
+                ellipsis={{ tooltip: record.timezone }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {record.timezone}
+              </Typography.Text>
+            </Space>
+          );
+        },
       },
       {
         title: t("状态"),
         key: "status",
-        width: 160,
+        width: 80,
         render: (_, record) => (
           <Space direction="vertical" size={4}>
             {renderStatus(record.status, t)}
@@ -557,30 +585,64 @@ export default function AdminScheduledTasksPage() {
       {
         title: t("最近执行 / 下次执行"),
         key: "runtime",
-        width: 260,
-        render: (_, record) => (
-          <Space direction="vertical" size={0}>
-            <Typography.Text>{formatDateTime(record.last_run_at)}</Typography.Text>
-            <Typography.Text type="secondary">{formatDateTime(record.next_run_at)}</Typography.Text>
-          </Space>
-        ),
+        width: 180,
+        render: (_, record) => {
+          const lastRun = formatDateTime(record.last_run_at);
+          const nextRun = formatDateTime(record.next_run_at);
+          return (
+            <Space direction="vertical" size={0} style={{ width: "100%", minWidth: 0 }}>
+              <Typography.Text
+                className="text-xs"
+                ellipsis={{ tooltip: lastRun }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {lastRun}
+              </Typography.Text>
+              <Typography.Text
+                type="secondary"
+                className="text-xs"
+                ellipsis={{ tooltip: nextRun }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {nextRun}
+              </Typography.Text>
+            </Space>
+          );
+        },
       },
       {
         title: t("结果"),
         key: "result",
-        width: 360,
+        width: 220,
         render: (_, record) => {
           const cleanupSummary = describeLastResult(record.last_result_json, t);
+          const successText = `${t("最近成功：")}${formatDateTime(record.last_success_at)}`;
+          const resultText = record.last_error_message || `${t("已累计执行")} ${record.run_count} ${t("次")}`;
           return (
-            <Space direction="vertical" size={0}>
-              <Typography.Text type="secondary">
-                {t("最近成功：")}{formatDateTime(record.last_success_at)}
+            <Space direction="vertical" size={0} style={{ width: "100%", minWidth: 0 }}>
+              <Typography.Text
+                type="secondary"
+                className="text-xs"
+                ellipsis={{ tooltip: successText }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {successText}
               </Typography.Text>
-              <Typography.Text type={record.last_error_message ? "danger" : "secondary"}>
-                {record.last_error_message || `${t("已累计执行")} ${record.run_count} ${t("次")}`}
+              <Typography.Text
+                type={record.last_error_message ? "danger" : "secondary"}
+                className="text-xs"
+                ellipsis={{ tooltip: resultText }}
+                style={{ display: "block", maxWidth: "100%" }}
+              >
+                {resultText}
               </Typography.Text>
               {cleanupSummary ? (
-                <Typography.Text type="secondary" className="text-xs">
+                <Typography.Text
+                  type="secondary"
+                  className="text-xs"
+                  ellipsis={{ tooltip: cleanupSummary }}
+                  style={{ display: "block", maxWidth: "100%" }}
+                >
                   {cleanupSummary}
                 </Typography.Text>
               ) : null}
@@ -594,8 +656,7 @@ export default function AdminScheduledTasksPage() {
       baseColumns.push({
         title: t("操作"),
         key: "actions",
-        fixed: "right",
-      width: 160,
+        width: 100,
         render: (_, record) => (
           <ModoActionGroup
             actions={[
@@ -771,7 +832,8 @@ export default function AdminScheduledTasksPage() {
                     loading={listQuery.isFetching}
                     dataSource={items}
                     columns={columns}
-                    scroll={{ x: 1600, y: tableScrollY }}
+                    tableLayout="fixed"
+                    scroll={{ x: 970, y: tableScrollY }}
                     pagination={modoTablePagination({
                       current: tablePagination.current,
                       pageSize: tablePagination.pageSize,

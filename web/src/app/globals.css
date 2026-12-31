@@ -2304,6 +2304,42 @@ body {
   font-size: 12px;
 }
 
+.admin-workers-detail-scroll-hint {
+  font-size: 12px;
+}
+
+/* 任务明细表列较多需横向滚动：加粗横向滚动条并常显轨道，空态下也能看出可横向滚动 */
+.admin-workers-detail-pane .ant-table-content,
+.admin-workers-detail-pane .ant-table-body {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #e8eef5;
+}
+
+.admin-workers-detail-pane .ant-table-content::-webkit-scrollbar,
+.admin-workers-detail-pane .ant-table-body::-webkit-scrollbar {
+  height: 10px;
+}
+
+.admin-workers-detail-pane .ant-table-content::-webkit-scrollbar-track,
+.admin-workers-detail-pane .ant-table-body::-webkit-scrollbar-track {
+  background: #eef2f7;
+  border-radius: 999px;
+}
+
+.admin-workers-detail-pane .ant-table-content::-webkit-scrollbar-thumb,
+.admin-workers-detail-pane .ant-table-body::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.admin-workers-detail-pane .ant-table-content::-webkit-scrollbar-thumb:hover,
+.admin-workers-detail-pane .ant-table-body::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
 .admin-workers-detail-tabs > .ant-tabs-nav {
   margin-bottom: 8px;
 }

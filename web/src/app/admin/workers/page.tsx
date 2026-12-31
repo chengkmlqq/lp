@@ -191,113 +191,151 @@ function parseStatusFilter(value: string | undefined): "online" | "offline" | un
 
 /** 任务明细表列（运行中/预留/定时/最近四个分区共用）。 */
 function buildTaskColumns(t: (s: string) => string): TableColumnsType<WorkerMonitorTaskItem> {
+  const renderEllipsisText = (value: string | null | undefined, className?: string) =>
+    value ? (
+      <Text ellipsis={{ tooltip: value }} style={{ display: "block", maxWidth: "100%" }} className={className}>
+        {value}
+      </Text>
+    ) : (
+      "-"
+    );
+
+  // 任务明细列较多、内容区仅 1078px：日期拆成两行（日期 + 时间）展示，完整时间放 tooltip，压缩列宽
+  const renderCompactDateTime = (value: string | null) => {
+    const full = formatDateTime(value);
+    if (full === "-") {
+      return <Text className="text-xs">-</Text>;
+    }
+    const [datePart, timePart] = full.split(" ");
+    return (
+      <Space direction="vertical" size={0}>
+        <Text className="text-xs" ellipsis={{ tooltip: full }} style={{ display: "block", maxWidth: "100%" }}>
+          {datePart}
+        </Text>
+        {timePart ? (
+          <Text type="secondary" className="text-xs">
+            {timePart}
+          </Text>
+        ) : null}
+      </Space>
+    );
+  };
+
   return [
     {
       title: t("任务 ID"),
       dataIndex: "task_id",
       key: "task_id",
-      width: 260,
-      render: (value: string) => <Text copyable>{value}</Text>,
+      width: 150,
+      render: (value: string) => (
+        <Text copyable ellipsis={{ tooltip: value }} className="font-mono text-xs" style={{ display: "block", maxWidth: "100%" }}>
+          {value}
+        </Text>
+      ),
     },
     {
       title: t("任务名称"),
       dataIndex: "name",
       key: "name",
-      width: 220,
-      render: (value: string) => getTaskDisplayName(value, t),
+      width: 110,
+      render: (value: string) => renderEllipsisText(getTaskDisplayName(value, t)),
     },
     {
       title: t("状态"),
       dataIndex: "state",
       key: "state",
-      width: 110,
+      width: 76,
       render: (value: string) => renderTaskStateTag(value, t),
     },
     {
       title: t("监控分组"),
       dataIndex: "source",
       key: "source",
-      width: 120,
+      width: 80,
       render: (value: string) => renderTaskSourceTag(value, t),
     },
     {
       title: t("队列"),
       dataIndex: "queue_name",
       key: "queue_name",
-      width: 120,
-      render: (value: string | null) => getQueueDisplayName(value, t),
+      width: 76,
+      render: (value: string | null) => renderEllipsisText(getQueueDisplayName(value, t)),
     },
     {
       title: t("执行节点"),
       dataIndex: "worker",
       key: "worker",
-      width: 220,
-      render: (value: string) => value || "-",
+      width: 120,
+      render: (value: string) => renderEllipsisText(value),
     },
     {
       title: "ETA",
       dataIndex: "eta",
       key: "eta",
-      width: 170,
-      render: (value: string | null) => formatDateTime(value),
+      width: 90,
+      render: (value: string | null) => renderCompactDateTime(value),
     },
     {
       title: t("接收时间"),
       dataIndex: "received_at",
       key: "received_at",
-      width: 170,
-      render: (value: string | null) => formatDateTime(value),
+      width: 90,
+      render: (value: string | null) => renderCompactDateTime(value),
     },
     {
       title: t("开始时间"),
       dataIndex: "started_at",
       key: "started_at",
-      width: 170,
-      render: (value: string | null) => formatDateTime(value),
+      width: 90,
+      render: (value: string | null) => renderCompactDateTime(value),
     },
     {
       title: t("完成时间"),
       dataIndex: "finished_at",
       key: "finished_at",
-      width: 170,
-      render: (value: string | null) => formatDateTime(value),
+      width: 90,
+      render: (value: string | null) => renderCompactDateTime(value),
     },
     {
       title: t("运行时长"),
       dataIndex: "runtime_seconds",
       key: "runtime_seconds",
-      width: 110,
+      width: 74,
       render: (value: number | null) => formatTaskMonitorDuration(value, t),
     },
     {
       title: t("位置参数"),
       dataIndex: "args_text",
       key: "args_text",
-      width: 220,
-      render: (value: string | null) => (value ? <Text ellipsis={{ tooltip: value }}>{value}</Text> : "-"),
+      width: 100,
+      render: (value: string | null) => renderEllipsisText(value),
     },
     {
       title: t("关键字参数"),
       dataIndex: "kwargs_text",
       key: "kwargs_text",
-      width: 220,
-      render: (value: string | null) => (value ? <Text ellipsis={{ tooltip: value }}>{value}</Text> : "-"),
+      width: 100,
+      render: (value: string | null) => renderEllipsisText(value),
     },
     {
       title: t("执行结果"),
       dataIndex: "result_text",
       key: "result_text",
-      width: 220,
-      render: (value: string | null) => (value ? <Text ellipsis={{ tooltip: value }}>{value}</Text> : "-"),
+      width: 120,
+      render: (value: string | null) => renderEllipsisText(value),
     },
     {
       title: t("异常信息"),
       dataIndex: "exception_text",
       key: "exception_text",
-      width: 220,
+      width: 140,
       render: (value: string | null) =>
         value ? (
-          <Text type="danger" ellipsis={{ tooltip: value }}>
+          <Text
+            type="danger"
+            ellipsis={{ tooltip: value }}
+            style={{ display: "block", maxWidth: "100%" }}
+          >
             {value}
           </Text>
         ) : (
@@ -349,7 +387,8 @@ function WorkerTaskPanel({ worker }: { worker: string }) {
       loading={query.isFetching}
       pagination={false}
       locale={{ emptyText }}
-      scroll={{ x: 2200 }}
+      tableLayout="fixed"
+      scroll={{ x: 1506 }}
     />
   );
 
@@ -363,6 +402,9 @@ function WorkerTaskPanel({ worker }: { worker: string }) {
           <Tag color="default">{t("最近记录")}: {overview?.summary.recent ?? 0}</Tag>
           <Text type="secondary" className="admin-workers-detail-captured">
             {overview ? `${t("采集时间：")}${formatDateTime(overview.generated_at)}` : "-"}
+          </Text>
+          <Text type="secondary" className="admin-workers-detail-scroll-hint">
+            {t("表格列较多，可横向滚动查看全部字段")}
           </Text>
         </Space>
         <Button
@@ -620,14 +662,18 @@ export default function AdminWorkersPage() {
         title: t("执行节点"),
         dataIndex: "worker",
         key: "worker",
-        width: 260,
-        render: (value: string) => <Text strong>{value}</Text>,
+        width: 165,
+        render: (value: string) => (
+          <Text strong ellipsis={{ tooltip: value }} style={{ display: "block", maxWidth: "100%" }}>
+            {value}
+          </Text>
+        ),
       },
       {
         title: t("状态"),
         dataIndex: "status",
         key: "status",
-        width: 90,
+        width: 70,
         render: (value: string) => {
           const online = isOnlineStatus(value);
           return <Tag color={online ? "green" : "default"}>{online ? t("在线") : t("离线")}</Tag>;
@@ -637,63 +683,76 @@ export default function AdminWorkersPage() {
         title: t("队列"),
         dataIndex: "queue_names",
         key: "queue_names",
-        width: 180,
-        render: (value: string[]) => (value && value.length > 0 ? value.join(" / ") : "-"),
+        width: 120,
+        render: (value: string[]) => {
+          const text = value && value.length > 0 ? value.join(" / ") : "-";
+          return <Text ellipsis={{ tooltip: text }} style={{ display: "block", maxWidth: "100%" }}>{text}</Text>;
+        },
       },
       {
         title: t("并发"),
         dataIndex: "concurrency",
         key: "concurrency",
-        width: 80,
+        width: 64,
         align: "right",
       },
       {
         title: t("运行中"),
         dataIndex: "active_count",
         key: "active_count",
-        width: 90,
+        width: 70,
         align: "right",
       },
       {
         title: t("预留"),
         dataIndex: "reserved_count",
         key: "reserved_count",
-        width: 80,
+        width: 64,
         align: "right",
       },
       {
         title: t("已调度"),
         dataIndex: "scheduled_count",
         key: "scheduled_count",
-        width: 90,
+        width: 70,
         align: "right",
       },
       {
         title: t("已处理"),
         dataIndex: "processed_count",
         key: "processed_count",
-        width: 100,
+        width: 80,
         align: "right",
       },
       {
         title: t("注册任务"),
         dataIndex: "registered_count",
         key: "registered_count",
-        width: 100,
+        width: 80,
         align: "right",
       },
       {
         title: t("心跳时间"),
         dataIndex: "last_heartbeat_at",
         key: "last_heartbeat_at",
-        width: 180,
-        render: (value: string | null) => formatDateTime(value),
+        width: 165,
+        render: (value: string | null) => {
+          const text = formatDateTime(value);
+          return (
+            <Text
+              className="text-xs"
+              ellipsis={{ tooltip: text }}
+              style={{ display: "block", maxWidth: "100%" }}
+            >
+              {text}
+            </Text>
+          );
+        },
       },
       {
         title: t("操作"),
         key: "actions",
-        width: 110,
-        fixed: "right",
+        width: 100,
         render: (_: unknown, record) => (
           <Button type="link" size="small" onClick={() => openWorker(record.worker)}>
             {t("任务明细")}
@@ -952,7 +1011,7 @@ export default function AdminWorkersPage() {
                           loading={overviewQuery.isFetching}
                           pagination={false}
                           tableLayout="fixed"
-                          scroll={{ x: 1360, y: tableScrollY }}
+                          scroll={{ x: 1048, y: tableScrollY }}
                           locale={{ emptyText: t("未找到符合筛选条件的执行节点。") }}
                         />
                       </div>

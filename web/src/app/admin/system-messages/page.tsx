@@ -770,21 +770,34 @@ export default function AdminSystemMessagesPage() {
       title: t("标题"),
       dataIndex: "title",
       key: "title",
-      width: 220,
-      render: (_, item) => (
-        <Space direction="vertical" size={2}>
-          <Typography.Text strong={!item.is_read}>{item.title}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {item.target_user_id ? `${t("用户")}：${item.target_user_id}` : t("全员广播")}
-          </Typography.Text>
-        </Space>
-      ),
+      width: 200,
+      render: (_, item) => {
+        const targetText = item.target_user_id ? `${t("用户")}：${item.target_user_id}` : t("全员广播");
+        return (
+          <Space direction="vertical" size={2} style={{ width: "100%", minWidth: 0 }}>
+            <Typography.Text
+              strong={!item.is_read}
+              ellipsis={{ tooltip: item.title }}
+              style={{ display: "block", maxWidth: "100%" }}
+            >
+              {item.title}
+            </Typography.Text>
+            <Typography.Text
+              type="secondary"
+              style={{ display: "block", maxWidth: "100%", fontSize: 12 }}
+              ellipsis={{ tooltip: targetText }}
+            >
+              {targetText}
+            </Typography.Text>
+          </Space>
+        );
+      },
     },
     {
       title: t("类型"),
       dataIndex: "message_type",
       key: "message_type",
-      width: 90,
+      width: 80,
       render: (value: SystemMessageType) => (
         <Tag color={MESSAGE_TYPE_COLORS[value]}>{t(MESSAGE_TYPE_LABELS[value])}</Tag>
       ),
@@ -793,6 +806,7 @@ export default function AdminSystemMessagesPage() {
       title: t("内容"),
       dataIndex: "content",
       key: "content",
+      width: 310,
       render: (value: string, record: SystemMessageSummary) => (
         <Tooltip title={t("点击查看完整内容")}>
           <div
@@ -813,7 +827,7 @@ export default function AdminSystemMessagesPage() {
       title: t("状态"),
       dataIndex: "is_read",
       key: "is_read",
-      width: 90,
+      width: 70,
       render: (value: boolean) => (
         <Tag color={value ? "default" : "processing"}>{value ? t("已读") : t("未读")}</Tag>
       ),
@@ -822,14 +836,24 @@ export default function AdminSystemMessagesPage() {
       title: t("创建时间"),
       dataIndex: "created_at",
       key: "created_at",
-      width: 180,
-      render: (value: string) => formatDateTime(value),
+      width: 150,
+      render: (value: string) => {
+        const text = formatDateTime(value);
+        return (
+          <Typography.Text
+            className="text-xs"
+            ellipsis={{ tooltip: text }}
+            style={{ display: "block", maxWidth: "100%" }}
+          >
+            {text}
+          </Typography.Text>
+        );
+      },
     },
     {
       title: t("操作"),
       key: "actions",
-      width: 160,
-      fixed: "right",
+      width: 150,
       render: (_, item) => {
         const isDeleting = deletingMessageId === item.id;
 
@@ -1014,7 +1038,8 @@ export default function AdminSystemMessagesPage() {
                           loading={listQuery.isFetching}
                           locale={{ emptyText: t("暂无系统消息") }}
                           pagination={false}
-                          scroll={{ x: 1100, y: tableScrollY }}
+                          tableLayout="fixed"
+                          scroll={{ x: 960, y: tableScrollY }}
                         />
                       </div>
                     ) : (
