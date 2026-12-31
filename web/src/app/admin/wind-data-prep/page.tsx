@@ -668,9 +668,11 @@ export default function WindDataPrepListPage() {
           </div>
 
           <div className="flex flex-col gap-1 px-4 py-3">
-            <Text type="secondary" className="text-xs truncate">
-              {t("风电场")}：{record.wind_farm_name || "-"}
-            </Text>
+            <Tooltip title={`${t("风电场")}：${record.wind_farm_name || "-"}`}>
+              <Text type="secondary" className="text-xs truncate">
+                {t("风电场")}：{record.wind_farm_name || "-"}
+              </Text>
+            </Tooltip>
             <Text type="secondary" className="text-xs">
               {t("风机数")}：{record.turbine_count} · {t("网格")}：{record.grid_nx} × {record.grid_ny}
             </Text>

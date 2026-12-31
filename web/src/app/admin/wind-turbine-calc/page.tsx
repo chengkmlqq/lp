@@ -664,8 +664,13 @@ export default function WindTurbineCalcListPage() {
                 />
               </div>
             )}
-            <ParamItem label={t("接闪器径向位置")} value={<ArrayPreview values={record.receptor_radii} />} />
-            <ParamItem label={t("旋转角")} value={<ArrayPreview values={record.angle_list} />} />
+            {/* 半径/角度数组是长文本，独占整行避免 2 列网格里标签占掉大半宽度只剩 36px */}
+            <div className="col-span-2 min-w-0">
+              <ParamItem label={t("接闪器径向位置")} value={<ArrayPreview values={record.receptor_radii} />} />
+            </div>
+            <div className="col-span-2 min-w-0">
+              <ParamItem label={t("旋转角")} value={<ArrayPreview values={record.angle_list} />} />
+            </div>
           </div>
         ),
       },
@@ -886,8 +891,13 @@ export default function WindTurbineCalcListPage() {
                 />
               </div>
             )}
-            <ParamItem label={t("接闪器径向位置")} value={<ArrayPreview values={record.receptor_radii} />} />
-            <ParamItem label={t("旋转角")} value={<ArrayPreview values={record.angle_list} />} />
+            {/* 半径/角度数组是长文本，独占整行避免 2 列网格里标签占掉大半宽度只剩 36px */}
+            <div className="col-span-2 min-w-0">
+              <ParamItem label={t("接闪器径向位置")} value={<ArrayPreview values={record.receptor_radii} />} />
+            </div>
+            <div className="col-span-2 min-w-0">
+              <ParamItem label={t("旋转角")} value={<ArrayPreview values={record.angle_list} />} />
+            </div>
           </div>
           <div
             className="flex items-center gap-3 px-4 pb-1 text-xs"

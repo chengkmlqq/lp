@@ -698,15 +698,25 @@ export default function WindLightningDensityListPage() {
           </div>
 
           <div className="flex flex-col gap-1 px-4 py-3">
-            <Text type="secondary" className="text-xs truncate">
-              {t("风电场")}：{record.wind_farm_name || "-"}
-            </Text>
-            <Text type="secondary" className="text-xs truncate">
-              {t("来源数据导入批次")}：
-              {record.prep_batch_id
-                ? prepBatchNameById.get(record.prep_batch_id) ?? record.prep_batch_id
-                : "—"}
-            </Text>
+            <Tooltip title={`${t("风电场")}：${record.wind_farm_name || "-"}`}>
+              <Text type="secondary" className="text-xs truncate">
+                {t("风电场")}：{record.wind_farm_name || "-"}
+              </Text>
+            </Tooltip>
+            <Tooltip
+              title={`${t("来源数据导入批次")}：${
+                record.prep_batch_id
+                  ? prepBatchNameById.get(record.prep_batch_id) ?? record.prep_batch_id
+                  : "—"
+              }`}
+            >
+              <Text type="secondary" className="text-xs truncate">
+                {t("来源数据导入批次")}：
+                {record.prep_batch_id
+                  ? prepBatchNameById.get(record.prep_batch_id) ?? record.prep_batch_id
+                  : "—"}
+              </Text>
+            </Tooltip>
             <Text type="secondary" className="text-xs">
               {t("风机数")}：{record.turbine_count} · {t("有效落雷")}：{record.valid_records}
             </Text>

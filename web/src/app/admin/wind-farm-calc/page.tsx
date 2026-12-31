@@ -654,9 +654,13 @@ export default function WindFarmCalcListPage() {
           </div>
 
           <div className="flex flex-col gap-1 px-4 py-3">
-            <Text type="secondary" className="text-xs truncate">
-              {t("数据导入批次")}：{batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}
-            </Text>
+            <Tooltip
+              title={`${t("数据导入批次")}：${batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}`}
+            >
+              <Text type="secondary" className="text-xs truncate">
+                {t("数据导入批次")}：{batchNameById.get(record.prep_batch_id) ?? record.prep_batch_id}
+              </Text>
+            </Tooltip>
             <Text type="secondary" className="text-xs">
               {t("风机数")}：{record.turbine_count}
             </Text>
