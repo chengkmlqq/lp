@@ -121,6 +121,14 @@ function formatDateTime(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+function renderEllipsisCell(text: string): ReactNode {
+  return (
+    <Typography.Text ellipsis={{ tooltip: text }} style={{ display: "block", maxWidth: "100%" }}>
+      {text}
+    </Typography.Text>
+  );
+}
+
 function formatPolarity(polarity: LightningPolarity, t: (s: string) => string): string {
   if (polarity === "positive") return t("正极性");
   if (polarity === "negative") return t("负极性");
@@ -1338,15 +1346,20 @@ export default function AdminLightningCurrentsPage() {
           setBackfillLinesRecord(null);
         }}
         footer={null}
-        width={640}
+        width={780}
       >
         <Space direction="vertical" size={12} style={{ width: "100%" }}>
           {backfillAmplitudeSnapshot && (
-            <Descriptions size="small" bordered column={4}>
-              <Descriptions.Item label="current_a(kA)">
+            <Descriptions
+              size="small"
+              bordered
+              column={2}
+              className="admin-lightning-currents-lines-modal-desc"
+            >
+              <Descriptions.Item label={t("A 相电流(kA)")}>
                 {formatNumber(backfillAmplitudeSnapshot.currentA, 3)}
               </Descriptions.Item>
-              <Descriptions.Item label="current_b(kA)">
+              <Descriptions.Item label={t("B 相电流(kA)")}>
                 {formatNumber(backfillAmplitudeSnapshot.currentB, 3)}
               </Descriptions.Item>
               <Descriptions.Item label={t("峰值max(kA)")}>
@@ -1355,7 +1368,7 @@ export default function AdminLightningCurrentsPage() {
               <Descriptions.Item label={t("峰值min(kA)")}>
                 {formatNumber(backfillAmplitudeSnapshot.peakMin, 3)}
               </Descriptions.Item>
-              <Descriptions.Item label={t("采样数")} span={4}>
+              <Descriptions.Item label={t("采样数")} span={2}>
                 {backfillAmplitudeSnapshot.sampledEventCount}
               </Descriptions.Item>
             </Descriptions>
@@ -1373,15 +1386,16 @@ export default function AdminLightningCurrentsPage() {
                 title: t("线路编号"),
                 dataIndex: "line_code",
                 key: "line_code",
-                width: 120,
-                render: (value: string | null) => value || "-",
+                width: 180,
+                ellipsis: true,
+                render: (value: string | null) => renderEllipsisCell(value || "-"),
               },
               {
                 title: t("线路名称"),
                 dataIndex: "line_name",
                 key: "line_name",
                 ellipsis: true,
-                render: (value: string | null) => value || "-",
+                render: (value: string | null) => renderEllipsisCell(value || "-"),
               },
               {
                 title: t("电压(kV)"),
@@ -1394,8 +1408,9 @@ export default function AdminLightningCurrentsPage() {
                 title: t("回填时间"),
                 dataIndex: "prepared_at",
                 key: "prepared_at",
-                width: 150,
-                render: (value: string | null) => formatDateTime(value),
+                width: 160,
+                ellipsis: true,
+                render: (value: string | null) => renderEllipsisCell(formatDateTime(value)),
               },
             ]}
             locale={{

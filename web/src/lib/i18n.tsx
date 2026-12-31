@@ -4226,6 +4226,10 @@ export const MENU_LABELS_EN: Record<string, string> = {
   "GBK 风险列与后端重算不一致": "GBK risk column differs from backend recalculation",
   "以后端按 V 与 S 重算的风险等级为准，GBK 原文保留在结果表 raw_line 列。":
     "The risk level recalculated by the backend from V and S takes precedence; the original GBK text is kept in the raw_line column of the results table.",
+
+  // ── LP-326「使用此幅值的线路」弹窗中文字段标签 ──
+  "A 相电流(kA)": "Phase A Current (kA)",
+  "B 相电流(kA)": "Phase B Current (kA)",
 };
 
 

@@ -3886,6 +3886,13 @@ body {
   white-space: nowrap;
 }
 
+/* 使用此幅值的线路弹窗：两列 Descriptions，标签与数值均不换行，
+   避免四列时单元格被压到 45px 导致数字逐字竖排。 */
+.admin-lightning-currents-lines-modal-desc .ant-descriptions-item-label,
+.admin-lightning-currents-lines-modal-desc .ant-descriptions-item-content {
+  white-space: nowrap;
+}
+
 /* ATP 模型详情顶部「基本信息」Descriptions（bordered, column=2），
    与雷电流幅值详情顶部基本信息表格保持一致的列宽分布（label/content 四列 25% 均分）。 */
 .admin-atp-models-meta-table .ant-descriptions-view > table {
