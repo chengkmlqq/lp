@@ -574,43 +574,47 @@ export default function AdminMenusPage() {
     {
       title: t("编码"),
       dataIndex: "code",
-      width: 220,
+      width: 155,
+      ellipsis: { showTitle: true },
       render: (value: string) => <span className="font-mono text-xs">{value}</span>,
     },
     {
       title: t("名称"),
       dataIndex: "name",
-      width: 180,
+      width: 115,
+      ellipsis: { showTitle: true },
     },
     {
       title: t("路径"),
       dataIndex: "path",
-      width: 220,
+      width: 140,
+      ellipsis: { showTitle: true },
       render: (value: string | null) => value || "-",
     },
     {
       title: t("父菜单"),
       dataIndex: "parent_id",
-      width: 220,
+      width: 95,
+      ellipsis: { showTitle: true },
       render: (value: string | null) => (value ? menuNameById.get(value) ?? value : "-"),
     },
     {
       title: t("状态"),
       dataIndex: "status",
-      width: 110,
+      width: 88,
       render: (value: string) =>
         value === "enabled" ? <Tag color="success">{t("已启用")}</Tag> : <Tag color="error">{t("已禁用")}</Tag>,
     },
     {
       title: t("排序"),
       dataIndex: "sort_order",
-      width: 90,
+      width: 60,
     },
     ...(canManage ? [{
       title: t("操作"),
       key: "actions",
       fixed: "right",
-      width: 160,
+      width: 155,
       render: (_, record) => {
         const updatingLoading = updatingStatusMenuId === record.id;
         const deleteLoading = deletingMenuId === record.id;
@@ -1066,7 +1070,9 @@ export default function AdminMenusPage() {
                   // 接口返回后再更新，避免查询开始时清空表格
                   loading={menusQuery.isFetching}
                   tableLayout="fixed"
-                  scroll={{ y: tableScrollY }}
+                  // 各列宽之和 808px：1440 视口下不超过容器可用宽度（约 830px），
+                  // 窄屏时由 antd 内部滚动容器横向滚动，避免列被裁切或与固定操作列重叠。
+                  scroll={{ x: 808, y: tableScrollY }}
                   pagination={modoTablePagination({
                     current: pagination.current,
                     pageSize: pagination.pageSize,

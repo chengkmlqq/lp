@@ -863,56 +863,56 @@ export default function AdminMatlabEnginePage() {
         title: t("版本号"),
         dataIndex: "version_tag",
         key: "version_tag",
-        width: 150,
+        width: 78,
+        ellipsis: { showTitle: true },
         render: (value: string) => <Typography.Text>{value || "-"}</Typography.Text>,
       },
       {
         title: t("Worker 状态"),
         key: "worker_status",
-        width: 140,
+        width: 138,
         render: (_, record) => renderVersionStatus(record),
       },
       {
         title: t("变更日志"),
         dataIndex: "changelog",
         key: "changelog",
-        ellipsis: true,
+        width: 90,
+        ellipsis: { showTitle: true },
         render: (text: string) => text || "-",
       },
       {
         title: t("发布时间"),
         dataIndex: "upload_time",
         key: "upload_time",
-        width: 170,
+        width: 150,
+        ellipsis: { showTitle: true },
         render: (value: string) => formatDateTime(value),
       },
       {
         title: t("发布人"),
         dataIndex: "uploaded_by_name",
         key: "uploaded_by_name",
-        width: 120,
+        width: 75,
+        ellipsis: { showTitle: true },
         render: (name: string) => name || "-",
       },
       {
-        title: t("大小"),
-        dataIndex: "size_bytes",
-        key: "size_bytes",
-        width: 100,
-        render: (size: number) => formatSize(size),
-      },
-      {
-        title: t("文件数"),
-        dataIndex: "file_list",
-        key: "file_count",
-        width: 90,
-        render: (list: string[] | undefined) => (list?.length ? `${list.length} ${t("个")}` : "-"),
+        title: t("大小 / 文件数"),
+        key: "size_and_files",
+        width: 125,
+        ellipsis: { showTitle: true },
+        render: (_, record) => {
+          const count = record.file_list?.length ?? 0;
+          return `${formatSize(record.size_bytes)} / ${count ? `${count} ${t("个")}` : "-"}`;
+        },
       },
     ];
 
     baseColumns.push({
       title: t("操作"),
       key: "actions",
-      width: 160,
+      width: 155,
       fixed: "right",
       render: (_, record) => {
         return (
@@ -962,7 +962,7 @@ export default function AdminMatlabEnginePage() {
     });
 
     return baseColumns;
-  }, [canManage, deleteVersionMutation, handleDownload, handleSyncVersion, modalApi, renderVersionStatus, syncingHash]);
+  }, [canManage, deleteVersionMutation, handleDownload, handleSyncVersion, modalApi, renderVersionStatus, syncingHash, t]);
   if (initializing) {
     return (
       <div className="flex min-h-[240px] items-center justify-center">
@@ -1356,9 +1356,9 @@ export default function AdminMatlabEnginePage() {
                               setPagination({ current: page, pageSize });
                             },
                           })}
-                          // scroll.x 不小于各列宽之和（930），由 antd 内部滚动容器负责横向滚动，
-                          // 避免固定操作列在窄屏下被外层 overflow-x:hidden 截断。
-                          scroll={{ x: 1080, y: tableScrollY }}
+                          // 各列宽之和 811px：1440 视口下不超过容器可用宽度（约 830px），
+                          // 窄屏时由 antd 内部滚动容器横向滚动，避免列被裁切或与固定操作列重叠。
+                          scroll={{ x: 811, y: tableScrollY }}
                           locale={{
                             emptyText: (
                               <Empty

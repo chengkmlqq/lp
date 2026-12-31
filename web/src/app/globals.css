@@ -1995,6 +1995,9 @@ body {
 /* LP-482: Table anchor flex/scroll styles */
 /* LP-521: 与参数管理页一致：表格按自然高度渲染，分页固定在表格体下方可见，外层 main 负责滚动 */
 /* 右侧面板窄于表格最小宽度时允许横向滚动，避免固定操作列被外层 overflow-x:hidden 截断 */
+.admin-menus-table-anchor,
+.admin-dimensions-table-anchor,
+.admin-system-params-table-anchor,
 .admin-matlab-table-anchor {
   overflow-x: auto;
 }

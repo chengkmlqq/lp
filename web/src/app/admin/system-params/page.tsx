@@ -861,14 +861,15 @@ export default function AdminSystemParamsPage() {
         title: t("参数名"),
         dataIndex: "param_key",
         key: "param_key",
-        width: 180,
+        width: 140,
+        ellipsis: { showTitle: true },
         render: (value: string) => <span className="font-mono text-xs">{value}</span>,
       },
       {
         title: t("参数描述"),
         dataIndex: "param_name",
         key: "param_name",
-        width: 160,
+        width: 120,
         ellipsis: { showTitle: true },
       },
       {
@@ -876,14 +877,14 @@ export default function AdminSystemParamsPage() {
         dataIndex: "param_value",
         key: "param_value",
         ellipsis: true,
-        width: 240,
+        width: 150,
         render: (value: string, record: SystemParamSummary) => renderParamValue(value, record, t),
       },
       {
         title: t("状态"),
         dataIndex: "status",
         key: "status",
-        width: 120,
+        width: 85,
         render: (value: SystemParamSummary["status"]) => (
           <Tag color={value === "enabled" ? "green" : "red"}>
             {paramStatusLabel(value, t)}
@@ -894,7 +895,8 @@ export default function AdminSystemParamsPage() {
         title: t("更新时间"),
         dataIndex: "updated_at",
         key: "updated_at",
-        width: 180,
+        width: 160,
+        ellipsis: { showTitle: true },
         render: (value: string) => {
           const date = new Date(value);
           const year = date.getFullYear();
@@ -912,7 +914,7 @@ export default function AdminSystemParamsPage() {
       baseColumns.push({
         title: t("操作"),
         key: "actions",
-        width: 160,
+        width: 155,
         fixed: "right",
       render: (_, record) => {
           const deleteLoading = deletingId === record.id;
@@ -1248,7 +1250,9 @@ export default function AdminSystemParamsPage() {
                     setPagination({ current: page, pageSize });
                   },
                 })}
-                scroll={{ y: tableScrollY }}
+                // 各列宽之和 810px：1440 视口下不超过容器可用宽度（约 830px），
+                // 窄屏时由 antd 内部滚动容器横向滚动，避免列被裁切或与固定操作列重叠。
+                scroll={{ x: 810, y: tableScrollY }}
                 locale={{
                   emptyText: (
                     <Empty

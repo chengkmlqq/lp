@@ -650,27 +650,30 @@ export default function AdminDimensionsPage() {
         title: t("维度类型"),
         dataIndex: "type_id",
         key: "type_id",
-        width: 140,
+        width: 90,
+        ellipsis: { showTitle: true },
         render: (value: string | null) => typeName(value, typeTreeQuery.data),
       },
       {
         title: t("维度编码"),
         dataIndex: "code",
         key: "code",
-        width: 140,
+        width: 85,
+        ellipsis: { showTitle: true },
       },
       {
         title: t("维度名称"),
         dataIndex: "name",
         key: "name",
-        width: 180,
+        width: 100,
         ellipsis: { showTitle: true },
       },
       {
         title: t("父级"),
         dataIndex: "parent_id",
         key: "parent_id",
-        width: 160,
+        width: 80,
+        ellipsis: { showTitle: true },
         render: (value: string | null) => {
           if (!value) return "-";
           const parent = rawItems.find((d) => d.id === value);
@@ -681,7 +684,7 @@ export default function AdminDimensionsPage() {
         title: t("状态"),
         dataIndex: "is_enabled",
         key: "is_enabled",
-        width: 100,
+        width: 85,
         align: "center",
         render: (value: boolean) => (
           <Tag color={value ? "green" : "default"}>{statusLabel(value, t)}</Tag>
@@ -691,14 +694,15 @@ export default function AdminDimensionsPage() {
         title: t("排序"),
         dataIndex: "sort_order",
         key: "sort_order",
-        width: 80,
+        width: 65,
         align: "center",
       },
       {
         title: t("更新时间"),
         dataIndex: "update_date",
         key: "update_date",
-        width: 180,
+        width: 150,
+        ellipsis: { showTitle: true },
         render: (value: string) => formatDateTime(value),
       },
     ];
@@ -707,7 +711,7 @@ export default function AdminDimensionsPage() {
       baseColumns.push({
         title: t("操作"),
         key: "actions",
-        width: 160,
+        width: 155,
         fixed: "right",
       render: (_, record) => {
           const deleteLoading = deletingId === record.id;
@@ -1126,7 +1130,9 @@ export default function AdminDimensionsPage() {
                       setPagination({ current: page, pageSize });
                     },
                   })}
-                  scroll={{ y: tableScrollY }}
+                  // 各列宽之和 810px：1440 视口下不超过容器可用宽度（约 830px），
+                  // 窄屏时由 antd 内部滚动容器横向滚动，避免列被裁切或与固定操作列重叠。
+                  scroll={{ x: 810, y: tableScrollY }}
                   locale={{
                     emptyText: (
                       <Empty
