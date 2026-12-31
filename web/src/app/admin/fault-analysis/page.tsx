@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,7 +22,7 @@ import {
   message,
   Input,
 } from "antd";
-import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
+
 import dayjs from "dayjs";
 import type { ColumnsType } from "antd/es/table";
 
@@ -745,7 +748,7 @@ export default function AdminFaultAnalysisPage() {
             canManage ? (
               <Button
                 type="primary"
-                icon={<PlusOutlined />}
+                icon={<LpToolIcon name="plus" size={14} />}
                 onClick={openCreateModal}
               >
                 {t("新建分析")}
@@ -773,7 +776,7 @@ export default function AdminFaultAnalysisPage() {
                       <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                         <Button
                           htmlType="button"
-                          icon={<SearchOutlined />}
+                          icon={<LpToolIcon name="search" size={14} />}
                           onClick={handleQuery}
                           className="admin-search-btn" loading={analysesQuery.isFetching}
                         >
@@ -785,8 +788,8 @@ export default function AdminFaultAnalysisPage() {
                       value={viewMode}
                       onChange={(value) => setViewMode(value as "card" | "list")}
                       options={[
-                        { label: t("卡片视图"), value: "card" },
-                        { label: t("列表视图"), value: "list" },
+                        { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                        { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                       ]}
                     />
                   </div>

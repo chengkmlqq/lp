@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   Badge,
   Button,
@@ -26,7 +29,7 @@ import {
   type CardProps,
   type MenuProps,
 } from "antd";
-import { FolderOutlined, MoreOutlined, EditOutlined, SearchOutlined, PoweroffOutlined, CheckOutlined } from "@ant-design/icons";
+import { FolderOutlined, CheckOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import type { DataNode } from "antd/es/tree";
 import Link from "next/link";
@@ -723,7 +726,7 @@ export default function AdminMenusPage() {
                                     type="text"
                                     size="small"
                                     disabled={menuBusy}
-                                    icon={<EditOutlined />}
+                                    icon={<LpToolIcon name="edit" size={14} />}
                                     onClick={(event) => {
                                       event.stopPropagation();
                                       startEdit(menuItem);
@@ -736,7 +739,7 @@ export default function AdminMenusPage() {
                                     size="small"
                                     loading={updatingLoading}
                                     disabled={menuBusy}
-                                    icon={menuItem.status === "enabled" ? <PoweroffOutlined /> : <CheckOutlined />}
+                                    icon={menuItem.status === "enabled" ? <LpToolIcon name="logout" size={14} /> : <CheckOutlined />}
                                     onClick={(event) => {
                                       event.stopPropagation();
                                       void updateMenuStatus(menuItem);
@@ -750,7 +753,7 @@ export default function AdminMenusPage() {
                       size="small"
                       loading={updatingLoading}
                       disabled={menuBusy}
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       onClick={(event) => event.stopPropagation()}
                     />
                   </Tooltip>
@@ -899,7 +902,7 @@ export default function AdminMenusPage() {
                   <Input
                     className="admin-menus-search-input"
                     placeholder={t("搜索菜单...")}
-                    prefix={<SearchOutlined />}
+                    prefix={<LpToolIcon name="search" size={14} />}
                     value={treeFilterKeyword}
                     onChange={(e) => setTreeFilterKeyword(e.target.value)}
                     allowClear
@@ -967,7 +970,7 @@ export default function AdminMenusPage() {
                   <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                     <Button
                     htmlType="button"
-                      icon={<SearchOutlined />}
+                      icon={<LpToolIcon name="search" size={14} />}
                       onClick={() => handleSearch()}
                       className="admin-search-btn" loading={menusQuery.isFetching}
                     >
@@ -983,8 +986,8 @@ export default function AdminMenusPage() {
                       setPagination((prev) => ({ ...prev, current: 1 }));
                     }}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "table" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                     ]}
                   />
                 </div>
@@ -1025,7 +1028,7 @@ export default function AdminMenusPage() {
                   <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                     <Button
                     htmlType="button"
-                      icon={<SearchOutlined />}
+                      icon={<LpToolIcon name="search" size={14} />}
                       onClick={() => handleSearch()}
                       className="admin-search-btn" loading={menusQuery.isFetching}
                     >
@@ -1041,8 +1044,8 @@ export default function AdminMenusPage() {
                       setPagination((prev) => ({ ...prev, current: 1 }));
                     }}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "table" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                     ]}
                   />
                 </div>

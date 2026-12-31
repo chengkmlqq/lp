@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Card,
@@ -20,13 +22,9 @@ import {
 } from "antd";
 import {
   FolderOutlined,
-  FileTextOutlined,
   MenuOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  SearchOutlined,
-  CopyOutlined,
-  LinkOutlined,
 } from "@ant-design/icons";
 import {
   useCallback,
@@ -245,7 +243,7 @@ export default function DocsViewPage() {
 
           const docItems: MenuItem[] = matchedDocs.map((doc) => ({
             key: `doc-${doc.id}`,
-            icon: <FileTextOutlined />,
+            icon: <LpToolIcon name="documents" size={14} />,
             label: (
               <span className="admin-docs-view-menu-doc-title" data-searching={!!searchQuery}>
                 {searchQuery ? highlightMatch(doc.title, searchQuery) : doc.title}
@@ -381,7 +379,7 @@ export default function DocsViewPage() {
                 <Input
                   className="admin-docs-view-search-input"
                   placeholder={t("搜索文档...")}
-                  prefix={<SearchOutlined />}
+                  prefix={<LpToolIcon name="search" size={14} />}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   allowClear
@@ -486,7 +484,7 @@ export default function DocsViewPage() {
                       h1: ({ children, id }) => (
                         <Title level={2} className="admin-docs-view-heading-anchor" id={id}>
                           <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LinkOutlined />
+                            <LpToolIcon name="link" size={14} />
                           </a>
                           {children}
                         </Title>
@@ -494,7 +492,7 @@ export default function DocsViewPage() {
                       h2: ({ children, id }) => (
                         <Title level={3} className="admin-docs-view-heading-anchor" id={id}>
                           <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LinkOutlined />
+                            <LpToolIcon name="link" size={14} />
                           </a>
                           {children}
                         </Title>
@@ -502,7 +500,7 @@ export default function DocsViewPage() {
                       h3: ({ children, id }) => (
                         <Title level={4} className="admin-docs-view-heading-anchor" id={id}>
                           <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LinkOutlined />
+                            <LpToolIcon name="link" size={14} />
                           </a>
                           {children}
                         </Title>
@@ -510,7 +508,7 @@ export default function DocsViewPage() {
                       h4: ({ children, id }) => (
                         <Title level={5} className="admin-docs-view-heading-anchor" id={id}>
                           <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LinkOutlined />
+                            <LpToolIcon name="link" size={14} />
                           </a>
                           {children}
                         </Title>
@@ -542,7 +540,7 @@ export default function DocsViewPage() {
                                 type="text"
                                 size="small"
                                 className="admin-docs-view-copy-btn"
-                                icon={<CopyOutlined />}
+                                icon={<LpToolIcon name="copy" size={14} />}
                                 onClick={() => handleCopyCode(codeText, blockId)}
                               >
                                 {copiedCodeBlockId === blockId ? t("已复制") : t("复制")}
@@ -735,7 +733,7 @@ export default function DocsViewPage() {
             <div className="admin-docs-view-search-wrapper" style={{ padding: "12px 16px" }}>
               <Input
                 placeholder={t("搜索文档...")}
-                prefix={<SearchOutlined />}
+                prefix={<LpToolIcon name="search" size={14} />}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 allowClear

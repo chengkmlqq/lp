@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import {
   useCallback,
   useEffect,
@@ -11,6 +13,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   Alert,
   App,
@@ -34,16 +37,6 @@ import {
   type TabsProps,
   type TableColumnsType,
 } from "antd";
-import {
-  DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
@@ -630,20 +623,20 @@ export default function WindLightningDensityListPage() {
               {
                 key: "detail",
                 label: t("详情"),
-                icon: <EyeOutlined />,
+                icon: <LpToolIcon name="eye" size={14} />,
                 onClick: () => openDetail(record.id, record.batch_name || record.id),
               },
               {
                 key: "package",
                 label: t("下载"),
-                icon: <DownloadOutlined />,
+                icon: <LpToolIcon name="data-import" size={14} />,
                 visible: record.status === "completed" && canRead,
                 onClick: () => handlePackageDownload(record),
               },
               {
                 key: "log",
                 label: t("日志"),
-                icon: <FileTextOutlined />,
+                icon: <LpToolIcon name="documents" size={14} />,
                 visible: Boolean(canReadLogs && record.task_id),
                 onClick: () =>
                   openLogViewer(record.task_id, t("任务执行日志"), record.batch_name || record.id),
@@ -651,7 +644,7 @@ export default function WindLightningDensityListPage() {
               {
                 key: "delete",
                 label: t("删除"),
-                icon: <DeleteOutlined />,
+                icon: <LpToolIcon name="delete" size={14} />,
                 danger: true,
                 visible: canDelete,
                 onClick: () => handleDelete(record),
@@ -694,7 +687,7 @@ export default function WindLightningDensityListPage() {
       >
         <div className="flex flex-col">
           <div className="admin-lightning-distribution-event-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-            <ThunderboltOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="wind-lightning-density" size={16} className="text-gray-500" />
             <div className="flex flex-1 min-w-0 items-center justify-between gap-2">
               <Tooltip title={record.batch_name || record.id}>
                 <Text strong className="truncate min-w-0">
@@ -743,7 +736,7 @@ export default function WindLightningDensityListPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<EyeOutlined />}
+                  icon={<LpToolIcon name="eye" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openDetail(record.id, record.batch_name || record.id);
@@ -755,7 +748,7 @@ export default function WindLightningDensityListPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<DownloadOutlined />}
+                    icon={<LpToolIcon name="data-import" size={14} />}
                     onClick={(event) => {
                       event.stopPropagation();
                       handlePackageDownload(record);
@@ -772,7 +765,7 @@ export default function WindLightningDensityListPage() {
                             key: "log",
                             label: (
                               <Space size={4}>
-                                <FileTextOutlined />
+                                <LpToolIcon name="documents" size={14} />
                                 <span>{t("运行日志")}</span>
                               </Space>
                             ),
@@ -789,7 +782,7 @@ export default function WindLightningDensityListPage() {
                             key: "delete",
                             label: (
                               <Space size={4}>
-                                <DeleteOutlined />
+                                <LpToolIcon name="delete" size={14} />
                                 <span>{t("删除")}</span>
                               </Space>
                             ),
@@ -809,7 +802,7 @@ export default function WindLightningDensityListPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>
@@ -836,7 +829,7 @@ export default function WindLightningDensityListPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           <Button
-            icon={<PlusOutlined />}
+            icon={<LpToolIcon name="plus" size={14} />}
             type="primary"
             onClick={() => {
               setCreateOpen(true);
@@ -879,7 +872,7 @@ export default function WindLightningDensityListPage() {
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0 }}>
                       <Space>
-                        <Button icon={<SearchOutlined />} onClick={() => setKeyword(keywordInput)}>
+                        <Button icon={<LpToolIcon name="search" size={14} />} onClick={() => setKeyword(keywordInput)}>
                           {t("查询")}
                         </Button>
                       </Space>
@@ -889,8 +882,8 @@ export default function WindLightningDensityListPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>

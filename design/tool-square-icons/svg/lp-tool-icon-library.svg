@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="图标库">
+  <title>LP 工具广场 · 图标库</title>
+  <g id="lp-tool/icon-library" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="4" width="6.4" height="6.4" rx="1.4"/>
+    <path d="M17.2 4.4 L20.6 10.4 H13.8 Z" stroke="#3261CE"/>
+    <circle cx="7.2" cy="17" r="3.2"/>
+    <path d="M17.2 13.4 L20.8 17 L17.2 20.6 L13.6 17 Z"/>
+  </g>
+</svg>

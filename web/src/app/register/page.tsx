@@ -1,6 +1,10 @@
 "use client";
 
-import { IdcardOutlined, LockOutlined, MailOutlined, UserOutlined } from "@ant-design/icons";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
+import {
+  MailOutlined,
+} from "@ant-design/icons";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Input, Space, Typography } from "antd";
@@ -103,7 +107,7 @@ export default function RegisterPage() {
             <Input
               size="large"
               value={username}
-              prefix={<UserOutlined />}
+              prefix={<LpToolIcon name="users" size={14} />}
               placeholder={t("用户名（2-64 个字符）")}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setUsername(event.currentTarget.value)}
               autoComplete="username"
@@ -115,7 +119,7 @@ export default function RegisterPage() {
             <Input.Password
               size="large"
               value={password}
-              prefix={<LockOutlined />}
+              prefix={<LpToolIcon name="key" size={14} />}
               placeholder={t("密码（至少 8 个字符）")}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setPassword(event.currentTarget.value)}
               autoComplete="new-password"
@@ -127,7 +131,7 @@ export default function RegisterPage() {
             <Input.Password
               size="large"
               value={confirmPassword}
-              prefix={<LockOutlined />}
+              prefix={<LpToolIcon name="key" size={14} />}
               placeholder={t("确认密码")}
               onChange={(event: ChangeEvent<HTMLInputElement>) => setConfirmPassword(event.currentTarget.value)}
               autoComplete="new-password"

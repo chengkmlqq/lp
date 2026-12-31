@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 // ATP 模型计算参数管理页（参数注册表）。
 // 定义参数模板使用的那些参数：
 //   · line_binding : 从线路导入的杆塔属性绑定（建立 杆塔属性路径 ↔ 参数名 关联）
@@ -8,6 +10,7 @@
 // 参数目录（参数模板页 slots_json 的 {"param": code} 形态）消费本页定义；
 // 参数 ↔ ATP 模型槽位的关系仍由「参数模板」映射。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { vmOptIcon } from "@/components/view-mode-option";
 import type { CSSProperties } from "react";
 import {
   Alert,
@@ -36,18 +39,9 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
-  CheckCircleOutlined,
-  CloseCircleOutlined,
   CodeOutlined,
-  DeleteOutlined,
-  EditOutlined,
   ExperimentOutlined,
-  EyeOutlined,
   FunctionOutlined,
-  LinkOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
 } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
@@ -171,7 +165,7 @@ function renderSourceSummary(record: DefinitionItem, showIcon = true, t: (s: str
     return (
       <Tooltip title={binding.path ?? ""}>
         <Space size={4} style={{ minWidth: 0 }}>
-          {showIcon ? <LinkOutlined style={{ color: "#1677ff" }} /> : null}
+          {showIcon ? <LpToolIcon name="link" size={14} className="[color:#1677ff]" /> : null}
           <Text style={{ fontSize: 12, maxWidth: 200 }} ellipsis={{ tooltip: label }}>
             {label}
           </Text>
@@ -218,7 +212,7 @@ function DefinitionCard({ item, canManage, onEdit, onDetail, onDelete }: Definit
     >
       <div className="admin-atp-params-card-title admin-atp-models-card-title flex items-center gap-2 px-4 py-3">
         {item.source_type === "line_binding" ? (
-          <LinkOutlined className="text-base" style={{ color: "#1677ff" }} />
+          <LpToolIcon name="link" size={16} className="[color:#1677ff]" />
         ) : item.source_type === "script" ? (
           <CodeOutlined className="text-base" style={{ color: "#722ed1" }} />
         ) : (
@@ -261,10 +255,10 @@ function DefinitionCard({ item, canManage, onEdit, onDetail, onDelete }: Definit
         {canManage ? (
           <Space size={4}>
             <Tooltip title={t("详情")}>
-              <Button size="small" type="text" icon={<EyeOutlined />} onClick={(event) => { event.stopPropagation(); onDetail(item); }} />
+              <Button size="small" type="text" icon={<LpToolIcon name="eye" size={14} />} onClick={(event) => { event.stopPropagation(); onDetail(item); }} />
             </Tooltip>
             <Tooltip title={t("编辑")}>
-              <Button size="small" type="text" icon={<EditOutlined />} onClick={(event) => { event.stopPropagation(); onEdit(item); }} />
+              <Button size="small" type="text" icon={<LpToolIcon name="edit" size={14} />} onClick={(event) => { event.stopPropagation(); onEdit(item); }} />
             </Tooltip>
             <Dropdown
               menu={{
@@ -273,7 +267,7 @@ function DefinitionCard({ item, canManage, onEdit, onDetail, onDelete }: Definit
                     key: "delete",
                     label: (
                       <Space size={4}>
-                        <DeleteOutlined />
+                        <LpToolIcon name="delete" size={14} />
                         <span>{t("删除")}</span>
                       </Space>
                     ),
@@ -291,7 +285,7 @@ function DefinitionCard({ item, canManage, onEdit, onDetail, onDelete }: Definit
                 <Button
                   type="text"
                   size="small"
-                  icon={<MoreOutlined />}
+                  icon={<LpToolIcon name="more" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                   }}
@@ -300,7 +294,7 @@ function DefinitionCard({ item, canManage, onEdit, onDetail, onDelete }: Definit
             </Dropdown>
           </Space>
         ) : (
-          <Button size="small" type="text" icon={<EyeOutlined />} onClick={(event) => { event.stopPropagation(); onDetail(item); }}>
+          <Button size="small" type="text" icon={<LpToolIcon name="eye" size={14} />} onClick={(event) => { event.stopPropagation(); onDetail(item); }}>
             {t("查看")}
           </Button>
         )}
@@ -718,7 +712,7 @@ export default function AtpParamsPage() {
             {
               key: "delete",
               label: t("删除"),
-              icon: <DeleteOutlined />,
+              icon: <LpToolIcon name="delete" size={14} />,
               danger: true,
               onClick: () => removeDefinition(record),
             },
@@ -741,7 +735,7 @@ export default function AtpParamsPage() {
               {t("试算")}
             </Button>
             {canManage ? (
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => openEdit(null)}>
+              <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={() => openEdit(null)}>
                 {t("新建参数")}
               </Button>
             ) : null}
@@ -784,7 +778,7 @@ export default function AtpParamsPage() {
                     <Form.Item style={{ marginBottom: 0 }}>
                       <Button
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleSearch}
                          loading={loading}className="admin-search-btn"
                       >
@@ -799,8 +793,8 @@ export default function AtpParamsPage() {
                       setPagination((prev) => ({ ...prev, current: 1 }));
                     }}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>
@@ -1175,7 +1169,7 @@ export default function AtpParamsPage() {
             <div style={{ flex: "none", paddingBottom: 12 }}>
               <Input
                 allowClear
-                prefix={<SearchOutlined />}
+                prefix={<LpToolIcon name="search" size={14} />}
                 placeholder={t("按参数 code / 名称 / 值过滤")}
                 value={trialResultKeyword}
                 onChange={(event) => {

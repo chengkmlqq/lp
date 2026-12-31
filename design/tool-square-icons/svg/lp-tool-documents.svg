@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="文档管理">
+  <title>LP 工具广场 · 文档管理</title>
+  <g id="lp-tool/documents" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.5 4.5 H8 A3.5 3.5 0 0 1 11.5 8 V20 A2.8 2.8 0 0 0 8.7 17.2 H3.5 Z"/>
+    <path d="M20.5 4.5 H16 A3.5 3.5 0 0 0 12.5 8 V20 A2.8 2.8 0 0 1 15.3 17.2 H20.5 Z" stroke="#3261CE"/>
+    <path d="M12 8 V20"/>
+  </g>
+</svg>

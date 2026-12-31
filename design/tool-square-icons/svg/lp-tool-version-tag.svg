@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="版本标签">
+  <title>版本标签</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 4.5 H16 A1.5 1.5 0 0 1 17.5 6 V17"/>
+    <rect x="4.5" y="7.5" width="11" height="13" rx="2"/>
+    <path d="M7.2 13.4 L9 15.2 L12.3 11.2" stroke="#3261CE"/>
+  </g>
+</svg>

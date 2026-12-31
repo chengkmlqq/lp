@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import {
   App,
@@ -30,21 +32,7 @@ import {
   type CardProps,
   type MenuProps,
 } from "antd";
-import {
-  CheckCircleOutlined,
-  DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  InboxOutlined,
-  MoreOutlined,
-  NumberOutlined,
-  QuestionCircleOutlined,
-  SearchOutlined,
-  SendOutlined,
-  TagOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefAttributes } from "react";
 
@@ -159,7 +147,7 @@ function FieldHelpTooltip({ content }: { content: string }) {
   const { t } = useI18n();
   return (
     <Tooltip title={t(content)}>
-      <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px", marginLeft: 4 }} />
+      <LpToolIcon name="question" size={12} className="[color:#999] ml-1" />
     </Tooltip>
   );
 }
@@ -983,7 +971,7 @@ export default function AdminLightningDistributionPage() {
       >
         <div className="flex flex-col">
           <div className="admin-lightning-distribution-event-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-            <ThunderboltOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="lightning-density" size={16} className="text-gray-500" />
             <div className="flex flex-1 min-w-0 items-center justify-between gap-2">
               <Typography.Text strong className="truncate min-w-0">
                 {record.source_file_name || t("未命名文件")}
@@ -997,19 +985,19 @@ export default function AdminLightningDistributionPage() {
 
           <div className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center gap-2">
-              <TagOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="location-tag" size={14} className="text-gray-500 shrink-0" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">
                 {t("地点标签：")}{record.location_tag || t("未填写")}
               </Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <NumberOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="sample-points" size={14} className="text-gray-500 shrink-0" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">
                 {t("有效点数：")}{record.valid_count}
               </Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <ThunderboltOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="ng-value" size={14} className="text-gray-500 shrink-0" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">
                 {t("整体 Ng：")}{formatNumber(record.overall_ng, 4)}
               </Typography.Text>
@@ -1027,7 +1015,7 @@ export default function AdminLightningDistributionPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<EyeOutlined />}
+                  icon={<LpToolIcon name="eye" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openDetail(record);
@@ -1039,7 +1027,7 @@ export default function AdminLightningDistributionPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<SendOutlined />}
+                    icon={<LpToolIcon name="send" size={14} />}
                     onClick={(event) => {
                       event.stopPropagation();
                       openLinkedLinesModal(record);
@@ -1052,7 +1040,7 @@ export default function AdminLightningDistributionPage() {
                   {
                     key: "download-source",
                     label: t("下载"),
-                    icon: <DownloadOutlined />,
+                    icon: <LpToolIcon name="data-import" size={14} />,
                     onClick: (info) => {
                       info.domEvent?.stopPropagation();
                       void handleDownloadSource(record);
@@ -1063,7 +1051,7 @@ export default function AdminLightningDistributionPage() {
                         {
                           key: "import-log",
                           label: t("日志"),
-                          icon: <FileTextOutlined />,
+                          icon: <LpToolIcon name="documents" size={14} />,
                           onClick: (info) => {
                             info.domEvent?.stopPropagation();
                             openLogViewer(record.task_id, t("日志"), record.source_file_name);
@@ -1077,7 +1065,7 @@ export default function AdminLightningDistributionPage() {
                           key: "delete",
                           label: t("删除"),
                           danger: true,
-                          icon: <DeleteOutlined />,
+                          icon: <LpToolIcon name="delete" size={14} />,
                           onClick: (info) => {
                             info.domEvent?.stopPropagation();
                             modalApi.confirm({
@@ -1098,7 +1086,7 @@ export default function AdminLightningDistributionPage() {
                     <Button
                       type="text"
                       size="small"
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       onClick={(event) => {
                         event.stopPropagation();
                       }}
@@ -1184,7 +1172,7 @@ export default function AdminLightningDistributionPage() {
                       />
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                      <Button htmlType="button" icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={distributionsQuery.isFetching}>
+                      <Button htmlType="button" icon={<LpToolIcon name="search" size={14} />} onClick={handleSearch} className="admin-search-btn" loading={distributionsQuery.isFetching}>
                         {t("查询")}
                       </Button>
                     </Form.Item>
@@ -1193,8 +1181,8 @@ export default function AdminLightningDistributionPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>
@@ -1400,7 +1388,7 @@ function ImportModal({
                     <Progress percent={uploadProgress} size="small" style={{ marginTop: 8 }} />
                   ) : tempFileId ? (
                     <Typography.Text type="success">
-                      <CheckCircleOutlined /> {t("上传完成，可以确认导入")}
+                      <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以确认导入")}
                     </Typography.Text>
                   ) : uploadError ? (
                     <Typography.Text type="danger">{t("格式校验未通过，请更换文件")}</Typography.Text>
@@ -1410,7 +1398,7 @@ function ImportModal({
                 </>
               ) : (
                 <>
-                  <InboxOutlined style={{ fontSize: 40, color: "#999" }} />
+                  <LpToolIcon name="data-import" size={40} className="[color:#999]" />
                   <p className="ant-upload-hint" style={{ color: "#999", marginTop: 8 }}>
                     {t("点击或拖拽文件到此区域上传")}
                   </p>
@@ -1796,11 +1784,11 @@ function BackfillRecordsView({
           </Form.Item>
           <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
             <Space size={4}>
-              <Button htmlType="button" icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={linkedLinesQuery.isFetching}>
+              <Button htmlType="button" icon={<LpToolIcon name="search" size={14} />} onClick={handleSearch} className="admin-search-btn" loading={linkedLinesQuery.isFetching}>
                 {t("查询")}
               </Button>
               {canManage && (
-                <Button htmlType="button" icon={<SendOutlined />} onClick={() => setBackfillModalOpen(true)}>
+                <Button htmlType="button" icon={<LpToolIcon name="send" size={14} />} onClick={() => setBackfillModalOpen(true)}>
                   {t("回填")}
                 </Button>
               )}
@@ -2006,7 +1994,7 @@ function TowerNgDrawer({
               />
             </Form.Item>
             <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-              <Button htmlType="button" icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={towersQuery.isFetching}>
+              <Button htmlType="button" icon={<LpToolIcon name="search" size={14} />} onClick={handleSearch} className="admin-search-btn" loading={towersQuery.isFetching}>
                 {t("查询")}
               </Button>
             </Form.Item>
@@ -2139,7 +2127,7 @@ function NgImageDrawer({
       width={720}
       destroyOnHidden
       extra={
-        <Button icon={<DownloadOutlined />} onClick={handleDownload} disabled={!imageUrl}>
+        <Button icon={<LpToolIcon name="data-import" size={14} />} onClick={handleDownload} disabled={!imageUrl}>
           {t("下载")}
         </Button>
       }

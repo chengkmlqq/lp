@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
@@ -19,7 +21,7 @@ import {
   Typography,
   message,
 } from "antd";
-import { CheckCircleOutlined } from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 
 import { useI18n } from "@/lib/i18n";
@@ -396,7 +398,7 @@ export default function AdminFaultRecurrencePage() {
                   ) : null}
                   {selectedFile && uploadProgress >= 100 && tempFileId && !uploadError ? (
                     <Typography.Text type="success">
-                      <CheckCircleOutlined /> {t("上传完成，可以开始复现")}
+                      <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以开始复现")}
                     </Typography.Text>
                   ) : null}
                   {selectedFile && uploadProgress >= 100 && !tempFileId && uploadError ? (

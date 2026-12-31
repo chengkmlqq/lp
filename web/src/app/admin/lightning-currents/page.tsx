@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { vmOptIcon } from "@/components/view-mode-option";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
@@ -25,23 +27,7 @@ import {
   Typography,
   Upload,
 } from "antd";
-import {
-  CheckCircleOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  HistoryOutlined,
-  InboxOutlined,
-  MoreOutlined,
-  NodeIndexOutlined,
-  NumberOutlined,
-  QuestionCircleOutlined,
-  SearchOutlined,
-  SendOutlined,
-  SwapOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
+
 import dayjs from "dayjs";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
@@ -764,7 +750,7 @@ export default function AdminLightningCurrentsPage() {
       >
         <div className="flex flex-col">
           <div className="admin-lightning-events-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-            <ThunderboltOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="lightning-currents" size={16} className="text-gray-500" />
             <div className="flex flex-1 min-w-0 items-center justify-between gap-2">
               <div className="flex flex-1 min-w-0 flex-col">
                 <Typography.Text strong className="truncate">{record.source_file_name || "-"}</Typography.Text>
@@ -778,19 +764,19 @@ export default function AdminLightningCurrentsPage() {
 
           <div className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center gap-2">
-              <NumberOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="sample-count" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("采样点数")}：{record.sample_count}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <ThunderboltOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="peak-value" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("峰值(kA)")}：{formatNumber(record.peak_abs_current_ka, 2)}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <SwapOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="polarity" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("极性")}：{formatPolarity(record.polarity, t)}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <NodeIndexOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="return-lines" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">
                 {t("回填线路数")}：
                 {(record.backfill_line_count ?? 0) > 0 ? (
@@ -811,7 +797,7 @@ export default function AdminLightningCurrentsPage() {
               </Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <HistoryOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="task-schedule" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("导入时间")}：{formatDateTime(record.create_date) || "-"}</Typography.Text>
             </div>
           </div>
@@ -828,7 +814,7 @@ export default function AdminLightningCurrentsPage() {
                   type="text"
                   size="small"
                   aria-label={t("详情")}
-                  icon={<EyeOutlined />}
+                  icon={<LpToolIcon name="eye" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openDetail(record);
@@ -841,7 +827,7 @@ export default function AdminLightningCurrentsPage() {
                     type="text"
                     size="small"
                     aria-label={t("回填")}
-                    icon={<SendOutlined />}
+                    icon={<LpToolIcon name="send" size={14} />}
                     onClick={(event) => {
                       event.stopPropagation();
                       openBackfillHistory(record);
@@ -920,7 +906,7 @@ export default function AdminLightningCurrentsPage() {
                     type="text"
                     size="small"
                     aria-label={t("更多操作")}
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </AntTooltip>
@@ -1142,7 +1128,7 @@ export default function AdminLightningCurrentsPage() {
                       />
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                      <Button htmlType="button" icon={<SearchOutlined />} onClick={handleSearch} className="admin-search-btn" loading={recordsQuery.isFetching}>
+                      <Button htmlType="button" icon={<LpToolIcon name="search" size={14} />} onClick={handleSearch} className="admin-search-btn" loading={recordsQuery.isFetching}>
                         {t("查询")}
                       </Button>
                     </Form.Item>
@@ -1151,8 +1137,8 @@ export default function AdminLightningCurrentsPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>
@@ -1296,7 +1282,7 @@ export default function AdminLightningCurrentsPage() {
                       <Progress percent={uploadProgress} size="small" style={{ marginTop: 8 }} />
                     ) : tempFileId ? (
                       <Typography.Text type="success">
-                        <CheckCircleOutlined /> {t("上传完成，可以确认导入")}
+                        <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以确认导入")}
                       </Typography.Text>
                     ) : uploadError ? (
                       <Typography.Text type="danger">{t("格式校验未通过，请更换文件")}</Typography.Text>
@@ -1306,7 +1292,7 @@ export default function AdminLightningCurrentsPage() {
                   </>
                 ) : (
                   <>
-                    <InboxOutlined style={{ fontSize: 40, color: "#999" }} />
+                    <LpToolIcon name="data-import" size={40} className="[color:#999]" />
                     <p className="ant-upload-hint" style={{ color: "#999", marginTop: 8 }}>
                       {t("点击或拖拽文件到此区域上传")}
                     </p>
@@ -1516,7 +1502,7 @@ function AmplitudeDetailView({
             <span>
               {t("峰值电流(kA)")}{" "}
               <AntTooltip title={t("波形序列中绝对值最大的电流值（kA），代表该次雷击的最强瞬间。是衡量雷击强度的核心指标。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>
@@ -1527,7 +1513,7 @@ function AmplitudeDetailView({
             <span>
               {t("波形分类")}{" "}
               <AntTooltip title={t("将实际波形的波前时间（T1）和半峰值时间（T2）与 IEC 标准波形模板匹配，归入最接近的分类：10/350（T1=10μs, T2=350μs，典型直击雷波形）、8/20（T1=8μs, T2=20μs，典型感应雷/测试波形）、1.2/50（T1=1.2μs, T2=50μs，典型操作冲击波形）。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>
@@ -1537,7 +1523,7 @@ function AmplitudeDetailView({
             <span>
               {t("极性")}{" "}
               <AntTooltip title={t("雷电流的主导方向。自然界约 90% 为负极性雷击，正极性雷击虽少但峰值更大、危害更强。正极性：正峰值大于负峰值；负极性：负峰值大于正峰值；混合：正负峰值相近。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>
@@ -1547,7 +1533,7 @@ function AmplitudeDetailView({
             <span>
               {t("波前时间 T1(us)")}{" "}
               <AntTooltip title={t("电流从峰值的 10% 上升到 90% 所需时间的 1.25 倍（μs），反映雷电流上升的陡度。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>
@@ -1557,7 +1543,7 @@ function AmplitudeDetailView({
             <span>
               {t("半峰值时间 T2(us)")}{" "}
               <AntTooltip title={t("从虚拟零点到电流下降到峰值 50% 的时间（μs），反映脉冲宽度。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>
@@ -1567,7 +1553,7 @@ function AmplitudeDetailView({
             <span>
               {t("陡度(kA/us)")}{" "}
               <AntTooltip title={t("波形中电流变化率的最大值（kA/μs），影响感应过电压的大小。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>
@@ -1577,7 +1563,7 @@ function AmplitudeDetailView({
             <span>
               {t("I²t 作用积分(J/Ω)")}{" "}
               <AntTooltip title={t("电流平方对时间的积分（J/Ω），衡量雷电流的热效应能量。")}>
-                <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                <LpToolIcon name="question" size={12} className="[color:#999]" />
               </AntTooltip>
             </span>
           }>

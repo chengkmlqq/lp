@@ -1,8 +1,10 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
-import { CheckOutlined, CopyOutlined } from "@ant-design/icons";
+import { CheckOutlined } from "@ant-design/icons";
 import { splitCitedDocumentTitles, type WikiDocRef } from "@/lib/wiki-links";
 
 interface Props {
@@ -84,7 +86,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
       <div className="ai-chat-code-bar">
         <span className="ai-chat-code-lang">{lang || "text"}</span>
         <button type="button" className="ai-chat-code-copy" onClick={copy} title="复制代码">
-          {copied ? <CheckOutlined /> : <CopyOutlined />}
+          {copied ? <CheckOutlined /> : <LpToolIcon name="copy" size={14} />}
           <span>{copied ? "已复制" : "复制"}</span>
         </button>
       </div>

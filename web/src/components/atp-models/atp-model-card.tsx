@@ -1,15 +1,11 @@
 "use client";
 
 import { Button, Dropdown, Modal, Progress, Space, Tag, Tooltip } from "antd";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
 import { Card } from "@/components/ui-antd";
 import {
   ClusterOutlined,
-  DeleteOutlined,
   DisconnectOutlined,
-  EditOutlined,
-  EyeOutlined,
-  MoreOutlined,
-  SendOutlined,
 } from "@ant-design/icons";
 import { useCallback } from "react";
 import type { ReactNode } from "react";
@@ -180,7 +176,7 @@ export function AtpModelCard({
         key: "publish",
         // 变更/下线版本再发布即「重新上线」，文案区分开，避免看成新建发布
         label: publishState === "new" ? t("发布") : t("重新发布"),
-        icon: <SendOutlined />,
+        icon: <LpToolIcon name="send" size={14} />,
         tooltip:
           publishState === "changed"
             ? t("重新发布变更版本（发布后成为生效版本）")
@@ -195,7 +191,7 @@ export function AtpModelCard({
   actions.push({
     key: "detail",
     label: t("详情"),
-    icon: <EyeOutlined />,
+    icon: <LpToolIcon name="eye" size={14} />,
     tooltip: t("详情"),
     run: handleView,
   });
@@ -203,14 +199,14 @@ export function AtpModelCard({
     actions.push({
       key: "edit",
       label: t("编辑"),
-      icon: <EditOutlined />,
+      icon: <LpToolIcon name="edit" size={14} />,
       tooltip: t("编辑"),
       run: handleEdit,
     });
     actions.push({
       key: "delete",
       label: t("删除"),
-      icon: <DeleteOutlined />,
+      icon: <LpToolIcon name="delete" size={14} />,
       tooltip: t("删除"),
       danger: true,
       disabled: rowBusy,
@@ -274,7 +270,10 @@ export function AtpModelCard({
               style={{ flex: "0 0 auto" }}
               title={`${t("版本")} ${asset.version || "-"}`}
             >
-              {t("版本")} {asset.version || "-"}
+              <span className="vm-opt-label" style={{ gap: 4 }}>
+                <LpToolIcon name="version-tag" size={12} />
+                <span className="vm-opt-label-text">{t("版本")} {asset.version || "-"}</span>
+              </span>
             </Tag>
             {/* 左下角展示发布时打的标签（2026-11-10 起） */}
             {visibleTags.map((tag) => (
@@ -332,7 +331,7 @@ export function AtpModelCard({
                     type="text"
                     size="small"
                     aria-label={t("更多操作")}
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>

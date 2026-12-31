@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -19,7 +21,7 @@ import {
   Typography,
   type TableColumnsType,
 } from "antd";
-import { SearchOutlined } from "@ant-design/icons";
+
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -749,7 +751,7 @@ export default function AdminScheduledTasksPage() {
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                       <Button
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleSearch}
                         className="admin-search-btn" loading={listQuery.isFetching}
                       >

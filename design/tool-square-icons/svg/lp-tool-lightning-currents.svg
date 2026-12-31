@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="雷电流">
+  <title>LP 工具广场 · 雷电流</title>
+  <g id="lp-tool/lightning-currents" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.9 3.5 L10.9 9.5 H13.9 L11.3 15.4"/>
+    <path d="M3 17.5 H21"/>
+    <path d="M18.4 15.2 L20.9 17.5 L18.4 19.8" stroke="#3261CE"/>
+  </g>
+</svg>

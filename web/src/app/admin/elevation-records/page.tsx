@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import type { CSSProperties, ReactNode } from "react";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -26,20 +29,9 @@ import {
   Upload,
 } from "antd";
 import {
-  AppstoreOutlined,
-  CheckCircleOutlined,
   DatabaseOutlined,
-  DeleteOutlined,
-  EditOutlined,
   FileOutlined,
-  FileTextOutlined,
   HistoryOutlined,
-  InboxOutlined,
-  MoreOutlined,
-  NumberOutlined,
-  SearchOutlined,
-  SendOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 
@@ -880,7 +872,7 @@ export default function ElevationRecordsPage() {
               {
                 key: "delete",
                 label: t("删除"),
-                icon: <DeleteOutlined />,
+                icon: <LpToolIcon name="delete" size={14} />,
                 danger: true,
                 disabled: rowBusy,
                 onClick: () => {
@@ -933,7 +925,7 @@ export default function ElevationRecordsPage() {
 
           <div className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center gap-2">
-              <FileTextOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="documents" size={14} className="text-xs text-gray-500" />
               <Typography.Text type="secondary" className="text-xs">{t("格式：")}</Typography.Text>
               <Tag color="blue" className="text-xs">{record.file_format.toUpperCase()}</Tag>
             </div>
@@ -942,11 +934,11 @@ export default function ElevationRecordsPage() {
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("大小：")}{formatFileSize(record.file_size)}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <AppstoreOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="card-view" size={14} className="text-xs text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("分辨率")}：{record.resolution_m ? `${record.resolution_m.toFixed(1)} m` : "-"}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <NumberOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="sample-count" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs min-w-0 truncate">{t("样本数：")}{record.sample_count.toLocaleString()}</Typography.Text>
             </div>
           </div>
@@ -962,7 +954,7 @@ export default function ElevationRecordsPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<EditOutlined />}
+                  icon={<LpToolIcon name="edit" size={14} />}
                   disabled={rowBusy}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -974,7 +966,7 @@ export default function ElevationRecordsPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<SendOutlined />}
+                  icon={<LpToolIcon name="send" size={14} />}
                   disabled={rowBusy}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -998,7 +990,7 @@ export default function ElevationRecordsPage() {
                     {
                       key: "delete",
                       label: t("删除"),
-                      icon: <DeleteOutlined />,
+                      icon: <LpToolIcon name="delete" size={14} />,
                       danger: true,
                       disabled: rowBusy,
                       onClick: (info) => {
@@ -1021,7 +1013,7 @@ export default function ElevationRecordsPage() {
                     type="text"
                     size="small"
                     disabled={rowBusy}
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>
@@ -1044,7 +1036,7 @@ export default function ElevationRecordsPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           canManage ? (
-            <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalOpen(true)}>
+            <Button type="primary" icon={<LpToolIcon name="data-export" size={14} />} onClick={() => setUploadModalOpen(true)}>
               {t("导入")}
             </Button>
           ) : null
@@ -1075,7 +1067,7 @@ export default function ElevationRecordsPage() {
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                       <Button
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={() => {
                           setSearchKeyword(keywordInput);
                           setPagination((prev) => ({ ...prev, current: 1 }));
@@ -1094,8 +1086,8 @@ export default function ElevationRecordsPage() {
                       setPagination((prev) => ({ ...prev, current: 1 }));
                     }}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>
@@ -1236,7 +1228,7 @@ export default function ElevationRecordsPage() {
                     <Progress percent={uploadProgress} size="small" style={{ marginTop: 8 }} />
                   ) : tempFileId ? (
                     <Typography.Text type="success">
-                      <CheckCircleOutlined /> {t("上传完成，可以确认提交")}
+                      <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以确认提交")}
                     </Typography.Text>
                   ) : (
                     <Typography.Text type="warning">{t("上传中…")}</Typography.Text>
@@ -1244,7 +1236,7 @@ export default function ElevationRecordsPage() {
                 </>
               ) : (
                 <>
-                  <InboxOutlined style={{ fontSize: 40, color: "#999" }} />
+                  <LpToolIcon name="data-import" size={40} className="[color:#999]" />
                   <p className="ant-upload-hint" style={{ color: "#999", marginTop: 8 }}>
                     {t("点击或拖拽文件到此区域上传")}
                   </p>

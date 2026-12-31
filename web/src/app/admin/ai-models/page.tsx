@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   App,
@@ -19,11 +21,6 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import {
   ApiOutlined,
-  CopyOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  PlusOutlined,
-  ReloadOutlined,
   StarOutlined,
 } from "@ant-design/icons";
 
@@ -389,7 +386,7 @@ export default function AiModelsPage() {
               <Button
                 type="text"
                 size="small"
-                icon={<CopyOutlined />}
+                icon={<LpToolIcon name="copy" size={14} />}
                 onClick={async () => {
                   try {
                     await apiCopyModel(m.id);
@@ -402,14 +399,14 @@ export default function AiModelsPage() {
               />
             </Tooltip>
             <Tooltip title="编辑">
-              <Button type="text" size="small" icon={<EditOutlined />} onClick={() => openEdit(m)} />
+              <Button type="text" size="small" icon={<LpToolIcon name="edit" size={14} />} onClick={() => openEdit(m)} />
             </Tooltip>
             <Tooltip title="删除">
               <Button
                 type="text"
                 size="small"
                 danger
-                icon={<DeleteOutlined />}
+                icon={<LpToolIcon name="delete" size={14} />}
                 onClick={() => {
                   Modal.confirm({
                     title: "删除模型",
@@ -458,10 +455,10 @@ export default function AiModelsPage() {
               ...Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label })),
             ]}
           />
-          <Button icon={<ReloadOutlined />} onClick={() => void load()}>
+          <Button icon={<LpToolIcon name="refresh" size={14} />} onClick={() => void load()}>
             刷新
           </Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreate}>
             新建模型
           </Button>
         </Space>

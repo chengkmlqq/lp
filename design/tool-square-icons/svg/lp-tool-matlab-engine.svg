@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="MATLAB 引擎">
+  <title>LP 工具广场 · MATLAB 引擎</title>
+  <g id="lp-tool/matlab-engine" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 4.5 H5.5 V19.5 H8"/>
+    <path d="M16 4.5 H18.5 V19.5 H16"/>
+    <path d="M8.3 13.5 C9.4 9.8 11 9.8 12 13.5 S14.6 17.2 15.7 13.5" stroke="#3261CE"/>
+  </g>
+</svg>

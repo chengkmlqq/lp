@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="链接">
+  <title>链接</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 7 L12.6 4.4 A3.6 3.6 0 0 1 17.8 9.6 L15.2 12.2"/>
+    <path d="M14 17 L11.4 19.6 A3.6 3.6 0 0 1 6.2 14.4 L8.8 11.8"/>
+    <path d="M9.4 14.6 L14.6 9.4" stroke="#3261CE"/>
+  </g>
+</svg>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -21,22 +23,15 @@ import {
   ArrowUpOutlined,
   BulbOutlined,
   CheckOutlined,
-  CopyOutlined,
-  DeleteOutlined,
   DislikeOutlined,
   DownOutlined,
-  EditOutlined,
   LikeOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   PaperClipOutlined,
   PictureOutlined,
-  PlusOutlined,
-  ReloadOutlined,
   RobotOutlined,
-  SearchOutlined,
   SettingOutlined,
-  StopOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -1178,7 +1173,7 @@ export default function AiChatPage() {
       {!siderCollapsed && (
         <aside className="ai-chat-sider">
           <div className="ai-chat-sider-head">
-            <Button type="primary" icon={<PlusOutlined />} block onClick={() => void newSession()}>
+            <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} block onClick={() => void newSession()}>
               {t("新建对话")}
             </Button>
             <Tooltip title={t("收起侧边栏")}>
@@ -1192,7 +1187,7 @@ export default function AiChatPage() {
           <div className="ai-chat-sider-search">
             <Input
               allowClear
-              prefix={<SearchOutlined />}
+              prefix={<LpToolIcon name="search" size={14} />}
               placeholder={t("搜索历史消息")}
               value={searchKeyword}
               onChange={(e) => setSearchKeyword(e.target.value)}
@@ -1251,7 +1246,7 @@ export default function AiChatPage() {
                         items: [
                           {
                             key: "rename",
-                            icon: <EditOutlined />,
+                            icon: <LpToolIcon name="edit" size={14} />,
                             label: t("重命名"),
                             onClick: () => {
                               setRenameTarget(s);
@@ -1266,7 +1261,7 @@ export default function AiChatPage() {
                           {
                             key: "delete",
                             danger: true,
-                            icon: <DeleteOutlined />,
+                            icon: <LpToolIcon name="delete" size={14} />,
                             label: t("删除"),
                             onClick: () => void deleteSession(s.id),
                           },
@@ -1425,7 +1420,7 @@ export default function AiChatPage() {
                             <span>{m.errorText || "回答生成失败"}</span>
                             <Button
                               size="small"
-                              icon={<ReloadOutlined />}
+                              icon={<LpToolIcon name="refresh" size={14} />}
                               onClick={() => regenerate(msgs, idx)}
                             >
                               重试
@@ -1444,7 +1439,7 @@ export default function AiChatPage() {
                               <Button
                                 type="text"
                                 size="small"
-                                icon={copiedId === m.id ? <CheckOutlined /> : <CopyOutlined />}
+                                icon={copiedId === m.id ? <CheckOutlined /> : <LpToolIcon name="copy" size={14} />}
                                 onClick={() => void copyMessage(m)}
                               />
                             </Tooltip>
@@ -1470,7 +1465,7 @@ export default function AiChatPage() {
                               <Button
                                 type="text"
                                 size="small"
-                                icon={<ReloadOutlined />}
+                                icon={<LpToolIcon name="refresh" size={14} />}
                                 onClick={() => regenerate(msgs, idx)}
                               />
                             </Tooltip>
@@ -1478,7 +1473,7 @@ export default function AiChatPage() {
                               <Button
                                 type="text"
                                 size="small"
-                                icon={<DeleteOutlined />}
+                                icon={<LpToolIcon name="delete" size={14} />}
                                 onClick={() => void deleteMessage(m)}
                               />
                             </Tooltip>
@@ -1560,7 +1555,7 @@ export default function AiChatPage() {
                 </Upload>
               </div>
               {streaming ? (
-                <Button danger icon={<StopOutlined />} onClick={stopGenerating}>
+                <Button danger icon={<LpToolIcon name="stop" size={14} />} onClick={stopGenerating}>
                   停止
                 </Button>
               ) : (

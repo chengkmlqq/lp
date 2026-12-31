@@ -1,15 +1,13 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { Badge, Button, Dropdown, Empty, Progress, Space, Tag, Tooltip, Typography } from "antd";
 import {
   ApartmentOutlined,
   BarChartOutlined,
   ClockCircleOutlined,
-  DeleteOutlined,
   DeploymentUnitOutlined,
-  FileTextOutlined,
-  MoreOutlined,
-  StopOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import type { ReactNode } from "react";
@@ -113,7 +111,7 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
           actions.push({
             key: "log",
             tooltip: t("查看日志"),
-            icon: <FileTextOutlined />,
+            icon: <LpToolIcon name="documents" size={14} />,
             disabled: !job.task_id,
             onClick: (event) => {
               event.stopPropagation();
@@ -125,7 +123,7 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
           actions.push({
             key: "cancel",
             tooltip: t("取消任务"),
-            icon: <StopOutlined />,
+            icon: <LpToolIcon name="stop" size={14} />,
             onClick: (event) => {
               event.stopPropagation();
               onCancelJob(job);
@@ -135,7 +133,7 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
         actions.push({
           key: "delete",
           tooltip: t("删除"),
-          icon: <DeleteOutlined />,
+          icon: <LpToolIcon name="delete" size={14} />,
           danger: true,
           disabled: isJobLocked(job),
           onClick: (event) => {
@@ -271,7 +269,7 @@ export function JobCardList({ jobs, onDeleteJob, onCancelJob, canReadLogs, onOpe
                         <Button
                           type="text"
                           size="small"
-                          icon={<MoreOutlined />}
+                          icon={<LpToolIcon name="more" size={14} />}
                           onClick={(event) => {
                             event.stopPropagation();
                           }}

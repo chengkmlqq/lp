@@ -1,9 +1,11 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, Col, Empty, Form, Input, Row, Select, Space, Spin, Table, Tag, Typography, type CardProps } from "antd";
-import { SearchOutlined } from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 import type { CSSProperties, ComponentType, RefAttributes } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -473,7 +475,7 @@ export default function AdminSyslogPage() {
         <Form.Item style={{ marginBottom: 0 }}>
           <Button
             htmlType="button"
-            icon={<SearchOutlined />}
+            icon={<LpToolIcon name="search" size={14} />}
             onClick={handleSearch}
             className="admin-search-btn" loading={logsQuery.isFetching}
           >

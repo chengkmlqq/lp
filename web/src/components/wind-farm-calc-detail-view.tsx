@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -19,8 +21,6 @@ import {
 } from "antd";
 import {
   CalculatorOutlined,
-  QuestionCircleOutlined,
-  ReloadOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -56,7 +56,7 @@ function columnTitle(label: string, tip: string) {
     <span className="inline-flex items-center gap-1">
       {label}
       <Tooltip title={tip}>
-        <QuestionCircleOutlined className="text-gray-400" />
+        <LpToolIcon name="question" size={14} className="text-gray-400" />
       </Tooltip>
     </span>
   );
@@ -329,7 +329,7 @@ export function WindFarmCalcDetailView({ jobId }: { jobId: string }) {
         }
         actions={
           completed ? null : (
-            <Button size="small" type="primary" icon={<ReloadOutlined />} onClick={() => void detailQuery.refetch()}>
+            <Button size="small" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={() => void detailQuery.refetch()}>
               {t("刷新")}
             </Button>
           )

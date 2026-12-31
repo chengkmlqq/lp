@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * 基础数据包「导出」页（交付人员用）。
  *
@@ -23,7 +25,7 @@ import {
   type ReactNode,
 } from "react";
 import { Alert, App, Button, Checkbox, Form, Modal, Select, Typography } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
+
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
@@ -286,7 +288,7 @@ export default function PlatformDataExportPage() {
         onChange={setActiveTabKey}
         onEdit={handleTabsEdit}
         tabBarExtraContent={
-          <Button type="primary" icon={<DownloadOutlined />} onClick={openExportModal}>
+          <Button type="primary" icon={<LpToolIcon name="data-import" size={14} />} onClick={openExportModal}>
             {t("导出数据包")}
           </Button>
         }

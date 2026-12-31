@@ -1,8 +1,10 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { Fragment, type ReactNode } from "react";
 import { Button, Dropdown, Space } from "antd";
-import { MoreOutlined } from "@ant-design/icons";
+
 
 import { ModoPagination } from "@/components/biz/modo-pagination";
 
@@ -228,7 +230,7 @@ export function WindDetailMoreActions({
         })),
       }}
     >
-      <Button size="small" icon={<MoreOutlined />}>
+      <Button size="small" icon={<LpToolIcon name="more" size={14} />}>
         {label}
       </Button>
     </Dropdown>

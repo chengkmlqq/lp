@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import type { ComponentType, ReactNode } from "react";
 
 // ──────────────────────────────────────────────
@@ -9,15 +11,8 @@ import type { ComponentType, ReactNode } from "react";
 
 // 通用/UI 图标
 import {
-  AppstoreOutlined,
-  LogoutOutlined,
-  MenuFoldOutlined,
-  MenuOutlined,
-  MenuUnfoldOutlined,
-  MoonOutlined,
-  SunOutlined,
-  SyncOutlined,
   UserOutlined,
+  AppstoreOutlined,
 } from "@ant-design/icons";
 
 // 数据与表格
@@ -265,7 +260,7 @@ function resolveMenuIcon(iconName: string | null, fallback?: ReactNode): ReactNo
     const IconComponent = MENU_ICON_COMPONENTS[key] as ComponentType<Record<string, unknown>>;
     return <IconComponent />;
   }
-  return fallback ?? <AppstoreOutlined />;
+  return fallback ?? <LpToolIcon name="card-view" size={14} />;
 }
 
 export { MENU_ICON_COMPONENTS, resolveMenuIcon };

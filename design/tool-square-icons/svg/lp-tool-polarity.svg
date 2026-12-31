@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="极性">
+  <title>极性（正/负）</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4 V9 M9.5 6.5 H14.5" stroke="#3261CE"/>
+    <path d="M9.5 17.5 H14.5"/>
+  </g>
+</svg>

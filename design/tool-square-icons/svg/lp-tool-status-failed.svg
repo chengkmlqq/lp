@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="失败">
+  <title>失败</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="8.5"/>
+    <path d="M9.2 9.2 L14.8 14.8 M14.8 9.2 L9.2 14.8" stroke="#3261CE"/>
+  </g>
+</svg>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 // ATP 参数模板管理页（2026-12-18 版式重做）。
 //
 // 业务模型是一棵继承树：全局参数模板 → 电压组 → 塔型节点 → 细分模板
@@ -39,15 +41,10 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import type { DataNode } from "antd/es/tree";
 import {
-  DeleteOutlined,
-  EditOutlined,
   ExperimentOutlined,
   FolderFilled,
   FunctionOutlined,
   GlobalOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
 } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
@@ -767,9 +764,9 @@ export default function AtpParamTemplatesPage() {
 
   const moreActions: MenuProps["items"] = detailReady && detail && canManage
     ? [
-        { key: "derive", label: t("新建细分"), icon: <PlusOutlined />, onClick: () => { setEditingForChild(true); void deriveChild(); } },
+        { key: "derive", label: t("新建细分"), icon: <LpToolIcon name="plus" size={14} />, onClick: () => { setEditingForChild(true); void deriveChild(); } },
         { key: "toggle", label: detail.enabled ? t("停用") : t("启用"), onClick: () => void disableTemplate() },
-        { key: "delete", label: t("删除"), icon: <DeleteOutlined />, danger: true, onClick: () => void removeTemplate() },
+        { key: "delete", label: t("删除"), icon: <LpToolIcon name="delete" size={14} />, danger: true, onClick: () => void removeTemplate() },
       ]
     : undefined;
 
@@ -818,7 +815,7 @@ export default function AtpParamTemplatesPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           canManage ? (
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+            <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={() => openCreate()}>
               {t("新建模板")}
             </Button>
           ) : null
@@ -844,7 +841,7 @@ export default function AtpParamTemplatesPage() {
                         <Input
                           className="admin-atp-models-search-input"
                           placeholder={t("搜索模板名称/塔型/电压/场景")}
-                          prefix={<SearchOutlined />}
+                          prefix={<LpToolIcon name="search" size={14} />}
                           value={treeKeyword}
                           onChange={(event) => setTreeKeyword(event.target.value)}
                           allowClear
@@ -886,7 +883,7 @@ export default function AtpParamTemplatesPage() {
                           description={t("从左侧选择一个模板节点查看槽位定义")}
                         >
                           {canManage ? (
-                            <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+                            <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={() => openCreate()}>
                               {t("新建模板")}
                             </Button>
                           ) : null}
@@ -928,7 +925,7 @@ export default function AtpParamTemplatesPage() {
                             {detailReady ? (
                               <>
                                 {canManage ? (
-                                  <Button icon={<EditOutlined />} onClick={() => openEditor()}>
+                                  <Button icon={<LpToolIcon name="edit" size={14} />} onClick={() => openEditor()}>
                                     {t("编辑")}
                                   </Button>
                                 ) : null}
@@ -937,12 +934,12 @@ export default function AtpParamTemplatesPage() {
                                 </Button>
                                 {canManage && moreActions?.length ? (
                                   <Dropdown menu={{ items: moreActions }} trigger={["click"]}>
-                                    <Button icon={<MoreOutlined />} aria-label={t("更多操作")} />
+                                    <Button icon={<LpToolIcon name="more" size={14} />} aria-label={t("更多操作")} />
                                   </Dropdown>
                                 ) : null}
                               </>
                             ) : canManage && !selectedNode.rule_id ? (
-                              <Button type="primary" icon={<PlusOutlined />} onClick={() => openCreate()}>
+                              <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={() => openCreate()}>
                                 {t("新建模板")}
                               </Button>
                             ) : null}
@@ -1335,7 +1332,7 @@ export default function AtpParamTemplatesPage() {
             <Space>
               <Button
                 size="small"
-                icon={<PlusOutlined />}
+                icon={<LpToolIcon name="plus" size={14} />}
                 onClick={() =>
                   setSlotRows((rows) => [...rows, { key: `new-${rows.length}-${Date.now()}`, slot: "", expr: "", fmt: 2, enabled: true }])
                 }

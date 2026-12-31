@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,7 +25,7 @@ import {
   type CardProps,
   type MenuProps,
 } from "antd";
-import { DeleteOutlined, EditOutlined, KeyOutlined, MoreOutlined, QuestionCircleOutlined, SearchOutlined } from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 import type { CSSProperties, ComponentType, RefAttributes } from "react";
 
@@ -637,7 +639,7 @@ export default function AdminRolesPage() {
               <Button
                 type="link"
                 size="small"
-                icon={<KeyOutlined />}
+                icon={<LpToolIcon name="key" size={14} />}
                 disabled={rowBusy}
                 onClick={() => startEditPermissions(role)}
               >
@@ -654,7 +656,7 @@ export default function AdminRolesPage() {
                   {
                     key: "delete",
                     label: t("删除"),
-                    icon: <DeleteOutlined />,
+                    icon: <LpToolIcon name="delete" size={14} />,
                     danger: true,
                     disabled: rowBusy,
                     onClick: () => {
@@ -783,7 +785,7 @@ export default function AdminRolesPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<EditOutlined />}
+                    icon={<LpToolIcon name="edit" size={14} />}
                     disabled={rowBusy}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -795,7 +797,7 @@ export default function AdminRolesPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<KeyOutlined />}
+                    icon={<LpToolIcon name="key" size={14} />}
                     disabled={rowBusy}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -808,7 +810,7 @@ export default function AdminRolesPage() {
                     <Button
                       type="text"
                       size="small"
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       disabled={rowBusy}
                       onClick={(event) => event.stopPropagation()}
                     />
@@ -967,7 +969,7 @@ export default function AdminRolesPage() {
                       </Form.Item>
                       <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                         <Button
-                          icon={<SearchOutlined />}
+                          icon={<LpToolIcon name="search" size={14} />}
                           onClick={handleSearch}
                           className="admin-search-btn" loading={rolesQuery.isFetching}
                         >
@@ -991,7 +993,7 @@ export default function AdminRolesPage() {
                       <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                         <Button
                           htmlType="button"
-                          icon={<SearchOutlined />}
+                          icon={<LpToolIcon name="search" size={14} />}
                           onClick={handleSearch}
                           className="admin-search-btn" loading={rolesQuery.isFetching}
                         >
@@ -1167,7 +1169,7 @@ export default function AdminRolesPage() {
                 <span>
                   {t("菜单权限")}{" "}
                   <Tooltip title={t("勾选菜单即授予该页面访问权限；页面下的操作按钮权限随菜单自动授予，无需单独配置。")}>
-                    <QuestionCircleOutlined style={{ color: "#999", fontSize: "12px" }} />
+                    <LpToolIcon name="question" size={12} className="[color:#999]" />
                   </Tooltip>
                 </span>
               }

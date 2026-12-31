@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="故障分析">
+  <title>LP 工具广场 · 故障分析</title>
+  <g id="lp-tool/fault-analysis" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="10" cy="10.5" r="5.5"/>
+    <path d="M14.3 14.8 L19.3 19.8"/>
+    <path d="M6.6 12 C7.7 8.4 9.1 8.4 10.2 12 C11.3 15.6 12.7 15.6 13.8 12" stroke="#3261CE"/>
+  </g>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="ATP 电磁暂态仿真">
+  <title>LP 工具广场 · ATP 电磁暂态仿真</title>
+  <g id="lp-tool/atp-simulation" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 14 H6.5 L8.8 6.5"/>
+    <path d="M8.8 6.5 L11.5 18.5 L14 9.5 L15.8 14" stroke="#3261CE"/>
+    <path d="M15.8 14 H21"/>
+  </g>
+</svg>

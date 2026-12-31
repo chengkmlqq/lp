@@ -1,9 +1,11 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import React from "react";
 import { Button, Dropdown, Space } from "antd";
 import type { MenuProps } from "antd";
-import { MoreOutlined } from "@ant-design/icons";
+
 import { useI18n } from "@/lib/i18n";
 
 export interface ActionItem {
@@ -72,7 +74,7 @@ export const ModoActionGroup: React.FC<ModoActionGroupProps> = ({ actions = [], 
       ))}
       {secondaryActions.length > 0 && (
         <Dropdown menu={{ items: menuItems }} trigger={["click"]}>
-          <Button size="small" icon={<MoreOutlined />} aria-label={t("更多操作")} />
+          <Button size="small" icon={<LpToolIcon name="more" size={14} />} aria-label={t("更多操作")} />
         </Dropdown>
       )}
     </Space>

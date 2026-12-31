@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Descriptions, Empty, Space, Spin, Table, Tag, Typography } from "antd";
 import { Card as ThemeCard } from "@/components/ui-antd";
-import { ReloadOutlined, ScanOutlined } from "@ant-design/icons";
+import { ScanOutlined } from "@ant-design/icons";
 import { useState } from "react";
 
 import { useI18n } from "@/lib/i18n";

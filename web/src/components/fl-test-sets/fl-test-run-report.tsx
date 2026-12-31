@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * LP-271：测试集执行完成后的在线测试报告。
  *
@@ -20,7 +22,7 @@ import {
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { DownloadOutlined } from "@ant-design/icons";
+
 import { useQuery } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
 import { fetchWithAuth, readApiError } from "@/lib/api";
@@ -198,7 +200,7 @@ export function FlTestRunReportView({
             {t("测试集")}：{meta.set_name} · {t("生成时间")}：{formatDateTime(meta.generated_at)}
           </Typography.Text>
         </div>
-        <Button icon={<DownloadOutlined />} loading={exporting} onClick={handleExport}>
+        <Button icon={<LpToolIcon name="data-import" size={14} />} loading={exporting} onClick={handleExport}>
           {t("导出 HTML")}
         </Button>
       </div>

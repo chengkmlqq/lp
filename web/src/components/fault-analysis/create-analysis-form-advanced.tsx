@@ -1,6 +1,8 @@
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { App, Form, Input, Select, Button, FormInstance, Space, Steps, Alert, Table, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { FileTextOutlined, TableOutlined, LineChartOutlined, CameraOutlined, DownloadOutlined } from "@ant-design/icons";
+import { TableOutlined, LineChartOutlined, CameraOutlined } from "@ant-design/icons";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { CreateFaultAnalysisFormValues } from "./types";
@@ -522,7 +524,7 @@ export function CreateAnalysisFormAdvanced({ form, lines, linesLoading, onSubmit
 
           {/* 录波数据上传（置于第二步顶部）：上传 PDF 自动识别并直接回填下方故障信息字段 */}
           <div className="border border-[var(--gray-6)] rounded-lg p-4 flex flex-col items-center justify-center gap-3 bg-[var(--gray-2)] min-h-[160px]">
-            <FileTextOutlined className="text-4xl text-[var(--ant-color-primary)]" />
+            <LpToolIcon name="documents" size={14} className="text-4xl text-[var(--ant-color-primary)]" />
             <div className="text-center">
               <div className="font-semibold text-sm mb-1">{t("录波数据")}</div>
               <div className="text-xs text-gray-500 mb-3">{t("支持 .txt/.json/.csv/.pdf/.xlsx，上传后自动识别并回填下方故障信息")}</div>
@@ -534,7 +536,7 @@ export function CreateAnalysisFormAdvanced({ form, lines, linesLoading, onSubmit
                 buttonLabel={t("选择文件")}
                 previewKind="wave_data"
                 trailing={
-                  <Button size="small" icon={<DownloadOutlined />} onClick={handleDownloadWaveDataTemplate}>
+                  <Button size="small" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleDownloadWaveDataTemplate}>
                     {t("下载模板")}
                   </Button>
                 }
@@ -559,7 +561,7 @@ export function CreateAnalysisFormAdvanced({ form, lines, linesLoading, onSubmit
                       <span className="ml-1 text-[var(--orange-9)]">{t("（缺失")} {extractState.response.missing.length} {t("个）")}</span>
                     )}
                   </span>
-                  <Button size="small" icon={<DownloadOutlined />} onClick={() => handleDownloadExtracted(extractState.response)}>
+                  <Button size="small" icon={<LpToolIcon name="data-import" size={14} />} onClick={() => handleDownloadExtracted(extractState.response)}>
                     {t("下载 Excel")}
                   </Button>
                 </div>
@@ -798,7 +800,7 @@ export function CreateAnalysisFormAdvanced({ form, lines, linesLoading, onSubmit
                   buttonLabel={t("选择文件")}
                   previewKind="lightning_data"
                   trailing={
-                    <Button size="small" icon={<DownloadOutlined />} onClick={handleDownloadLightningTemplate}>
+                    <Button size="small" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleDownloadLightningTemplate}>
                       {t("下载模板")}
                     </Button>
                   }
@@ -820,7 +822,7 @@ export function CreateAnalysisFormAdvanced({ form, lines, linesLoading, onSubmit
                   previewKind="traveling_wave"
                   multiple
                   trailing={
-                    <Button size="small" icon={<DownloadOutlined />} onClick={handleDownloadWaveTemplate}>
+                    <Button size="small" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleDownloadWaveTemplate}>
                       {t("下载模板")}
                     </Button>
                   }
@@ -841,7 +843,7 @@ export function CreateAnalysisFormAdvanced({ form, lines, linesLoading, onSubmit
                   buttonLabel={t("选择文件")}
                   previewKind="optical_data"
                   trailing={
-                    <Button size="small" icon={<DownloadOutlined />} onClick={handleDownloadOpticalTemplate}>
+                    <Button size="small" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleDownloadOpticalTemplate}>
                       {t("下载模板")}
                     </Button>
                   }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="菜单管理">
+  <title>LP 工具广场 · 菜单管理</title>
+  <g id="lp-tool/menus" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3.5" y="4.5" width="17" height="15" rx="2"/>
+    <path d="M9.5 4.5 V19.5"/>
+    <path d="M5.8 8.2 H7.4"/>
+    <path d="M5.8 12 H7.4"/>
+    <path d="M12.5 8.2 H17.5"/>
+    <path d="M12.5 12 H15.5"/>
+    <path d="M5.8 15.8 H7.4 M12.5 15.8 H17.5" stroke="#3261CE"/>
+  </g>
+</svg>

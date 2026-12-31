@@ -1,12 +1,14 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 // 系统总览 —— 可配置仪表盘
 // 布局（卡片/排序/宽度/标题）按用户配置渲染（GET/PUT /api/v1/admin/overview/config）；
 // 数据来自 GET /api/v1/admin/overview。无配置时回落默认布局（资产统计 + 任务总览）。
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Col, Empty, Row, Space, Spin, Typography, message } from "antd";
-import { AppstoreOutlined, SettingOutlined } from "@ant-design/icons";
+import { SettingOutlined } from "@ant-design/icons";
 import { useState } from "react";
 
 import { useI18n } from "@/lib/i18n";
@@ -115,7 +117,7 @@ export default function AdminOverviewPage() {
       {contextHolder}
       <div className="modo-page-head">
         <span className="modo-page-title">
-          <AppstoreOutlined />
+          <LpToolIcon name="card-view" size={14} />
           {t("系统总览")}
         </span>
         <Button size="small" icon={<SettingOutlined />} onClick={() => setConfigOpen(true)}>

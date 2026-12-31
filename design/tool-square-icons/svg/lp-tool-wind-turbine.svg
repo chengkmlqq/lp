@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="风机计算">
+  <title>LP 工具广场 · 风机计算</title>
+  <g id="lp-tool/wind-turbine" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 12.8 V20.5"/>
+    <path d="M8.5 20.5 H15.5"/>
+    <path d="M12 9.2 L12 4"/>
+    <path d="M13.56 11.9 L18.06 14.5"/>
+    <path d="M10.44 11.9 L5.94 14.5"/>
+    <circle cx="12" cy="11" r="1.8" fill="#3261CE" stroke="none"/>
+  </g>
+</svg>

@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   Badge,
   Button,
@@ -26,12 +29,7 @@ import {
   type CardProps,
 } from "antd";
 import {
-  DeleteOutlined,
-  EditOutlined,
-  EyeOutlined,
-  PlusOutlined,
   FolderOutlined,
-  SearchOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type RefAttributes } from "react";
@@ -878,7 +876,7 @@ export default function AdminDocumentsPage() {
               <Button
                 type="text"
                 size="small"
-                icon={<EyeOutlined />}
+                icon={<LpToolIcon name="eye" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   handleViewDocument(doc);
@@ -890,7 +888,7 @@ export default function AdminDocumentsPage() {
                 type="text"
                 size="small"
                 disabled={rowBusy || !canManage}
-                icon={<EditOutlined />}
+                icon={<LpToolIcon name="edit" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   handleEditDocument(doc);
@@ -904,7 +902,7 @@ export default function AdminDocumentsPage() {
                 danger
                 disabled={rowBusy || !canManage}
                 loading={deleteLoading}
-                icon={<DeleteOutlined />}
+                icon={<LpToolIcon name="delete" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   Modal.confirm({
@@ -992,7 +990,7 @@ export default function AdminDocumentsPage() {
               </Button>
               <Button
                 type="primary"
-                icon={<PlusOutlined />}
+                icon={<LpToolIcon name="plus" size={14} />}
                 onClick={() => handleCreateDocument()}
               >
                 {t("新建文档")}
@@ -1021,7 +1019,7 @@ export default function AdminDocumentsPage() {
                   <Input
                     className="admin-documents-search-input"
                     placeholder={t("搜索章节...")}
-                    prefix={<SearchOutlined />}
+                    prefix={<LpToolIcon name="search" size={14} />}
                     value={treeFilterKeyword}
                     onChange={(e) => setTreeFilterKeyword(e.target.value)}
                     allowClear
@@ -1095,7 +1093,7 @@ export default function AdminDocumentsPage() {
                   <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                     <Button
                       htmlType="button"
-                      icon={<SearchOutlined />}
+                      icon={<LpToolIcon name="search" size={14} />}
                       onClick={() => {
                         setSearchKeyword(keywordInput);
                         setPagination((prev) => ({ ...prev, current: 1 }));
@@ -1115,8 +1113,8 @@ export default function AdminDocumentsPage() {
                       setPagination((prev) => ({ ...prev, current: 1 }));
                     }}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "table" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                     ]}
                   />
                 </div>
@@ -1156,7 +1154,7 @@ export default function AdminDocumentsPage() {
                   <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                     <Button
                       htmlType="button"
-                      icon={<SearchOutlined />}
+                      icon={<LpToolIcon name="search" size={14} />}
                       onClick={() => {
                         setSearchKeyword(keywordInput);
                         setPagination((prev) => ({ ...prev, current: 1 }));
@@ -1176,8 +1174,8 @@ export default function AdminDocumentsPage() {
                       setPagination((prev) => ({ ...prev, current: 1 }));
                     }}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "table" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                     ]}
                   />
                 </div>
@@ -1315,7 +1313,7 @@ export default function AdminDocumentsPage() {
           <Space>
             {canManage && viewDocument && (
               <Button
-                icon={<EditOutlined />}
+                icon={<LpToolIcon name="edit" size={14} />}
                 onClick={() => {
                   const doc = viewDocument;
                   closeViewDocument();

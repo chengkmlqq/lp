@@ -1,20 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  /* AntD base fallbacks - MODO Design System (2026-10-30 迁移自 kb_compilation) */
+  /* AntD base fallbacks - MODO Design System (2026-10-30 迁移自 kb_compilation)
+     2026-12-31 高级感配色：蓝灰中性色阶 + hairline 分层 */
   --ant-color-primary: #3261ce !important;
-  --ant-color-text: #242e43;
-  --ant-color-text-secondary: #79879c;
-  --ant-color-bg-layout: #eff4f9;
+  --ant-color-text: #1a2536;
+  --ant-color-text-secondary: #5b6b82;
+  --ant-color-bg-layout: #f5f7fa;
   --ant-color-bg-container: #ffffff;
-  --ant-color-fill-alter: #eff4f9;
-  --ant-color-border-secondary: #e3e9ef;
+  --ant-color-fill-alter: #f1f5fa;
+  --ant-color-border-secondary: #e7ecf3;
   --ant-border-radius: 2px;
   --ant-border-radius-lg: 8px;
   --ant-padding: 16px;
   --ant-padding-lg: 24px;
   --ant-margin-lg: 24px;
-  --ant-box-shadow-tertiary: 0 8px 20px 0 rgba(36, 46, 67, 0.1);
+  --ant-box-shadow-tertiary: 0 4px 12px 0 rgba(20, 33, 61, 0.08);
 
   /* LP-280: 双列导航宽度同源，sider 展开宽度 = rail + sub，避免硬编码再次漂移 */
   --kb-nav-rail-width: 116px;
@@ -22,16 +23,16 @@
 
   /* Legacy semantic vars (overridden by Theme token bridge at runtime) */
   --color-panel-solid: #ffffff;
-  --border: #e3e9ef;
+  --border: #e7ecf3;
 
   --gray-1: #ffffff;
-  --gray-2: #eff4f9;
-  --gray-6: #e3e9ef;
-  --gray-10: #95a6ba;
-  --gray-11: #79879c;
-  --gray-12: #242e43;
-  --gray-a2: rgba(36, 46, 67, 0.04);
-  --gray-a3: rgba(36, 46, 67, 0.08);
+  --gray-2: #f1f5fa;
+  --gray-6: #e7ecf3;
+  --gray-10: #93a1b5;
+  --gray-11: #5b6b82;
+  --gray-12: #1a2536;
+  --gray-a2: rgba(26, 37, 54, 0.04);
+  --gray-a3: rgba(26, 37, 54, 0.08);
 
   --accent-6: #97b9eb;
   --accent-7: #739ce2;
@@ -65,8 +66,8 @@
   --orange-a3: rgba(245, 166, 35, 0.18);
   --amber-11: #cb7f16;
 
-  --fquiz-scrollbar-thumb: rgba(36, 46, 67, 0.18);
-  --fquiz-scrollbar-thumb-hover: rgba(36, 46, 67, 0.3);
+  --fquiz-scrollbar-thumb: rgba(26, 37, 54, 0.18);
+  --fquiz-scrollbar-thumb-hover: rgba(26, 37, 54, 0.3);
 
   /* Theme semantic bridge vars (for pages/components avoid hard-coded colors) */
   --fquiz-theme-bg-layout: var(--ant-color-bg-layout);
@@ -88,9 +89,16 @@
   --fquiz-theme-shell-header-bg: var(--fquiz-theme-bg-elevated);
   --fquiz-theme-shell-sider-bg: var(--fquiz-theme-bg-elevated);
 
-  --fquiz-theme-shadow-card: 0 2px 5px 0 rgba(36, 46, 67, 0.1);
-  --fquiz-theme-shadow-soft: 0 2px 5px 0 rgba(36, 46, 67, 0.1);
-  --fquiz-table-border-color: #e3e9ef;
+  --fquiz-theme-shadow-card: 0 1px 2px 0 rgba(20, 33, 61, 0.05);
+  --fquiz-theme-shadow-soft: 0 1px 2px 0 rgba(20, 33, 61, 0.05);
+  --fquiz-table-border-color: #e7ecf3;
+
+  /* 2026-12-31 高级感配色：深墨侧栏 + hairline 分层 */
+  --premium-sider-bg: #0d1b30;
+  --premium-sider-sub-bg: #0a1626;
+  --premium-sider-active-bg: #16294a;
+  --premium-sider-text: rgba(255, 255, 255, 0.72);
+  --premium-sider-text-active: #7aa7f5;
 }
 
 /* ============================================================
@@ -104,15 +112,15 @@ body {
     Helvetica, Arial, sans-serif;
   font-size: 12px;
   line-height: 1.5;
-  color: #242e43;
+  color: #1a2536;
   -webkit-font-smoothing: antialiased;
 }
 
-/* 卡片：去边框 + 6px 圆角 + Tier1 阴影 */
+/* 卡片：hairline 描边 + 8px 圆角 + 轻阴影（2026-12-31 高级感分层） */
 .ant-card {
   border: none !important;
-  border-radius: 6px !important;
-  box-shadow: 0 2px 5px 0 rgba(36, 46, 67, 0.1);
+  border-radius: 8px !important;
+  box-shadow: 0 1px 2px 0 rgba(20, 33, 61, 0.05);
 }
 
 /* 按钮零阴影 */
@@ -9343,4 +9351,220 @@ h5.ant-typography,
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+}
+
+/* ═══════════════════════════════════════════════════════════
+ * 2026-12-31 高级感配色覆盖层（Premium Color Layer）
+ * 四法则：蓝灰中性 / hairline 代阴影 / 品牌蓝只做焦点 / 状态色浅底
+ * 本层统一后置于文件末尾，覆盖上方 MODO 基线的硬编码旧值
+ * ═══════════════════════════════════════════════════════════ */
+
+/* 内容区底色：#f5f7fa 与白卡拉开明度层次 */
+.admin-design-content {
+  background: #f1f4f8;
+}
+
+/* 白卡容器：hairline 描边代替重阴影 */
+.modo-page-card,
+.modo-page-tabs {
+  border: 1px solid #e7ecf3;
+  box-shadow: 0 1px 2px 0 rgba(20, 33, 61, 0.04);
+}
+
+/* 数字排版：全站等宽数字，统计/表格数字对齐有重心 */
+.admin-design-shell,
+.ant-table,
+.ant-statistic,
+.ant-card {
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 深墨蓝侧栏（全站最大的一块高级感色域）—— */
+
+/* 第一列：一级菜单 rail */
+.kb-nav-rail {
+  background: var(--premium-sider-bg);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.kb-nav-rail::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.kb-nav-card {
+  background: transparent;
+  border-color: transparent;
+}
+.kb-nav-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.kb-nav-card-icon {
+  color: var(--premium-sider-text);
+}
+.kb-nav-card-label {
+  color: var(--premium-sider-text);
+}
+.kb-nav-card.is-active {
+  background: var(--premium-sider-active-bg);
+  border-color: rgba(122, 167, 245, 0.28);
+}
+.kb-nav-card.is-active::before {
+  background: #5b8def; /* 深底上用亮一档的品牌蓝，3px 竖条才看得清 */
+}
+.kb-nav-card.is-active .kb-nav-card-icon {
+  color: var(--premium-sider-text-active) !important;
+}
+.kb-nav-card.is-active .kb-nav-card-label {
+  color: #eaf2ff;
+}
+
+/* 第二列：子菜单列同步深墨 */
+.kb-nav-sub {
+  background: var(--premium-sider-sub-bg);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.kb-nav-sub::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+}
+.kb-nav-sub-title {
+  color: rgba(255, 255, 255, 0.42);
+}
+.kb-nav-sub-item {
+  color: rgba(255, 255, 255, 0.75);
+}
+.kb-nav-sub-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+.kb-nav-sub-item.is-active {
+  background: var(--premium-sider-active-bg);
+  color: #8fb6f7 !important;
+}
+
+/* 右下角折叠按钮：深底上改为半透明白描边胶囊 */
+.admin-design-sider-collapse {
+  background-color: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: none;
+  backdrop-filter: blur(4px);
+}
+.admin-design-sider-collapse:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+/* 顶栏：与深墨侧栏连成一体（深色驾驶舱 + 浅色内容区） */
+.admin-design-header {
+  background: var(--premium-sider-bg);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.admin-design-header-divider {
+  background: rgba(255, 255, 255, 0.18);
+}
+.admin-design-header-title {
+  color: #eaf2ff;
+}
+.admin-design-header-username {
+  color: rgba(255, 255, 255, 0.85);
+}
+.admin-design-header .ant-btn {
+  color: rgba(255, 255, 255, 0.78);
+}
+.admin-design-header .ant-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+.admin-design-header .lang-switcher.ant-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+.admin-design-header .ant-btn-text.ant-btn-icon-only {
+  color: rgba(255, 255, 255, 0.78);
+}
+.admin-design-header-user:hover .admin-design-header-username {
+  color: #ffffff;
+}
+
+/* ═══════════════════════════════════════════════════════════
+ * 2026-12-31 卡片精修层（Card Refinement Layer）
+ * 统一替代 LP-301 旧公式（26% 主色混边框 + 6% 主色淡蓝头 + 8px18px 重阴影）：
+ * 纯白卡 + hairline 描边 + 轻阴影；主色只点亮标题图标与 hover 描边
+ * ═══════════════════════════════════════════════════════════ */
+
+/* 卡片基线：纯白 + hairline + 轻阴影 + 8px 圆角 */
+.admin-design-content .ant-card {
+  /* 金属质感：顶部 10% 主色洗色渐隐 240px + 内顶白高光，缎面而非色块 */
+  background:
+    linear-gradient(180deg, rgba(50, 97, 206, 0.1) 0%, rgba(50, 97, 206, 0.03) 60%, rgba(50, 97, 206, 0) 240px),
+    linear-gradient(135deg, #f4f8fd 0%, #fdfefe 45%, #f0f6fc 100%) !important;
+  border: 1px solid #dbe4ef !important;
+  border-radius: 8px !important;
+  box-shadow:
+    0 1px 2px 0 rgba(20, 33, 61, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+  transition:
+    box-shadow 0.15s ease,
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* 头部去蓝调：白底 + hairline 分隔（覆盖 ant-card-head 与各页 *-card-title 头） */
+.admin-design-content .ant-card > .ant-card-head,
+.admin-design-content .ant-card [class*="-card-head"],
+.admin-design-content .ant-card [class*="-card-title"],
+.admin-design-content .ant-card [class*="-card-header"] {
+  /* 标题栏色带：与内容区拉开（实底，盖在卡片洗色之上） */
+  background: #dde8f5 !important;
+  border-bottom: 1px solid #c9d7ea !important;
+}
+
+/* 标题排版：加重、墨色；标题图标用品牌蓝点亮（唯一的主色点缀） */
+.admin-design-content .ant-card-head-title,
+.admin-design-content .ant-card [class*="-card-title"] {
+  color: #1a2536;
+  font-weight: 600;
+}
+.admin-design-content .ant-card-head-title > .anticon,
+.admin-design-content .ant-card [class*="-card-title"] > .anticon {
+  color: var(--modo-primary, #3261ce);
+}
+
+/* 底部操作条：hairline 分隔，图标弱灰 */
+.admin-design-content .ant-card-actions,
+.admin-design-content .ant-card [class*="-card-actions"] {
+  border-top: 1px solid #dfe7f1 !important;
+  background: transparent !important;
+}
+.admin-design-content .ant-card-actions > li {
+  border-inline-end-color: #eef2f7 !important;
+}
+.admin-design-content .ant-card [class*="-card-actions"] .anticon {
+  color: #5b6b82;
+}
+
+/* hover：轻抬升 + 品牌浅蓝描边，替代 antd 默认重阴影 */
+.admin-design-content .ant-card[class].ant-card-hoverable:hover {
+  border-color: #a9c6f2 !important;
+  box-shadow: 0 6px 16px 0 rgba(20, 33, 61, 0.1) !important;
+  transform: translateY(-2px);
+}
+
+/* 故障分析选中态保持品牌蓝描边（置于 hover 规则后，避免被基线覆盖） */
+.admin-design-content .admin-fault-analysis-card.selected {
+  border-color: var(--modo-primary, #3261ce) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════
+ * 2026-12-31 LP 图标 · 视图切换与卡片字段组合样式
+ * Segmented 选项 label / 卡片字段行：图标 + 文字垂直居中
+ * ═══════════════════════════════════════════════════════════ */
+.vm-opt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1;
+}
+.vm-opt-label-text {
+  line-height: inherit;
 }

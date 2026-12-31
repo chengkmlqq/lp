@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * 防雷测试集管理（测试集页「防雷测试」Tab）。
  *
@@ -9,6 +11,7 @@
  * 数据源：GET/POST/PATCH/DELETE /api/v1/fl-test-sets 系列接口。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { vmOptIcon } from "@/components/view-mode-option";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import {
   Alert,
@@ -33,13 +36,8 @@ import {
 } from "antd";
 import {
   ClockCircleOutlined,
-  DeleteOutlined,
-  EditOutlined,
   ExperimentOutlined,
-  FileTextOutlined,
   PlayCircleOutlined,
-  PlusOutlined,
-  SearchOutlined,
   SettingOutlined,
   UnorderedListOutlined,
 } from "@ant-design/icons";
@@ -454,14 +452,14 @@ export function FlTestSetTab() {
               {
                 key: "edit",
                 label: t("编辑"),
-                icon: <EditOutlined />,
+                icon: <LpToolIcon name="edit" size={14} />,
                 visible: canManage,
                 onClick: () => openEdit(row),
               },
               {
                 key: "delete",
                 label: t("删除"),
-                icon: <DeleteOutlined />,
+                icon: <LpToolIcon name="delete" size={14} />,
                 danger: true,
                 visible: canDelete,
                 onClick: () => confirmDelete(row),
@@ -507,7 +505,7 @@ export function FlTestSetTab() {
               </Button>
             ) : null}
             {canManage ? (
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+              <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreate}>
                 {t("新建测试集")}
               </Button>
             ) : null}
@@ -555,7 +553,7 @@ export function FlTestSetTab() {
                       <Button
                         type="primary"
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleSearch}
                         loading={setsQuery.isFetching}
                       >
@@ -567,8 +565,8 @@ export function FlTestSetTab() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>
@@ -590,7 +588,7 @@ export function FlTestSetTab() {
                       <Empty description={t("暂无测试集")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
                       <Space size={12}>
                         {canManage ? (
-                          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                          <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreate}>
                             {t("新建测试集")}
                           </Button>
                         ) : null}
@@ -895,7 +893,7 @@ function FlTestSetCard({
             )}
           </div>
           <div className="flex items-center gap-2">
-            <FileTextOutlined className="text-xs text-gray-500" />
+            <LpToolIcon name="documents" size={14} className="text-xs text-gray-500" />
             <Typography.Text type="secondary" className="text-xs truncate" title={set.description || undefined}>
               {t("描述")}：{set.description || "-"}
             </Typography.Text>
@@ -920,7 +918,7 @@ function FlTestSetCard({
                 <Button
                   type="text"
                   size="small"
-                  icon={<EditOutlined />}
+                  icon={<LpToolIcon name="edit" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     onEdit(set);
@@ -934,7 +932,7 @@ function FlTestSetCard({
                   type="text"
                   size="small"
                   danger
-                  icon={<DeleteOutlined />}
+                  icon={<LpToolIcon name="delete" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     onDelete(set);

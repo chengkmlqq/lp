@@ -1,5 +1,7 @@
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { Badge, Button, Dropdown, Progress, Space, Tag, Tooltip, Typography, type MenuProps } from "antd";
-import { ClockCircleOutlined, CheckCircleOutlined, CloseCircleOutlined, EyeOutlined, FileTextOutlined, DeploymentUnitOutlined, MoreOutlined } from "@ant-design/icons";
+import { ClockCircleOutlined, CheckCircleOutlined, CloseCircleOutlined, DeploymentUnitOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useI18n } from "@/lib/i18n";
 import { Card } from "@/components/ui-antd";
@@ -122,7 +124,7 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
                 type="text"
                 size="small"
                 aria-label={t("详情")}
-                icon={<EyeOutlined />}
+                icon={<LpToolIcon name="eye" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   onView?.();
@@ -135,7 +137,7 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
                   type="text"
                   size="small"
                   aria-label={t("分析日志")}
-                  icon={<FileTextOutlined />}
+                  icon={<LpToolIcon name="documents" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     onLog();
@@ -150,7 +152,7 @@ export function AnalysisCard({ analysis, selected, onView, onDelete, onLog }: An
                     type="text"
                     size="small"
                     aria-label={t("更多操作")}
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="报告中心">
+  <title>LP 工具广场 · 报告中心</title>
+  <g id="lp-tool/report" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5.5" y="3.5" width="13" height="17" rx="2"/>
+    <path d="M8.5 7.5 H15.5"/>
+    <path d="M9 16.5 V13"/>
+    <path d="M12 16.5 V9.5"/>
+    <path d="M15 16.5 V12"/>
+    <path d="M8.75 16.5 H15.25" stroke="#3261CE"/>
+  </g>
+</svg>

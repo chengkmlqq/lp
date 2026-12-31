@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,9 +19,6 @@ import {
   type TabsProps,
 } from "antd";
 import {
-  DownloadOutlined,
-  QuestionCircleOutlined,
-  ReloadOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 
@@ -75,7 +74,7 @@ function columnTitle(label: string, tip: string) {
     <span className="inline-flex items-center gap-1">
       {label}
       <Tooltip title={tip}>
-        <QuestionCircleOutlined className="text-gray-400" />
+        <LpToolIcon name="question" size={14} className="text-gray-400" />
       </Tooltip>
     </span>
   );
@@ -381,11 +380,11 @@ export function WindTurbineCalcDetailView({ jobId }: { jobId: string }) {
         }
         actions={
           detail?.status === "completed" ? (
-            <Button size="small" type="primary" icon={<DownloadOutlined />} onClick={handleExport}>
+            <Button size="small" type="primary" icon={<LpToolIcon name="data-import" size={14} />} onClick={handleExport}>
               {t("导出结果包")}
             </Button>
           ) : (
-            <Button size="small" type="primary" icon={<ReloadOutlined />} onClick={refresh}>
+            <Button size="small" type="primary" icon={<LpToolIcon name="refresh" size={14} />} onClick={refresh}>
               {t("刷新")}
             </Button>
           )

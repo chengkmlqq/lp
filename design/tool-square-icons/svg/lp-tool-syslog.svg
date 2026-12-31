@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="审计日志">
+  <title>LP 工具广场 · 审计日志</title>
+  <g id="lp-tool/syslog" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5.5" y="3.5" width="13" height="17" rx="2"/>
+    <path d="M8.5 8 H15.5"/>
+    <path d="M8.5 11.5 H13.5"/>
+    <circle cx="12" cy="15.8" r="2.6" stroke="#3261CE"/>
+    <path d="M10.9 15.8 L11.7 16.6 L13.3 14.9" stroke="#3261CE"/>
+  </g>
+</svg>

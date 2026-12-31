@@ -1,11 +1,14 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 // 防雷改造（合并页，2026-09-27）：
 // 由 4 个页面（任务列表 / 高杆塔成因分析 / 改造措施推荐 / 措施推荐(非建线)）合并而来，
 // 外层 2 个 Tab：①任务列表 ②成因分析与措施推荐（内部用「任务类型」Segmented 切换）。
 // 后端逻辑对齐 C# MyCanShu_2/MyCanShu_3 状态机（普通计算/同跳任务作前驱）。
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { vmOptIcon } from "@/components/view-mode-option";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 import {
   Alert,
@@ -30,16 +33,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowUpOutlined,
-  ApartmentOutlined,
-  ClockCircleOutlined,
-  DeleteOutlined,
-  EyeOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
+
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -382,7 +376,7 @@ export default function AdminLightningRetrofitPage() {
           tabBarExtraContent={
             <Space>
               {canManage ? (
-                <Button type="primary" icon={<PlusOutlined />} onClick={() => setRetrofitOpen(true)}>
+                <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={() => setRetrofitOpen(true)}>
                   {t("改造")}
                 </Button>
               ) : null}
@@ -512,7 +506,7 @@ export default function AdminLightningRetrofitPage() {
             <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
               <Button
                 htmlType="button"
-                icon={<SearchOutlined />}
+                icon={<LpToolIcon name="search" size={14} />}
                 onClick={handleSearch}
                 className="admin-search-btn" loading={jobsQuery.isFetching}
               >
@@ -524,8 +518,8 @@ export default function AdminLightningRetrofitPage() {
             value={viewMode}
             onChange={(value) => setViewMode(value as "card" | "list")}
             options={[
-              { label: t("卡片视图"), value: "card" },
-              { label: t("列表视图"), value: "list" },
+              { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+              { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
             ]}
           />
         </div>
@@ -599,20 +593,20 @@ export default function AdminLightningRetrofitPage() {
                         </div>
                         <div className="flex flex-col gap-2 px-4 py-3">
                           <div className="flex items-center gap-2">
-                            <ApartmentOutlined className="text-xs text-gray-500" />
+                            <LpToolIcon name="power-lines" size={14} className="text-gray-500" />
                             <Typography.Text type="secondary" className="text-xs truncate">
                               {t("线路：")}{job.line_name || job.line_code || "-"}
                             </Typography.Text>
                           </div>
                           <div className="flex items-center gap-2">
-                            <ThunderboltOutlined className="text-xs text-gray-500" />
+                            <LpToolIcon name="lightning-retrofit" size={14} className="text-gray-500" />
                             <Typography.Text type="secondary" className="text-xs">{t("类型：")}</Typography.Text>
                             <Tag color={readMitigationMode(job) ? "orange" : "blue"} className="text-xs">
                               {formatJobType(job.job_type, readMitigationMode(job), t)}
                             </Tag>
                           </div>
                           <div className="flex items-center gap-2">
-                            <ClockCircleOutlined className="text-xs text-gray-500" />
+                            <LpToolIcon name="task-schedule" size={14} className="text-gray-500" />
                             <Typography.Text type="secondary" className="text-xs">
                               {t("创建：")}{formatDateTime(job.create_date)}
                             </Typography.Text>
@@ -636,7 +630,7 @@ export default function AdminLightningRetrofitPage() {
                               <Button
                                 type="text"
                                 size="small"
-                                icon={<EyeOutlined />}
+                                icon={<LpToolIcon name="eye" size={14} />}
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   handleViewDetail(job);
@@ -649,7 +643,7 @@ export default function AdminLightningRetrofitPage() {
                                 size="small"
                                 danger
                                 disabled={["queued", "running"].includes(job.status)}
-                                icon={<DeleteOutlined />}
+                                icon={<LpToolIcon name="delete" size={14} />}
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   handleDeleteJob(job);
@@ -1012,7 +1006,7 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
           <Form.Item style={{ marginBottom: 0 }}>
             <Button
               htmlType="button"
-              icon={<SearchOutlined />}
+              icon={<LpToolIcon name="search" size={14} />}
               onClick={handleSearch}
               className="admin-search-btn"
             >

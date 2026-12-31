@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="计算节点">
+  <title>LP 工具广场 · 计算节点</title>
+  <g id="lp-tool/workers" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4.5" y="4.5" width="15" height="6.5" rx="1.5"/>
+    <rect x="4.5" y="13" width="15" height="6.5" rx="1.5"/>
+    <circle cx="7.5" cy="7.75" r="1.1" fill="#3261CE" stroke="none"/>
+    <circle cx="7.5" cy="16.25" r="1.1" fill="currentColor" stroke="none"/>
+    <path d="M11 7.75 H16.5"/>
+    <path d="M11 16.25 H16.5"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="杆塔雷击">
+  <title>LP 工具广场 · 杆塔雷击</title>
+  <g id="lp-tool/lightning-tower" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7.5 20.5 L9.8 9"/>
+    <path d="M16.5 20.5 L14.2 9"/>
+    <path d="M9.8 9 H14.2"/>
+    <path d="M8.8 12 H15.2"/>
+    <path d="M5.5 20.5 H18.5"/>
+    <path d="M12 3.5 V8.5" stroke="#3261CE"/>
+    <path d="M9.9 6.4 L12 8.5 L14.1 6.4" stroke="#3261CE"/>
+  </g>
+</svg>

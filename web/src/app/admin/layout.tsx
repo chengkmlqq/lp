@@ -24,7 +24,6 @@ import {
   CaretDownOutlined,
   LogoutOutlined,
   MenuOutlined,
-  UserOutlined,
 } from "@ant-design/icons";
 import { resolveIcon } from "@/lib/icon-registry";
 import {
@@ -59,6 +58,7 @@ import { findFirstMenuPath } from "@/lib/menu-tree-path";
 import type { MenuTreeItem, SystemMessageListResponse, SystemMessageSummary } from "@/types/auth";
 import { withBasePath } from "@/lib/base-path";
 import { DESKTOP_MODE } from "@/lib/desktop";
+import { LpToolIcon, type LpToolIconName } from "@/lib/lp-tool-icons";
 
 const { Header, Content } = AntLayout;
 const AntResult = Result as unknown as ComponentType<ResultProps>;
@@ -102,10 +102,68 @@ const LEGACY_ICON_ALIASES: Record<string, string> = {
   Bell: "BellOutlined",
 };
 
-function resolveMenuIcon(icon: string | null): ReactNode {
+// ─── LP 工具广场图标接入（2026-12-31）：菜单名 → 专属图标 ───
+const LP_MENU_ICON_BY_NAME: Record<string, LpToolIconName> = {
+  系统总览: "overview",
+  线路管理: "power-lines",
+  数据导入: "data-import",
+  地闪密度统计: "lightning-density",
+  地闪密度·线路: "lightning-density",
+  风电场机组雷击风险评估: "wind-lightning-density",
+  故障分析: "fault-analysis",
+  单机叶片雷击防护失效概率评估: "wind-turbine",
+  防雷计算: "lightning-calc",
+  防雷改造: "lightning-retrofit",
+  雷电幅值统计: "lightning-currents",
+  "ATP模型管理": "atp-simulation",
+  高程数据管理: "elevation",
+  任务监控: "task-monitor",
+  模型配置: "atp-params",
+  基础数据: "platform-data",
+  系统监控: "workers",
+  系统管理: "settings",
+  系统调试: "matlab-engine",
+};
+
+// 数据库图标名（AntD PascalCase）→ LP 图标兜底映射（新菜单未登记中文名时生效）
+const LP_MENU_ICON_BY_ICON: Record<string, LpToolIconName> = {
+  DashboardOutlined: "overview",
+  NodeIndexOutlined: "power-lines",
+  CloudUploadOutlined: "data-import",
+  ThunderboltOutlined: "lightning-calc",
+  AuditOutlined: "fault-analysis",
+  BarChartOutlined: "lightning-calc",
+  ToolOutlined: "lightning-retrofit",
+  GlobalOutlined: "lightning-density",
+  CloudOutlined: "lightning-density",
+  UserOutlined: "wind-turbine",
+  ClusterOutlined: "atp-simulation",
+  DatabaseOutlined: "elevation",
+  RadarChartOutlined: "task-monitor",
+  RobotOutlined: "ai-assistant",
+  FolderOutlined: "platform-data",
+  SettingOutlined: "settings",
+  BuildOutlined: "matlab-engine",
+};
+
+function resolveMenuIcon(icon: string | null, menuName?: string): ReactNode {
   if (!icon) return null;
   const name = icon.trim();
+  // 1) 菜单名精确命中 LP 专属图标
+  if (menuName && LP_MENU_ICON_BY_NAME[menuName]) {
+    return <LpToolIcon name={LP_MENU_ICON_BY_NAME[menuName]} size={20} />;
+  }
   const canonicalName = LEGACY_ICON_ALIASES[name] ?? name;
+  // 2) icon 值本身就是 lp:xxx 前缀（图标选择器登记的新菜单）
+  if (canonicalName.startsWith("lp:")) {
+    return <LpToolIcon name={canonicalName.slice(3) as LpToolIconName} size={20} />;
+  }
+  // 3) AntD kebab 名兜底映射到 LP 图标
+  const lpByIcon = LP_MENU_ICON_BY_ICON[canonicalName];
+  if (lpByIcon) {
+    return <LpToolIcon name={lpByIcon} size={20} />;
+  }
+  // 4) AntD kebab → Pascal 归一后查注册表
   const IconComponent = resolveIcon(canonicalName);
   if (IconComponent) {
     return <IconComponent />;
@@ -312,7 +370,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     () => [
       {
         key: "account",
-        icon: <UserOutlined />,
+        icon: <LpToolIcon name="users" size={14} />,
         disabled: true,
         label: (
           <Space direction="vertical" size={0}>
@@ -446,7 +504,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 onClick={() => handleGroupClick(item)}
               >
                 <span className="kb-nav-card-icon">
-                  {resolveMenuIcon(item.icon) ?? <UserOutlined />}
+                  {resolveMenuIcon(item.icon, item.name) ?? <LpToolIcon name="users" size={14} />}
                 </span>
                 <span className="kb-nav-card-label">{label}</span>
               </div>
@@ -723,7 +781,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 </Avatar>
               )}
               <span className="admin-design-header-username">{user.username}</span>
-              <CaretDownOutlined style={{ fontSize: 12, color: "#4D5E7D" }} />
+              <CaretDownOutlined style={{ fontSize: 12, color: "rgba(255, 255, 255, 0.7)" }} />
             </div>
           </Dropdown>
         </div>
@@ -742,7 +800,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
                 title={subCollapsed ? t("展开子菜单") : t("收起子菜单")}
               >
                 <CaretDownOutlined
-                  style={{ fontSize: 12, color: "#4D5E7D", transform: "rotate(90deg)" }}
+                  style={{ fontSize: 12, color: "rgba(255, 255, 255, 0.85)", transform: "rotate(90deg)" }}
                 />
               </div>
             )}

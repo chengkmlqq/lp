@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   Alert,
   Badge,
@@ -24,7 +27,7 @@ import {
   type MenuProps,
   type TableColumnsType,
 } from "antd";
-import { EyeOutlined, MoreOutlined, SearchOutlined } from "@ant-design/icons";
+
 import Link from "next/link";
 import type { ComponentType, CSSProperties, ReactNode, RefAttributes } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -738,7 +741,7 @@ export default function AdminSystemMessagesPage() {
               <Button
                 type="text"
                 size="small"
-                icon={<EyeOutlined />}
+                icon={<LpToolIcon name="eye" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   setDetailMessage(item);
@@ -751,7 +754,7 @@ export default function AdminSystemMessagesPage() {
                   type="text"
                   size="small"
                   disabled={isDeleting}
-                  icon={<MoreOutlined />}
+                  icon={<LpToolIcon name="more" size={14} />}
                   onClick={(event) => event.stopPropagation()}
                 />
               </Tooltip>
@@ -942,7 +945,7 @@ export default function AdminSystemMessagesPage() {
                       <Button
                         type="primary"
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleSearch}
                         loading={listQuery.isFetching}
                       >
@@ -955,8 +958,8 @@ export default function AdminSystemMessagesPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value)}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "table" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                     ]}
                   />
                 </div>

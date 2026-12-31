@@ -1,7 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { Alert, Button, Empty, Input, Segmented, Select, Space, Spin, Table, Tooltip, Typography } from "antd";
-import { AppstoreOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
+import { SearchOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState, Fragment } from "react";
 import type { ColumnsType } from "antd/es/table";
@@ -329,7 +331,7 @@ export function AtpModelOverviewTab({ onOpenDetail }: AtpModelOverviewTabProps =
       <div className="admin-atp-models-detail-hero">
         <div className="admin-atp-models-detail-hero-head">
           <span className="admin-atp-models-card-tile admin-atp-models-detail-tile" aria-hidden>
-            <AppstoreOutlined />
+            <LpToolIcon name="card-view" size={14} />
           </span>
           <div className="admin-atp-models-detail-headline">
             <div className="admin-atp-models-detail-name">
@@ -345,7 +347,7 @@ export function AtpModelOverviewTab({ onOpenDetail }: AtpModelOverviewTabProps =
             </div>
           </div>
           <Tooltip title={t("刷新")}>
-            <Button icon={<ReloadOutlined />} loading={assetsQuery.isFetching} onClick={() => assetsQuery.refetch()} />
+            <Button icon={<LpToolIcon name="refresh" size={14} />} loading={assetsQuery.isFetching} onClick={() => assetsQuery.refetch()} />
           </Tooltip>
         </div>
         <div className="admin-atp-models-detail-stats">
@@ -474,7 +476,7 @@ export function AtpModelOverviewTab({ onOpenDetail }: AtpModelOverviewTabProps =
               allowClear
               value={keyword}
               onChange={(event) => setKeyword(event.target.value)}
-              prefix={<SearchOutlined style={{ color: "var(--fquiz-theme-text-muted)" }} />}
+              prefix={<LpToolIcon name="search" size={14} className="[color:var(--fquiz-theme-text-muted)]" />}
               placeholder={t("搜索模型名称/编号")}
               style={{ width: 200 }}
             />

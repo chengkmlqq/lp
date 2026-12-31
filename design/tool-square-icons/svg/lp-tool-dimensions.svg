@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="维度管理">
+  <title>LP 工具广场 · 维度管理</title>
+  <g id="lp-tool/dimensions" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 5.5 V11.5"/>
+    <path d="M20 5.5 V11.5"/>
+    <path d="M4 8.5 H20"/>
+    <path d="M6.4 6.2 L4 8.5 L6.4 10.8 M17.6 6.2 L20 8.5 L17.6 10.8" stroke="#3261CE"/>
+    <path d="M8 14 V19.5"/>
+    <path d="M16 14 V19.5"/>
+    <path d="M8 16.75 H16"/>
+    <path d="M9.8 15.3 L8 16.75 L9.8 18.2 M14.2 15.3 L16 16.75 L14.2 18.2"/>
+  </g>
+</svg>

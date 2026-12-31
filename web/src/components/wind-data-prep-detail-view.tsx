@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import {
@@ -19,8 +21,6 @@ import {
 } from "antd";
 import {
   DatabaseOutlined,
-  DownloadOutlined,
-  QuestionCircleOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -50,7 +50,7 @@ function columnTitle(label: string, tip: string) {
     <span className="inline-flex items-center gap-1">
       {label}
       <Tooltip title={tip}>
-        <QuestionCircleOutlined className="text-gray-400" />
+        <LpToolIcon name="question" size={14} className="text-gray-400" />
       </Tooltip>
     </span>
   );
@@ -747,7 +747,7 @@ export function WindDataPrepDetailView(props: {
               <span>{t("P0.abc 头部（地形高程）")}</span>
               <Button
                 size="small"
-                icon={<DownloadOutlined />}
+                icon={<LpToolIcon name="data-import" size={14} />}
                 disabled={!completed}
                 onClick={() => void handleDownload("p0abc", "P0.abc（地形高程）")}
               >

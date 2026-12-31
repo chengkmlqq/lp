@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+import { vmOptIcon } from "@/components/view-mode-option";
 import dayjs from "dayjs";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -23,17 +25,7 @@ import {
 } from "antd";
 import {
   ApartmentOutlined,
-  ClockCircleOutlined,
-  DeleteOutlined,
-  DeploymentUnitOutlined,
-  EditOutlined,
-  EyeOutlined,
   GlobalOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  SwapOutlined,
-  ThunderboltOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useMemo, useState, useEffect, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
@@ -534,7 +526,7 @@ export default function AdminPowerLinesPage() {
         onEdit={handleTabsEdit}
         tabBarExtraContent={
           canCreateLine ? (
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateLineModal}>
+            <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreateLineModal}>
               {t("新建线路")}
             </Button>
           ) : null
@@ -574,7 +566,7 @@ export default function AdminPowerLinesPage() {
                       <Button
                         type="primary"
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleSearch}
                         loading={linesQuery.isFetching}
                       >
@@ -586,8 +578,8 @@ export default function AdminPowerLinesPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>
@@ -611,7 +603,7 @@ export default function AdminPowerLinesPage() {
                       <Empty description={t("暂无线路数据")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
                       <Space size={12}>
                         {canCreateLine ? (
-                          <Button type="primary" icon={<PlusOutlined />} onClick={openCreateLineModal}>
+                          <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreateLineModal}>
                             {t("新建线路")}
                           </Button>
                         ) : null}
@@ -796,7 +788,7 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
     >
       <div className="flex flex-col">
         <div className="admin-power-lines-line-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-          <DeploymentUnitOutlined className="text-base text-gray-500" />
+          <LpToolIcon name="power-lines" size={16} className="text-gray-500" />
           <Typography.Text strong className="truncate flex-1">{line.name}</Typography.Text>
           {(line.status === "processing" || line.status === "disabled") && (
             <div className="flex flex-shrink-0 items-center gap-2">
@@ -810,21 +802,21 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
 
         <div className="flex flex-col gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
-            <ThunderboltOutlined className="text-xs text-gray-500" />
+            <LpToolIcon name="voltage-level" size={14} className="text-gray-500 shrink-0" />
             <Typography.Text type="secondary" className="text-xs">{t("电压等级")}：{line.voltage_kv ?? "-"} kV</Typography.Text>
           </div>
           <div className="flex items-center gap-2">
-            <ApartmentOutlined className="text-xs text-gray-500" />
+            <LpToolIcon name="power-lines" size={14} className="text-gray-500 shrink-0" />
             <Typography.Text type="secondary" className="text-xs">{t("杆塔总数")}：{line.tower_count}</Typography.Text>
           </div>
           <div className="flex items-center gap-2">
-            <SwapOutlined className="text-xs text-gray-500" />
+            <LpToolIcon name="line-length" size={14} className="text-gray-500 shrink-0" />
             <Typography.Text type="secondary" className="text-xs">
               {t("估算长度")}：{line.estimated_length_km != null && line.estimated_length_km > 0 ? `${line.estimated_length_km.toFixed(2)} km` : "-"}
             </Typography.Text>
           </div>
           <div className="flex items-center gap-2">
-            <ClockCircleOutlined className="text-xs text-gray-500" />
+            <LpToolIcon name="task-schedule" size={14} className="text-gray-500" />
             <Typography.Text type="secondary" className="text-xs">
               {t("更新时间")}：{formatDateTime(line.update_date)}
             </Typography.Text>
@@ -869,7 +861,7 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
                     key: "edit",
                     label: (
                       <Space size={4}>
-                        <EditOutlined />
+                        <LpToolIcon name="edit" size={14} />
                         <span>{t("编辑")}</span>
                       </Space>
                     ),
@@ -886,7 +878,7 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
                           key: "delete",
                           label: (
                             <Space size={4}>
-                              <DeleteOutlined />
+                              <LpToolIcon name="delete" size={14} />
                               <span>{t("删除")}</span>
                             </Space>
                           ),
@@ -907,7 +899,7 @@ function PowerLineCard({ line, canLineManage, canUpdateLine, canDeleteLine, canM
                 <Button
                   type="text"
                   size="small"
-                  icon={<MoreOutlined />}
+                  icon={<LpToolIcon name="more" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                   }}
@@ -985,14 +977,14 @@ function PowerLineTable({ lines, canLineManage, onEdit, onDetail, onPreview, onD
             {
               key: "edit",
               label: t("编辑"),
-              icon: <EditOutlined />,
+              icon: <LpToolIcon name="edit" size={14} />,
               visible: canLineManage,
               onClick: () => onEdit(line),
             },
             {
               key: "delete",
               label: t("删除"),
-              icon: <DeleteOutlined />,
+              icon: <LpToolIcon name="delete" size={14} />,
               danger: true,
               visible: canLineManage,
               onClick: () => onDelete(line),

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * 防雷测试执行详情面板（动态选项卡内容，测试任务的查看入口）。
  *
@@ -25,7 +27,7 @@ import {
   Tabs,
   Typography,
 } from "antd";
-import { CheckOutlined, CloseOutlined, FileTextOutlined, RedoOutlined, StopOutlined } from "@ant-design/icons";
+import { CheckOutlined, CloseOutlined, RedoOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
@@ -206,7 +208,7 @@ export function FlTestRunPanel({ runId }: { runId: string }) {
         render: (_: unknown, row) => (
           <Space size={0}>
             {row.job_id && canReadLogs ? (
-              <Button size="small" type="link" icon={<FileTextOutlined />} onClick={() => void openCaseLog(row)}>
+              <Button size="small" type="link" icon={<LpToolIcon name="documents" size={14} />} onClick={() => void openCaseLog(row)}>
                 {t("日志")}
               </Button>
             ) : null}
@@ -258,7 +260,7 @@ export function FlTestRunPanel({ runId }: { runId: string }) {
             {run ? <FlTestRunStatusTag status={run.status} /> : null}
           </Space>
           {run && (run.status === "running" || run.status === "pending") && canRun ? (
-            <Button danger icon={<StopOutlined />} loading={cancelRunMutation.isPending} onClick={() => cancelRunMutation.mutateAsync()}>
+            <Button danger icon={<LpToolIcon name="stop" size={14} />} loading={cancelRunMutation.isPending} onClick={() => cancelRunMutation.mutateAsync()}>
               {t("取消整批执行")}
             </Button>
           ) : null}

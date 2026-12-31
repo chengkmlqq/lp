@@ -1,6 +1,8 @@
 "use client";
 
-import { AimOutlined, MinusOutlined, PlusOutlined } from "@ant-design/icons";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
+import { AimOutlined, MinusOutlined } from "@ant-design/icons";
 import { Alert, Button, Checkbox, Empty, Segmented, Space, Spin, Typography } from "antd";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -618,7 +620,7 @@ export function PowerLineCesiumMap({
           <Button
             size="small"
             shape="circle"
-            icon={<PlusOutlined />}
+            icon={<LpToolIcon name="plus" size={14} />}
             aria-label={t("放大")}
             title={t("放大")}
             onClick={zoomInRoute}

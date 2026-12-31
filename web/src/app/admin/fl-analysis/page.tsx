@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -17,7 +20,7 @@ import {
   Spin,
   Typography,
 } from "antd";
-import { SearchOutlined } from "@ant-design/icons";
+
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -904,7 +907,7 @@ export default function AdminFlAnalysisPage() {
                     <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                       <Button
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleSearch}
                         className="admin-search-btn" loading={jobsLoading}
                       >
@@ -916,8 +919,8 @@ export default function AdminFlAnalysisPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>

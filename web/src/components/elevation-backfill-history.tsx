@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +18,7 @@ import {
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { SearchOutlined } from "@ant-design/icons";
+
 
 import { useI18n } from "@/lib/i18n";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
@@ -460,7 +462,7 @@ export function ElevationBackfillHistoryTable({
             />
           </Form.Item>
           <Form.Item style={{ marginBottom: 0 }}>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
+            <Button type="primary" htmlType="submit" icon={<LpToolIcon name="search" size={14} />}>
               {t("查询")}
             </Button>
           </Form.Item>

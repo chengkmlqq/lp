@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="删除">
+  <title>删除</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 7 H19.5"/>
+    <path d="M9.5 7 V5.7 A1.2 1.2 0 0 1 10.7 4.5 H13.3 A1.2 1.2 0 0 1 14.5 5.7 V7"/>
+    <path d="M6 7 L6.9 19 A1.6 1.6 0 0 0 8.5 20.5 H15.5 A1.6 1.6 0 0 0 17.1 19 L18 7"/>
+    <path d="M10.1 10.6 V16.9 M13.9 10.6 V16.9" stroke="#3261CE"/>
+  </g>
+</svg>

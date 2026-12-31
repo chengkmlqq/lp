@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,7 +31,7 @@ import {
   type CardProps,
   type MenuProps,
 } from "antd";
-import { CheckCircleOutlined, EditOutlined, MoreOutlined, SearchOutlined } from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type RefAttributes } from "react";
 
@@ -738,7 +740,7 @@ export default function AdminTowerModelsPage() {
                   type="text"
                   size="small"
                   disabled={rowBusy}
-                  icon={<EditOutlined />}
+                  icon={<LpToolIcon name="edit" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openEdit(row);
@@ -751,7 +753,7 @@ export default function AdminTowerModelsPage() {
                     type="text"
                     size="small"
                     disabled={rowBusy}
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>
@@ -895,7 +897,7 @@ export default function AdminTowerModelsPage() {
               <Form.Item style={{ marginBottom: 0 }}>
                 <Button
                   htmlType="button"
-                  icon={<SearchOutlined />}
+                  icon={<LpToolIcon name="search" size={14} />}
                   onClick={() => {
                     setSearchKeyword(keywordInput);
                     setPagination((previous) => ({ ...previous, current: 1 }));
@@ -941,7 +943,7 @@ export default function AdminTowerModelsPage() {
               <Form.Item style={{ marginBottom: 0 }}>
                 <Button
                   htmlType="button"
-                  icon={<SearchOutlined />}
+                  icon={<LpToolIcon name="search" size={14} />}
                   onClick={() => {
                     setSearchKeyword(keywordInput);
                     setPagination((previous) => ({ ...previous, current: 1 }));
@@ -1203,7 +1205,7 @@ export default function AdminTowerModelsPage() {
                     <Progress percent={uploadProgress} size="small" style={{ marginTop: 8 }} />
                   ) : tempFileId ? (
                     <Typography.Text type="success">
-                      <CheckCircleOutlined /> {t("上传完成，可以确认上传")}
+                      <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以确认上传")}
                     </Typography.Text>
                   ) : (
                     <Typography.Text type="warning">{t("上传中…")}</Typography.Text>

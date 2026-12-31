@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="消息通知">
+  <title>LP 工具广场 · 消息通知</title>
+  <g id="lp-tool/system-messages" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3.5 C9.2 3.5 7.6 5.7 7.6 8.5 V12.3 C7.6 13.5 6.9 14.9 5.9 15.9 C5.2 16.6 5.6 17.8 6.6 17.8 H17.4 C18.4 17.8 18.8 16.6 18.1 15.9 C17.1 14.9 16.4 13.5 16.4 12.3 V8.5 C16.4 5.7 14.8 3.5 12 3.5 Z"/>
+    <path d="M13.4 19.6 A2 2 0 0 1 10.6 19.6" stroke="#3261CE"/>
+  </g>
+</svg>

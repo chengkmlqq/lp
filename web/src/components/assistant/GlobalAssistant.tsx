@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -8,12 +9,8 @@ import { App, Button, Input, Space, Spin, Tag, Tooltip, Typography } from "antd"
 import {
   CheckOutlined,
   CloseOutlined,
-  CopyOutlined,
   ExclamationCircleOutlined,
-  FileTextOutlined,
   RobotOutlined,
-  SendOutlined,
-  StopOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -52,7 +49,7 @@ export function AssistantHeaderButton() {
     <Tooltip title={open ? "收起智能助手（Alt+Q）" : "智能助手（Alt+Q）"}>
       <Button
         type={open ? "primary" : "text"}
-        icon={<RobotOutlined />}
+        icon={<LpToolIcon name="ai-assistant" size={18} />}
         aria-label="智能助手"
         onClick={() => setOpen(!open)}
       />
@@ -509,7 +506,7 @@ export default function GlobalAssistant() {
           <div className="global-assistant-body">
             <div className="global-assistant-context">
               <div className="global-assistant-context-row">
-                <FileTextOutlined />
+                <LpToolIcon name="documents" size={14} />
                 <Typography.Text ellipsis={{ tooltip: effectiveContext.page_title }}>
                   {effectiveContext.page_title || "当前页面"}
                 </Typography.Text>
@@ -588,7 +585,7 @@ export default function GlobalAssistant() {
                                       <Button
                                         type="text"
                                         size="small"
-                                        icon={copiedIndex === index ? <CheckOutlined /> : <CopyOutlined />}
+                                        icon={copiedIndex === index ? <CheckOutlined /> : <LpToolIcon name="copy" size={14} />}
                                         onClick={() => void copyMessage(item.content, index)}
                                       />
                                     </Tooltip>
@@ -668,13 +665,13 @@ export default function GlobalAssistant() {
                 <div className="ai-chat-input-actions">
                   <div className="ai-chat-input-left" />
                   {sending ? (
-                    <Button danger icon={<StopOutlined />} onClick={stop}>
+                    <Button danger icon={<LpToolIcon name="stop" size={14} />} onClick={stop}>
                       停止
                     </Button>
                   ) : (
                     <Button
                       type="primary"
-                      icon={<SendOutlined />}
+                      icon={<LpToolIcon name="send" size={14} />}
                       onClick={() => void send()}
                       disabled={!input.trim()}
                     >

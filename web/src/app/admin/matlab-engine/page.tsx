@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -32,21 +35,9 @@ import {
   type TableColumnsType,
 } from "antd";
 import {
-  ClockCircleOutlined,
   CodeOutlined,
-  DeleteOutlined,
-  DownloadOutlined,
-  EditOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  InboxOutlined,
   MinusCircleOutlined,
-  MoreOutlined,
-  PlusOutlined,
   RocketOutlined,
-  SearchOutlined,
-  SwapOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 import type { UploadFile } from "antd/es/upload";
 import type { ComponentType, RefAttributes } from "react";
@@ -595,7 +586,7 @@ export default function AdminMatlabEnginePage() {
       {
         key: "detail",
         label: t("详情"),
-        icon: <EyeOutlined />,
+        icon: <LpToolIcon name="eye" size={14} />,
         onClick: ({ domEvent }) => {
           domEvent.stopPropagation();
           openModuleDetail(item);
@@ -606,7 +597,7 @@ export default function AdminMatlabEnginePage() {
             {
               key: "edit",
               label: t("编辑"),
-              icon: <EditOutlined />,
+              icon: <LpToolIcon name="edit" size={14} />,
               onClick: ({ domEvent }) => {
                 domEvent.stopPropagation();
                 openEditModule(item);
@@ -615,7 +606,7 @@ export default function AdminMatlabEnginePage() {
             {
               key: "delete",
               label: t("删除"),
-              icon: <DeleteOutlined />,
+              icon: <LpToolIcon name="delete" size={14} />,
               danger: true,
               onClick: ({ domEvent }) => {
                 domEvent.stopPropagation();
@@ -945,7 +936,7 @@ export default function AdminMatlabEnginePage() {
               {
                 key: "download",
                 label: t("下载"),
-                icon: <DownloadOutlined />,
+                icon: <LpToolIcon name="data-import" size={14} />,
                 onClick: () => handleDownload(record),
               },
               {
@@ -1016,7 +1007,7 @@ export default function AdminMatlabEnginePage() {
       {
         key: "download",
         label: t("下载"),
-        icon: <DownloadOutlined />,
+        icon: <LpToolIcon name="data-import" size={14} />,
         onClick: (info) => {
           info.domEvent?.stopPropagation();
           handleDownload(item);
@@ -1063,23 +1054,23 @@ export default function AdminMatlabEnginePage() {
 
           <div className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center gap-2">
-              <SwapOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="history-record" size={14} className="text-gray-500" />
               <Typography.Text type="secondary" className="text-xs">{t("变更日志")}：{item.changelog || "-"}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <ClockCircleOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="task-schedule" size={14} className="text-gray-500" />
               <Typography.Text className="text-xs">{t("发布时间")}：{formatDateTime(item.upload_time)}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <EditOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="users" size={14} className="text-gray-500" />
               <Typography.Text className="text-xs">{t("发布人")}：{item.uploaded_by_name || "-"}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <InboxOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="data-import" size={14} className="text-xs text-gray-500" />
               <Typography.Text className="text-xs">{t("大小")}：{formatSize(item.size_bytes)}</Typography.Text>
             </div>
             <div className="flex items-center gap-2">
-              <FileTextOutlined className="text-xs text-gray-500" />
+              <LpToolIcon name="documents" size={14} className="text-xs text-gray-500" />
               <Typography.Text className="text-xs">{t("文件数")}：{item.file_list?.length ?? 0}</Typography.Text>
             </div>
           </div>
@@ -1091,7 +1082,7 @@ export default function AdminMatlabEnginePage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<EyeOutlined />}
+                  icon={<LpToolIcon name="eye" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openPreview(`${t("版本文件列表")} (${item.version_tag || item.version_hash})`, item.file_list || []);
@@ -1120,7 +1111,7 @@ export default function AdminMatlabEnginePage() {
                       type="text"
                       size="small"
                       disabled={rowBusy}
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       onClick={(event) => event.stopPropagation()}
                     />
                   </Tooltip>
@@ -1164,7 +1155,7 @@ export default function AdminMatlabEnginePage() {
               </Tooltip>
             )}
             {canManage && (
-              <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalOpen(true)}>
+              <Button type="primary" icon={<LpToolIcon name="data-export" size={14} />} onClick={() => setUploadModalOpen(true)}>
                 {t("上传新包")}
               </Button>
             )}
@@ -1193,7 +1184,7 @@ export default function AdminMatlabEnginePage() {
                             onClick={openCreateModule}
                             style={{ width: "100%", color: "var(--ant-color-primary)" }}
                           >
-                            <PlusOutlined /> {t("新建模块")}
+                            <LpToolIcon name="plus" size={14} /> {t("新建模块")}
                           </Button>,
                         ] : undefined}
                       >
@@ -1202,7 +1193,7 @@ export default function AdminMatlabEnginePage() {
                             <Input
                               className="admin-matlab-search-input"
                               placeholder={t("搜索模块...")}
-                              prefix={<SearchOutlined />}
+                              prefix={<LpToolIcon name="search" size={14} />}
                               value={moduleKeywordInput}
                               onChange={(e) => setModuleKeywordInput(e.target.value)}
                               onPressEnter={handleModuleSearch}
@@ -1243,7 +1234,7 @@ export default function AdminMatlabEnginePage() {
                                         onDoubleClick={(e) => e.stopPropagation()}
                                         onClick={(e) => e.stopPropagation()}
                                       >
-                                        <MoreOutlined />
+                                        <LpToolIcon name="more" size={14} />
                                       </span>
                                     </Dropdown>
                                 </div>
@@ -1296,7 +1287,7 @@ export default function AdminMatlabEnginePage() {
                         <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                           <Button
                             htmlType="button"
-                            icon={<SearchOutlined />}
+                            icon={<LpToolIcon name="search" size={14} />}
                             onClick={handleQuery}
                             className="admin-search-btn" loading={versionsQuery.isFetching}
                           >
@@ -1312,8 +1303,8 @@ export default function AdminMatlabEnginePage() {
                             setPagination((prev) => ({ ...prev, current: 1 }));
                           }}
                           options={[
-                            { label: t("卡片视图"), value: "card" },
-                            { label: t("列表视图"), value: "table" },
+                            { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                            { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                           ]}
                         />
                       </div>
@@ -1511,7 +1502,7 @@ export default function AdminMatlabEnginePage() {
                     <Button
                       type="dashed"
                       block
-                      icon={<PlusOutlined />}
+                      icon={<LpToolIcon name="plus" size={14} />}
                       onClick={() => add()}
                     >
                       {t("添加必需文件")}
@@ -1571,7 +1562,7 @@ export default function AdminMatlabEnginePage() {
             onChange={({ fileList: newFileList }) => setFileList(newFileList)}
           >
             <p className="ant-upload-drag-icon">
-              <InboxOutlined />
+              <LpToolIcon name="data-import" size={14} />
             </p>
             <p className="ant-upload-text">{t("点击或拖拽 ZIP 文件到此处")}</p>
             <p className="ant-upload-hint">

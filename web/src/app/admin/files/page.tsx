@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App,
@@ -21,15 +23,9 @@ import {
   type TableProps,
 } from "antd";
 import {
-  DeleteOutlined,
-  DownloadOutlined,
   FolderFilled,
-  FolderOpenOutlined,
-  EditOutlined,
   DragOutlined,
   FileOutlined,
-  PlusOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type RefAttributes } from "react";
@@ -757,7 +753,7 @@ export default function AdminFilesPage() {
                 {
                   key: "delete",
                   label: t("删除"),
-                  icon: <DeleteOutlined />,
+                  icon: <LpToolIcon name="delete" size={14} />,
                   danger: true,
                   visible: canManage,
                   disabled: deleteMutation.isPending,
@@ -824,7 +820,7 @@ export default function AdminFilesPage() {
                               size="small"
                               variant="solid"
                               disabled={uploadDisabled}
-                              icon={<UploadOutlined />}
+                              icon={<LpToolIcon name="data-export" size={14} />}
                             >
                               {uploadMutation.isPending ? t("上传中...") : t("上传文件")}
                             </Button>
@@ -841,7 +837,7 @@ export default function AdminFilesPage() {
             <div className="rounded border border-[var(--ant-color-border-secondary)] bg-[#f9fbfd] p-3">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <UploadOutlined className="text-[var(--accent-11)] flex-shrink-0" />
+                  <LpToolIcon name="data-export" size={14} className="text-[var(--accent-11)] flex-shrink-0" />
                   <Typography.Text
                     ellipsis={{ tooltip: uploadFileName || undefined }}
                     className="font-medium text-[var(--gray-12)]"

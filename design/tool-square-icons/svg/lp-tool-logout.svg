@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="退出登录">
+  <title>退出登录</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13.5 4.5 H7 A1.5 1.5 0 0 0 5.5 6 V18 A1.5 1.5 0 0 0 7 19.5 H13.5"/>
+    <path d="M10.5 12 H19.5"/>
+    <path d="M17 9.5 L19.5 12 L17 14.5" stroke="#3261CE"/>
+  </g>
+</svg>

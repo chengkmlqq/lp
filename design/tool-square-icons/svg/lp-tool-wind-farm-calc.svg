@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="风电场计算">
+  <title>LP 工具广场 · 风电场计算</title>
+  <g id="lp-tool/wind-farm-calc" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 20.5 H21"/>
+    <path d="M8 10.9 V20.5"/>
+    <path d="M5.5 20.5 H10.5"/>
+    <path d="M8 7.1 V4.8"/>
+    <path d="M9.65 9.95 L11.64 11.1"/>
+    <path d="M6.35 9.95 L4.36 11.1"/>
+    <circle cx="8" cy="9" r="1.4" fill="#3261CE" stroke="none"/>
+    <path d="M17 15.1 V20.5"/>
+    <path d="M14.7 20.5 H19.3"/>
+    <path d="M17 11.9 V10.3"/>
+    <path d="M18.39 14.3 L19.77 15.1"/>
+    <path d="M15.61 14.3 L14.23 15.1"/>
+    <circle cx="17" cy="13.5" r="1.1" fill="currentColor" stroke="none"/>
+  </g>
+</svg>

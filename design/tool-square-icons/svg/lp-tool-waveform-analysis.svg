@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="波形分析">
+  <title>LP 工具广场 · 波形分析</title>
+  <g id="lp-tool/waveform-analysis" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.5 3.5 V20.5 H21"/>
+    <path d="M4.5 12 C6.2 5.5 9 5.5 12 12 S17.8 18.5 19.5 12" stroke="#3261CE"/>
+  </g>
+</svg>

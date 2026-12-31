@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="峰值">
+  <title>峰值（kA）</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 16 C6.5 16 7.5 15.5 9 14 C10.5 12.5 11 7 12 7 C13 7 13.5 12.5 15 14 C16.5 15.5 17.5 16 20 16"/>
+    <circle cx="12" cy="7" r="1.35" fill="#3261CE" stroke="none"/>
+  </g>
+</svg>

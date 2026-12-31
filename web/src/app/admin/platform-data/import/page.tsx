@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * 基础数据包「导入」页（部署人员用）。
  *
@@ -21,7 +23,7 @@ import {
   type ReactNode,
 } from "react";
 import { Alert, App, Button, Form, Modal, Select, Space, Typography, Upload, type UploadFile } from "antd";
-import { InboxOutlined, MonitorOutlined } from "@ant-design/icons";
+import { MonitorOutlined } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
@@ -236,7 +238,7 @@ export default function PlatformDataImportPage() {
             <Link href="/admin/task-monitor">
               <Button icon={<MonitorOutlined />}>{t("任务监控")}</Button>
             </Link>
-            <Button type="primary" icon={<InboxOutlined />} onClick={openImportModal}>
+            <Button type="primary" icon={<LpToolIcon name="data-import" size={14} />} onClick={openImportModal}>
               {t("导入数据包")}
             </Button>
           </Space>
@@ -302,7 +304,7 @@ export default function PlatformDataImportPage() {
               }
             >
               <p className="ant-upload-drag-icon">
-                <InboxOutlined />
+                <LpToolIcon name="data-import" size={14} />
               </p>
               <p className="ant-upload-text">{t("点击或拖拽 ZIP 文件到此处")}</p>
               <p className="ant-upload-hint">{t("仅支持 .zip 格式，一次上传一个包")}</p>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -19,8 +21,6 @@ import {
 } from "antd";
 import {
   CloudOutlined,
-  DownloadOutlined,
-  QuestionCircleOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -49,7 +49,7 @@ function columnTitle(label: string, tip: string) {
     <span className="inline-flex items-center gap-1">
       {label}
       <Tooltip title={tip}>
-        <QuestionCircleOutlined className="text-gray-400" />
+        <LpToolIcon name="question" size={14} className="text-gray-400" />
       </Tooltip>
     </span>
   );
@@ -159,7 +159,7 @@ function DensityImageCard({
         <Button
           size="small"
           type="text"
-          icon={<DownloadOutlined />}
+          icon={<LpToolIcon name="data-import" size={14} />}
           title={t("下载该图")}
           aria-label={t("下载该图")}
           onClick={() => void handleDownload()}

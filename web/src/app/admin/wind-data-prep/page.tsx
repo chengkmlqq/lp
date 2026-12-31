@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import {
   useCallback,
   useEffect,
@@ -11,6 +13,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   Alert,
   App,
@@ -38,14 +41,6 @@ import {
 } from "antd";
 import {
   CloudUploadOutlined,
-  DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  InboxOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
   SettingOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -598,13 +593,13 @@ export default function WindDataPrepListPage() {
               {
                 key: "detail",
                 label: t("详情"),
-                icon: <EyeOutlined />,
+                icon: <LpToolIcon name="eye" size={14} />,
                 onClick: () => openDetail(record.id, record.name || record.id),
               },
               {
                 key: "log",
                 label: t("日志"),
-                icon: <FileTextOutlined />,
+                icon: <LpToolIcon name="documents" size={14} />,
                 visible: Boolean(canReadLogs && record.task_id),
                 onClick: () =>
                   openLogViewer(record.task_id, t("任务执行日志"), record.name || record.id),
@@ -612,14 +607,14 @@ export default function WindDataPrepListPage() {
               {
                 key: "package",
                 label: t("下载"),
-                icon: <DownloadOutlined />,
+                icon: <LpToolIcon name="data-import" size={14} />,
                 visible: record.status === "completed",
                 onClick: () => handleDownloadPackage(record),
               },
               {
                 key: "delete",
                 label: t("删除"),
-                icon: <DeleteOutlined />,
+                icon: <LpToolIcon name="delete" size={14} />,
                 danger: true,
                 visible: canDelete,
                 onClick: () => handleDelete(record),
@@ -709,7 +704,7 @@ export default function WindDataPrepListPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<EyeOutlined />}
+                  icon={<LpToolIcon name="eye" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                     openDetail(record.id, record.name || record.id);
@@ -721,7 +716,7 @@ export default function WindDataPrepListPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<FileTextOutlined />}
+                    icon={<LpToolIcon name="documents" size={14} />}
                     onClick={(event) => {
                       event.stopPropagation();
                       openLogViewer(record.task_id, t("任务执行日志"), record.name || record.id);
@@ -738,7 +733,7 @@ export default function WindDataPrepListPage() {
                             key: "package",
                             label: (
                               <Space size={4}>
-                                <DownloadOutlined />
+                                <LpToolIcon name="data-import" size={14} />
                                 {t("下载")}
                               </Space>
                             ),
@@ -755,7 +750,7 @@ export default function WindDataPrepListPage() {
                             key: "delete",
                             label: (
                               <Space size={4}>
-                                <DeleteOutlined />
+                                <LpToolIcon name="delete" size={14} />
                                 <span>{t("删除")}</span>
                               </Space>
                             ),
@@ -775,7 +770,7 @@ export default function WindDataPrepListPage() {
                   <Button
                     type="text"
                     size="small"
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Tooltip>
@@ -885,7 +880,7 @@ export default function WindDataPrepListPage() {
               beforeUpload={() => false}
               onChange={({ fileList }) => setTurbineFiles(fileList.slice(-1))}
             >
-              <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+              <p className="ant-upload-drag-icon"><LpToolIcon name="data-import" size={14} /></p>
               <p className="ant-upload-text">{t("点击或拖拽风机文件到此区域")}</p>
               <p className="ant-upload-hint">{t("表格预览可在结果页查看每台风机高度/叶片长度/动静状态/回路号")}</p>
               <p className="ant-upload-hint">{t("Excel 可填机组型号/叶片型号（型号映射中已启用的编码）自动带出轮毂高度与叶片长度")}</p>
@@ -893,7 +888,7 @@ export default function WindDataPrepListPage() {
                 <Button
                   type="link"
                   size="small"
-                  icon={<DownloadOutlined />}
+                  icon={<LpToolIcon name="data-import" size={14} />}
                   onClick={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
@@ -913,14 +908,14 @@ export default function WindDataPrepListPage() {
               beforeUpload={() => false}
               onChange={({ fileList }) => setLightningFiles(fileList.slice(-1))}
             >
-              <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+              <p className="ant-upload-drag-icon"><LpToolIcon name="data-import" size={14} /></p>
               <p className="ant-upload-text">{t("点击或拖拽雷电定位 CSV 到此区域")}</p>
               <p className="ant-upload-hint">{t("自动识别经纬度列，UTF-8 / GBK 兼容；不按 CG/IC/NB 筛选")}</p>
               <div className="flex items-center justify-center gap-2">
                 <Button
                   type="link"
                   size="small"
-                  icon={<DownloadOutlined />}
+                  icon={<LpToolIcon name="data-import" size={14} />}
                   onClick={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
@@ -941,7 +936,7 @@ export default function WindDataPrepListPage() {
                 beforeUpload={() => false}
                 onChange={({ fileList }) => setTerrainFiles(fileList.slice(-1))}
               >
-                <p className="ant-upload-drag-icon"><InboxOutlined /></p>
+                <p className="ant-upload-drag-icon"><LpToolIcon name="data-import" size={14} /></p>
                 <p className="ant-upload-text">{t("点击或拖拽 tif 地形到此区域")}</p>
                 <p className="ant-upload-hint">{t("不做重采样；分辨率不符或未覆盖研究区域将直接阻断")}</p>
               </Upload.Dragger>
@@ -963,7 +958,7 @@ export default function WindDataPrepListPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           <Space>
-            <Button icon={<PlusOutlined />} type="primary" onClick={() => openWizard()}>
+            <Button icon={<LpToolIcon name="plus" size={14} />} type="primary" onClick={() => openWizard()}>
               {t("导入")}
             </Button>
             <Button icon={<SettingOutlined />} onClick={() => setMappingModalOpen(true)}>
@@ -1005,7 +1000,7 @@ export default function WindDataPrepListPage() {
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0 }}>
                       <Space>
-                        <Button icon={<SearchOutlined />} onClick={() => setKeyword(keywordInput)}>
+                        <Button icon={<LpToolIcon name="search" size={14} />} onClick={() => setKeyword(keywordInput)}>
                           {t("查询")}
                         </Button>
                       </Space>
@@ -1015,8 +1010,8 @@ export default function WindDataPrepListPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>

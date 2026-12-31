@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="权限管理">
+  <title>LP 工具广场 · 权限管理</title>
+  <g id="lp-tool/roles" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="6" y="10.5" width="12" height="9.5" rx="2"/>
+    <path d="M9 10.5 V8 A3 3 0 0 1 15 8 V10.5"/>
+    <circle cx="12" cy="14.6" r="1.9" stroke="#3261CE"/>
+    <path d="M12 16.5 V18.3" stroke="#3261CE"/>
+  </g>
+</svg>

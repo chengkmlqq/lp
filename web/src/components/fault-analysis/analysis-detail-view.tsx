@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -18,7 +20,6 @@ import {
   Tree,
 } from "antd";
 import {
-  DownloadOutlined,
   FileTextOutlined,
   FileExcelOutlined,
   PictureOutlined,
@@ -563,9 +564,9 @@ function artifactIcon(key: string): React.ReactNode {
     return <FileExcelOutlined style={{ color: "var(--green-9)" }} />;
   }
   if (name.endsWith(".txt") || name.endsWith(".json") || name.endsWith(".log")) {
-    return <FileTextOutlined style={{ color: "var(--gray-10)" }} />;
+    return <LpToolIcon name="documents" size={14} className="[color:var(--gray-10)]" />;
   }
-  return <FileTextOutlined />;
+  return <LpToolIcon name="documents" size={14} />;
 }
 
 interface ArtifactTreeNode {
@@ -626,7 +627,7 @@ function buildArtifactTree(
             <span className="inline-flex items-center gap-2">
               {artifactIcon(parts[i])}
               {label}
-              <Button size="small" icon={<DownloadOutlined />} onClick={(e) => { e.stopPropagation(); onDownload(fullKey); }}>
+              <Button size="small" icon={<LpToolIcon name="data-import" size={14} />} onClick={(e) => { e.stopPropagation(); onDownload(fullKey); }}>
                 {t("下载")}
               </Button>
             </span>
@@ -867,7 +868,7 @@ function ReportView({ tabKey, exportElementId, detail, sections, exportLoading, 
                   {t("查看日志")}
                 </Button>
               ) : null}
-              <Button icon={<DownloadOutlined />} loading={exportLoading} onClick={onExportReport}>
+              <Button icon={<LpToolIcon name="data-import" size={14} />} loading={exportLoading} onClick={onExportReport}>
                 {t("导出报告")}
               </Button>
             </Space>

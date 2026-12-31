@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,7 +33,7 @@ import {
   type TableColumnsType,
   type TreeProps,
 } from "antd";
-import { EditOutlined, MoreOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
+
 import type { DataNode } from "antd/es/tree";
 import type { ComponentType, RefAttributes } from "react";
 
@@ -242,7 +245,7 @@ export default function AdminSystemParamsPage() {
               onDoubleClick={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              <MoreOutlined />
+              <LpToolIcon name="more" size={14} />
             </span>
           </Dropdown>
         ) : null}
@@ -826,7 +829,7 @@ export default function AdminSystemParamsPage() {
                     type="text"
                     size="small"
                     disabled={rowBusy}
-                    icon={<EditOutlined />}
+                    icon={<LpToolIcon name="edit" size={14} />}
                     onClick={(event) => {
                       event.stopPropagation();
                       startEdit(param);
@@ -839,7 +842,7 @@ export default function AdminSystemParamsPage() {
                       type="text"
                       size="small"
                       disabled={rowBusy}
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       onClick={(event) => event.stopPropagation()}
                     />
                   </Tooltip>
@@ -1085,7 +1088,7 @@ export default function AdminSystemParamsPage() {
           <Space>
             {canManage && (
               <Button type="primary" onClick={startCreate}>
-                <PlusOutlined /> {t("新建参数")}
+                <LpToolIcon name="plus" size={14} /> {t("新建参数")}
               </Button>
             )}
           </Space>
@@ -1108,7 +1111,7 @@ export default function AdminSystemParamsPage() {
               styles={{ body: { flex: 1, overflow: "auto", padding: 0 } }}
               actions={canManage ? [
                 <Button type="text" key="add-cat" onClick={() => openCategoryCreate(null)} style={{ width: "100%", color: "var(--ant-color-primary)" }}>
-                  <PlusOutlined /> {t("新建分类")}
+                  <LpToolIcon name="plus" size={14} /> {t("新建分类")}
                 </Button>,
               ] : undefined}
             >
@@ -1117,7 +1120,7 @@ export default function AdminSystemParamsPage() {
                   <Input
                     className="admin-system-params-search-input"
                     placeholder={t("搜索分类...")}
-                    prefix={<SearchOutlined />}
+                    prefix={<LpToolIcon name="search" size={14} />}
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
                     allowClear
@@ -1199,7 +1202,7 @@ export default function AdminSystemParamsPage() {
               <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                 <Button
                   htmlType="button"
-                  icon={<SearchOutlined />}
+                  icon={<LpToolIcon name="search" size={14} />}
                   onClick={handleQuery}
                   className="admin-search-btn" loading={listQuery.isFetching}
                 >
@@ -1215,8 +1218,8 @@ export default function AdminSystemParamsPage() {
                   setPagination((prev) => ({ ...prev, current: 1 }));
                 }}
                 options={[
-                  { label: t("卡片视图"), value: "card" },
-                  { label: t("列表视图"), value: "table" },
+                  { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                  { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                 ]}
               />
             </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * 防雷测试集详情面板（动态选项卡内容）：用例管理 + 批量执行 + 执行历史。
  *
@@ -34,7 +36,7 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from "@ant-design/icons";
+import { PlayCircleOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useI18n } from "@/lib/i18n";
@@ -466,7 +468,7 @@ export function FlTestSetDetailPanel({
               <Button
                 size="small"
                 type="link"
-                icon={<EditOutlined />}
+                icon={<LpToolIcon name="edit" size={14} />}
                 onClick={() => {
                   setEditingCase(row);
                   setCaseModalOpen(true);
@@ -481,7 +483,7 @@ export function FlTestSetDetailPanel({
                 description={t("删除后不可恢复，确认删除？")}
                 onConfirm={() => deleteCaseMutation.mutateAsync(row.id)}
               >
-                <Button size="small" type="link" danger icon={<DeleteOutlined />}>
+                <Button size="small" type="link" danger icon={<LpToolIcon name="delete" size={14} />}>
                   {t("删除")}
                 </Button>
               </Popconfirm>
@@ -551,7 +553,7 @@ export function FlTestSetDetailPanel({
             {activeTab === "cases" && canManage ? (
               <Button
                 type="primary"
-                icon={<PlusOutlined />}
+                icon={<LpToolIcon name="plus" size={14} />}
                 onClick={() => {
                   setEditingCase(null);
                   setCaseModalOpen(true);
@@ -1096,7 +1098,7 @@ function FlTestCaseModal({
             <div style={{ marginTop: 12 }}>
               <Space size={8} style={{ marginBottom: 8 }}>
                 <Typography.Text strong>{t("结果评估标准")}</Typography.Text>
-                <Button size="small" icon={<PlusOutlined />} onClick={() => setMetrics((prev) => [...prev, { key: "", label: "", min: null, max: null }])}>
+                <Button size="small" icon={<LpToolIcon name="plus" size={14} />} onClick={() => setMetrics((prev) => [...prev, { key: "", label: "", min: null, max: null }])}>
                   {t("加一条")}
                 </Button>
               </Space>
@@ -1188,7 +1190,7 @@ function FlTestCaseModal({
                           size="small"
                           type="text"
                           danger
-                          icon={<DeleteOutlined />}
+                          icon={<LpToolIcon name="delete" size={14} />}
                           onClick={() => setMetrics((prev) => prev.filter((_, i) => i !== index))}
                         />
                       ),

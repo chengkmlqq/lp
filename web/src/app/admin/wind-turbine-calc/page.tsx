@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import {
   useCallback,
   useEffect,
@@ -12,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   App,
   Button,
@@ -38,17 +41,6 @@ import {
   type TabsProps,
   type TableColumnsType,
 } from "antd";
-import {
-  DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  StopOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
@@ -719,21 +711,21 @@ export default function WindTurbineCalcListPage() {
           return (
             <ModoActionGroup
               actions={[
-                { key: "detail", label: t("详情"), icon: <EyeOutlined />, onClick: () => openDetail(record.id, label) },
+                { key: "detail", label: t("详情"), icon: <LpToolIcon name="eye" size={14} />, onClick: () => openDetail(record.id, label) },
                 ...(canReadLogs && record.task_id
                   ? [{
                       key: "log",
                       label: t("日志"),
-                      icon: <FileTextOutlined />,
+                      icon: <LpToolIcon name="documents" size={14} />,
                       onClick: () => openLogViewer(record.task_id, label),
                     }]
                   : []),
-                { key: "export", label: t("导出"), icon: <DownloadOutlined />, onClick: () => handleExportCsv(record) },
+                { key: "export", label: t("导出"), icon: <LpToolIcon name="data-import" size={14} />, onClick: () => handleExportCsv(record) },
                 ...(active && canManage
                   ? [{
                       key: "cancel",
                       label: t("取消"),
-                      icon: <StopOutlined />,
+                      icon: <LpToolIcon name="stop" size={14} />,
                       danger: true,
                       onClick: () => handleCancel(record),
                     }]
@@ -742,7 +734,7 @@ export default function WindTurbineCalcListPage() {
                   ? [{
                       key: "delete",
                       label: t("删除"),
-                      icon: <DeleteOutlined />,
+                      icon: <LpToolIcon name="delete" size={14} />,
                       danger: true,
                       onClick: () => handleDelete(record),
                     }]
@@ -794,7 +786,7 @@ export default function WindTurbineCalcListPage() {
       {
         key: "detail",
         label: t("详情"),
-        icon: <EyeOutlined />,
+        icon: <LpToolIcon name="eye" size={14} />,
         onClick: () => openDetail(record.id, title),
       },
       ...(canLog && taskId
@@ -802,7 +794,7 @@ export default function WindTurbineCalcListPage() {
             {
               key: "log",
               label: t("运行日志"),
-              icon: <FileTextOutlined />,
+              icon: <LpToolIcon name="documents" size={14} />,
               onClick: () => openLogViewer(taskId, title),
             },
           ]
@@ -810,7 +802,7 @@ export default function WindTurbineCalcListPage() {
       {
         key: "export",
         label: t("导出 CSV"),
-        icon: <DownloadOutlined />,
+        icon: <LpToolIcon name="data-import" size={14} />,
         onClick: () => handleExportCsv(record),
       },
       ...(active && canManage
@@ -818,7 +810,7 @@ export default function WindTurbineCalcListPage() {
             {
               key: "cancel",
               label: t("取消"),
-              icon: <StopOutlined />,
+              icon: <LpToolIcon name="stop" size={14} />,
               danger: true,
               onClick: () => handleCancel(record),
             },
@@ -829,7 +821,7 @@ export default function WindTurbineCalcListPage() {
             {
               key: "delete",
               label: t("删除"),
-              icon: <DeleteOutlined />,
+              icon: <LpToolIcon name="delete" size={14} />,
               danger: true,
               onClick: () => handleDelete(record),
             },
@@ -869,7 +861,7 @@ export default function WindTurbineCalcListPage() {
       >
         <div className="flex flex-col">
           <div className="admin-lightning-distribution-event-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-            <ThunderboltOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="wind-turbine" size={16} className="text-gray-500" />
             <div className="flex flex-1 min-w-0 items-center justify-between gap-2">
               <Tooltip title={title}>
                 <Text strong className="truncate min-w-0">
@@ -931,7 +923,7 @@ export default function WindTurbineCalcListPage() {
                       type="text"
                       size="small"
                       aria-label={t("更多操作")}
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       onClick={(event) => {
                         event.stopPropagation();
                       }}
@@ -957,7 +949,7 @@ export default function WindTurbineCalcListPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           canManage && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreate}>
               {t("新建计算")}
             </Button>
           )
@@ -991,7 +983,7 @@ export default function WindTurbineCalcListPage() {
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0 }}>
                       <Space>
-                        <Button icon={<SearchOutlined />} onClick={() => setKeyword(keywordInput.trim())}>
+                        <Button icon={<LpToolIcon name="search" size={14} />} onClick={() => setKeyword(keywordInput.trim())}>
                           {t("查询")}
                         </Button>
                       </Space>
@@ -1001,8 +993,8 @@ export default function WindTurbineCalcListPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>

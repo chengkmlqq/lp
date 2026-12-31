@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
 import dayjs, { type Dayjs } from "dayjs";
 import type { ComponentType, RefAttributes } from "react";
@@ -25,7 +27,7 @@ import {
   type CardProps,
   type TableColumnsType,
 } from "antd";
-import { CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, DeleteOutlined, FileTextOutlined, ReloadOutlined, SearchOutlined, SyncOutlined, UnorderedListOutlined } from "@ant-design/icons";
+import { ClockCircleOutlined, CloseCircleOutlined, UnorderedListOutlined } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
@@ -646,7 +648,7 @@ export default function AdminTaskMonitorPage() {
         label: t("执行中"),
         value: taskStats.ready ? String(taskStats.running) : "—",
         hint: taskStats.ready ? `${t("占比")} ${taskStats.share(taskStats.running)}` : "",
-        icon: <SyncOutlined />,
+        icon: <LpToolIcon name="refresh" size={14} />,
         tone: "#3261ce",
         toneBg: "rgba(50, 97, 206, 0.08)",
         stateFilter: "STARTED",
@@ -666,7 +668,7 @@ export default function AdminTaskMonitorPage() {
         label: t("成功"),
         value: taskStats.ready ? String(taskStats.success) : "—",
         hint: taskStats.ready ? `${t("占比")} ${taskStats.share(taskStats.success)}` : "",
-        icon: <CheckCircleOutlined />,
+        icon: <LpToolIcon name="status-success" size={14} />,
         tone: "#36a071",
         toneBg: "rgba(85, 188, 138, 0.14)",
         stateFilter: "SUCCESS",
@@ -743,7 +745,7 @@ export default function AdminTaskMonitorPage() {
               type="text"
               size="small"
               aria-label={t("日志")}
-              icon={<FileTextOutlined />}
+              icon={<LpToolIcon name="documents" size={14} />}
               onClick={(event) => {
                 event.stopPropagation();
                 handleViewLog(task.task_id);
@@ -850,7 +852,7 @@ export default function AdminTaskMonitorPage() {
               <Button
                 danger
                 size="small"
-                icon={<DeleteOutlined />}
+                icon={<LpToolIcon name="delete" size={14} />}
                 disabled={selectedTaskIds.length === 0}
                 loading={batchDeleting}
                 onClick={handleBatchDelete}
@@ -877,7 +879,7 @@ export default function AdminTaskMonitorPage() {
             />
             <Tooltip title={t("立即刷新")}>
               <Button
-                icon={<ReloadOutlined />}
+                icon={<LpToolIcon name="refresh" size={14} />}
                 aria-label={t("立即刷新")}
                 loading={overviewQuery.isFetching}
                 onClick={() => void refetchOverview()}
@@ -935,7 +937,7 @@ export default function AdminTaskMonitorPage() {
               <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                 <Button
                   htmlType="button"
-                  icon={<SearchOutlined />}
+                  icon={<LpToolIcon name="search" size={14} />}
                   onClick={handleSearch}
                   className="admin-search-btn" loading={overviewQuery.isFetching}
                 >
@@ -993,7 +995,7 @@ export default function AdminTaskMonitorPage() {
               <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                 <Button
                   htmlType="button"
-                  icon={<SearchOutlined />}
+                  icon={<LpToolIcon name="search" size={14} />}
                   onClick={handleSearch}
                   className="admin-search-btn" loading={overviewQuery.isFetching}
                 >

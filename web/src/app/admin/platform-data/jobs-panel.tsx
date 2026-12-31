@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 /**
  * 基础数据包任务列表面板（导出页与导入页共用）。
  *
@@ -37,16 +39,9 @@ import {
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
-  ClockCircleOutlined,
-  DeleteOutlined,
-  DownloadOutlined,
-  ExportOutlined,
-  FileTextOutlined,
   FileZipOutlined,
-  ImportOutlined,
-  MoreOutlined,
-  SearchOutlined,
   TagsOutlined,
 } from "@ant-design/icons";
 
@@ -347,7 +342,7 @@ export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, Pla
               {
                 key: "delete",
                 label: t("删除"),
-                icon: <DeleteOutlined />,
+                icon: <LpToolIcon name="delete" size={14} />,
                 danger: true,
                 onClick: () => handleDelete(record),
               },
@@ -389,7 +384,7 @@ export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, Pla
             <Form.Item style={{ marginBottom: 0 }}>
               <Button
                 htmlType="button"
-                icon={<SearchOutlined />}
+                icon={<LpToolIcon name="search" size={14} />}
                 onClick={handleSearch}
                 loading={loading}
                 className="admin-search-btn"
@@ -402,8 +397,8 @@ export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, Pla
             value={viewMode}
             onChange={(value) => setViewMode(value as "card" | "list")}
             options={[
-              { label: t("卡片视图"), value: "card" },
-              { label: t("列表视图"), value: "list" },
+              { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+              { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
             ]}
           />
         </div>
@@ -506,9 +501,9 @@ function PlatformDataJobCard({
       <div className="flex flex-col">
         <div className="admin-platform-data-job-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
           {isExport ? (
-            <ExportOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="data-export" size={16} className="text-base text-gray-500" />
           ) : (
-            <ImportOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="data-import" size={16} className="text-base text-gray-500" />
           )}
           <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
             <Typography.Text strong className="truncate">
@@ -543,7 +538,7 @@ function PlatformDataJobCard({
             </Text>
           </div>
           <div className="flex items-center gap-2">
-            <ClockCircleOutlined className="text-xs text-gray-500" />
+            <LpToolIcon name="task-schedule" size={14} className="text-gray-500" />
             <Text type="secondary" className="text-xs">
               {t("创建时间")}：{formatDateTime(job.create_date)}
             </Text>
@@ -561,7 +556,7 @@ function PlatformDataJobCard({
               <Button
                 type="text"
                 size="small"
-                icon={<FileTextOutlined />}
+                icon={<LpToolIcon name="documents" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   onDetail(job);
@@ -572,7 +567,7 @@ function PlatformDataJobCard({
               <Button
                 type="text"
                 size="small"
-                icon={<DownloadOutlined />}
+                icon={<LpToolIcon name="data-import" size={14} />}
                 disabled={!job.artifact_filename}
                 onClick={(event) => {
                   event.stopPropagation();
@@ -587,7 +582,7 @@ function PlatformDataJobCard({
                     key: "delete",
                     label: (
                       <Space size={4}>
-                        <DeleteOutlined />
+                        <LpToolIcon name="delete" size={14} />
                         <span>{t("删除")}</span>
                       </Space>
                     ),
@@ -605,7 +600,7 @@ function PlatformDataJobCard({
                 <Button
                   type="text"
                   size="small"
-                  icon={<MoreOutlined />}
+                  icon={<LpToolIcon name="more" size={14} />}
                   onClick={(event) => {
                     event.stopPropagation();
                   }}

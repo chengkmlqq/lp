@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 // 系统总览 —— 可配置卡片渲染器
 // 卡片类型与后端 overview_config_service.WIDGET_TYPES 一一对应；
 // 数据全部来自 GET /api/v1/admin/overview（前端按配置过滤/拼装，不再新增后端统计接口）。
@@ -15,7 +17,6 @@ import {
   DatabaseOutlined,
   ExperimentOutlined,
   FileImageOutlined,
-  FileTextOutlined,
   FolderOpenOutlined,
   HistoryOutlined,
   NodeIndexOutlined,
@@ -24,7 +25,6 @@ import {
   ScheduleOutlined,
   SlidersOutlined,
   ThunderboltOutlined,
-  UserOutlined,
 } from "@ant-design/icons";
 
 import type { ComponentType, ReactNode, RefAttributes } from "react";
@@ -89,8 +89,8 @@ const ASSET_ICONS: Record<string, ReactNode> = {
   lightning_distribution: <AreaChartOutlined />,
   elevation_file_record: <FileImageOutlined />,
   file_index: <FolderOpenOutlined />,
-  document: <FileTextOutlined />,
-  user: <UserOutlined />,
+  document: <LpToolIcon name="documents" size={14} />,
+  user: <LpToolIcon name="users" size={14} />,
   role: <SafetyCertificateOutlined />,
 };
 

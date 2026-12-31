@@ -1,6 +1,8 @@
 "use client";
 
-import { SearchOutlined } from "@ant-design/icons";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
+
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, Form, Input, Space, Spin, Typography } from "antd";
 import Link from "next/link";
@@ -135,7 +137,7 @@ export function PowerLineMapPanel({ lineId, accessToken }: PowerLineMapPanelProp
             />
           </Form.Item>
           <Form.Item style={{ marginBottom: 0 }}>
-            <Button htmlType="button" icon={<SearchOutlined />} onClick={applyFilters} className="admin-search-btn">
+            <Button htmlType="button" icon={<LpToolIcon name="search" size={14} />} onClick={applyFilters} className="admin-search-btn">
               {t("查询")}
             </Button>
           </Form.Item>

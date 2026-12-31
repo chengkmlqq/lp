@@ -130,6 +130,9 @@ import RobotOutlined from "@ant-design/icons/RobotOutlined";
 import BulbOutlined from "@ant-design/icons/BulbOutlined";
 import FireOutlined from "@ant-design/icons/FireOutlined";
 
+// ─── LP 工具广场专属图标（design/tool-square-icons，线性 1.75 + 品牌蓝单强调） ───
+import { LP_TOOL_ICON_MAP } from "@/lib/lp-tool-icons";
+
 // ─── 导出类型 ───
 
 export type IconEntry = {

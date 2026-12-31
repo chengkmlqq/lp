@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import {
   useCallback,
   useEffect,
@@ -12,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   App,
   Button,
@@ -34,17 +37,6 @@ import {
   type TabsProps,
   type TableColumnsType,
 } from "antd";
-import {
-  DeleteOutlined,
-  DownloadOutlined,
-  EyeOutlined,
-  FileTextOutlined,
-  MoreOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  StopOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
@@ -486,20 +478,20 @@ export default function WindFarmCalcListPage() {
           const detailAction = {
             key: "detail",
             label: t("详情"),
-            icon: <EyeOutlined />,
+            icon: <LpToolIcon name="eye" size={14} />,
             onClick: () => openDetail(record.id, record.name || record.id),
           };
           const logAction = {
             key: "log",
             label: t("运行日志"),
-            icon: <FileTextOutlined />,
+            icon: <LpToolIcon name="documents" size={14} />,
             visible: canReadLogs && !!record.task_id,
             onClick: () => openLogViewer(record.task_id),
           };
           const exportAction = {
             key: "export",
             label: t("导出"),
-            icon: <DownloadOutlined />,
+            icon: <LpToolIcon name="data-import" size={14} />,
             visible: record.status === "completed",
             onClick: () =>
               void downloadFileWithAuth(
@@ -510,7 +502,7 @@ export default function WindFarmCalcListPage() {
           const cancelAction = {
             key: "cancel",
             label: t("取消"),
-            icon: <StopOutlined />,
+            icon: <LpToolIcon name="stop" size={14} />,
             danger: true,
             visible: (record.status === "processing" || record.status === "pending") && canManage,
             onClick: () => handleCancel(record),
@@ -518,7 +510,7 @@ export default function WindFarmCalcListPage() {
           const deleteAction = {
             key: "delete",
             label: t("删除"),
-            icon: <DeleteOutlined />,
+            icon: <LpToolIcon name="delete" size={14} />,
             danger: true,
             visible: canManage,
             onClick: () => handleDelete(record),
@@ -579,7 +571,7 @@ export default function WindFarmCalcListPage() {
       {
         key: "detail",
         label: t("详情"),
-        icon: <EyeOutlined />,
+        icon: <LpToolIcon name="eye" size={14} />,
         onClick: () => openDetail(record.id, record.name || record.id),
       },
       ...(hasLog
@@ -587,7 +579,7 @@ export default function WindFarmCalcListPage() {
             {
               key: "log",
               label: t("运行日志"),
-              icon: <FileTextOutlined />,
+              icon: <LpToolIcon name="documents" size={14} />,
               onClick: () => openLogViewer(taskId),
             },
           ]
@@ -597,7 +589,7 @@ export default function WindFarmCalcListPage() {
             {
               key: "export",
               label: t("导出"),
-              icon: <DownloadOutlined />,
+              icon: <LpToolIcon name="data-import" size={14} />,
               onClick: () =>
                 void downloadFileWithAuth(
                   `${API_BASE}/${record.id}/export`,
@@ -611,7 +603,7 @@ export default function WindFarmCalcListPage() {
             {
               key: "cancel",
               label: t("取消"),
-              icon: <StopOutlined />,
+              icon: <LpToolIcon name="stop" size={14} />,
               danger: true,
               onClick: () => handleCancel(record),
             },
@@ -622,7 +614,7 @@ export default function WindFarmCalcListPage() {
             {
               key: "delete",
               label: t("删除"),
-              icon: <DeleteOutlined />,
+              icon: <LpToolIcon name="delete" size={14} />,
               danger: true,
               onClick: () => handleDelete(record),
             },
@@ -662,7 +654,7 @@ export default function WindFarmCalcListPage() {
       >
         <div className="flex flex-col">
           <div className="admin-lightning-distribution-event-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-            <ThunderboltOutlined className="text-base text-gray-500" />
+            <LpToolIcon name="wind-farm-calc" size={16} className="text-gray-500" />
             <div className="flex flex-1 min-w-0 items-center justify-between gap-2">
               <Tooltip title={record.name || record.id}>
                 <Text strong className="truncate min-w-0">
@@ -736,7 +728,7 @@ export default function WindFarmCalcListPage() {
                     type="text"
                     size="small"
                     aria-label={t("更多操作")}
-                    icon={<MoreOutlined />}
+                    icon={<LpToolIcon name="more" size={14} />}
                     onClick={(event) => event.stopPropagation()}
                   />
                 </Dropdown>
@@ -781,7 +773,7 @@ export default function WindFarmCalcListPage() {
         className="modo-page-tabs"
         tabBarExtraContent={
           canManage ? (
-            <Button icon={<PlusOutlined />} type="primary" onClick={openCreate}>{t("新建计算")}</Button>
+            <Button icon={<LpToolIcon name="plus" size={14} />} type="primary" onClick={openCreate}>{t("新建计算")}</Button>
           ) : null
         }
         items={[
@@ -813,7 +805,7 @@ export default function WindFarmCalcListPage() {
                     </Form.Item>
                     <Form.Item style={{ marginBottom: 0 }}>
                       <Space>
-                        <Button icon={<SearchOutlined />} onClick={() => setKeyword(keywordInput)}>{t("查询")}</Button>
+                        <Button icon={<LpToolIcon name="search" size={14} />} onClick={() => setKeyword(keywordInput)}>{t("查询")}</Button>
                       </Space>
                     </Form.Item>
                   </Form>
@@ -821,8 +813,8 @@ export default function WindFarmCalcListPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>

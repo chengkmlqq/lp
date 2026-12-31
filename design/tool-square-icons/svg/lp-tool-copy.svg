@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="复制">
+  <title>复制</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="8.6" y="8.6" width="11.4" height="11.4" rx="2" stroke="#3261CE"/>
+    <path d="M15.6 8.6 V6 A1.9 1.9 0 0 0 13.7 4.1 H6 A1.9 1.9 0 0 0 4.1 6 V13.7 A1.9 1.9 0 0 0 6 15.6 H8.6"/>
+  </g>
+</svg>

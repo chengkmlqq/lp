@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient, useQueries } from "@tanstack/react-query";
+import { vmOptIcon } from "@/components/view-mode-option";
 import {
   Alert,
   App,
@@ -22,14 +25,7 @@ import {
 } from "antd";
 import {
   ApartmentOutlined,
-  CheckCircleOutlined,
-  DeleteOutlined,
-  EditOutlined,
   FolderFilled,
-  InboxOutlined,
-  PlusOutlined,
-  QuestionCircleOutlined,
-  SearchOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import type { DataNode } from "antd/es/tree";
@@ -1261,14 +1257,14 @@ export default function AtpModelsPage() {
                 {
                   key: "edit",
                   label: t("编辑"),
-                  icon: <EditOutlined />,
+                  icon: <LpToolIcon name="edit" size={14} />,
                   disabled: !canManage || rowBusy,
                   onClick: () => openEditModal(item),
                 },
                 {
                   key: "delete",
                   label: t("删除"),
-                  icon: <DeleteOutlined />,
+                  icon: <LpToolIcon name="delete" size={14} />,
                   danger: true,
                   visible: canManage,
                   disabled: rowBusy,
@@ -1350,7 +1346,7 @@ export default function AtpModelsPage() {
                 type="primary"
                 disabled={!canManage}
                 onClick={openCreateModal}
-                icon={<PlusOutlined />}
+                icon={<LpToolIcon name="plus" size={14} />}
               >
                 {t("新建模型")}
               </Button>
@@ -1387,7 +1383,7 @@ export default function AtpModelsPage() {
                           <Input
                             className="admin-atp-models-search-input"
                             placeholder={t("搜索电压等级/塔型/场景/避雷器组合")}
-                            prefix={<SearchOutlined />}
+                            prefix={<LpToolIcon name="search" size={14} />}
                             value={treeFilterKeyword}
                             onChange={(e) => setTreeFilterKeyword(e.target.value)}
                             allowClear
@@ -1488,8 +1484,8 @@ export default function AtpModelsPage() {
                           value={viewMode}
                           onChange={(value) => setViewModeOverride(value as "card" | "list")}
                           options={[
-                            { label: t("卡片视图"), value: "card" },
-                            { label: t("列表视图"), value: "list" },
+                            { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                            { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                           ]}
                         />
                       </div>
@@ -1710,7 +1706,7 @@ export default function AtpModelsPage() {
                 <Tooltip
                   title={t("支持选择整个 ATP 模型目录，系统只上传 .atp / .dat / .acp 文件。平台目前只接收旧版模型（$INCLUDE + .lib，ATPDraw 6.x/7.0/7.1），请上传 work.atp + long/short/dahao/xiaohao 四个 .dat；.acp 仅作 ATPDraw 工程存档，不参与计算。新版（$INSERT，ATPDraw 7.2+）模型不再接收。")}
                 >
-                  <QuestionCircleOutlined className="text-[var(--ant-color-text-tertiary)]" />
+                  <LpToolIcon name="question" size={14} className="text-[var(--ant-color-text-tertiary)]" />
                 </Tooltip>
               </Space>
             }
@@ -1744,7 +1740,7 @@ export default function AtpModelsPage() {
               >
                 {fileList.length === 0 ? (
                   <div className="py-2">
-                    <InboxOutlined style={{ fontSize: 30, color: "var(--ant-color-text-tertiary)" }} />
+                    <LpToolIcon name="data-import" size={30} className="[color:var(--ant-color-text-tertiary)]" />
                     <p className="mb-0 mt-2 text-sm text-[var(--ant-color-text-secondary)]">
                       {t("点击或拖拽模型文件夹到此区域上传")}
                     </p>
@@ -1759,7 +1755,7 @@ export default function AtpModelsPage() {
                       <Progress percent={uploadProgress} size="small" style={{ marginTop: 8 }} />
                     ) : tempFileId ? (
                       <Typography.Text type="success">
-                        <CheckCircleOutlined /> {t("上传完成，可以创建模型")}
+                        <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以创建模型")}
                       </Typography.Text>
                     ) : (
                       <Typography.Text type="warning">{t("上传中…")}</Typography.Text>

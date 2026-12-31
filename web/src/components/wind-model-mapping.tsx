@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -19,7 +21,7 @@ import {
   Typography,
   type TableColumnsType,
 } from "antd";
-import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
+
 
 import { useAuth } from "@/components/auth-provider";
 import { ModoPagination } from "@/components/biz/modo-pagination";
@@ -356,7 +358,7 @@ function WindModelSection({ config, active, canManage }: WindModelSectionProps) 
           <Form.Item style={{ marginBottom: 0 }}>
             <Input
               allowClear
-              prefix={<SearchOutlined />}
+              prefix={<LpToolIcon name="search" size={14} />}
               placeholder={t("搜索编码 / 名称")}
               style={{ width: 240 }}
               value={keywordInput}
@@ -375,7 +377,7 @@ function WindModelSection({ config, active, canManage }: WindModelSectionProps) 
           </Form.Item>
         </Form>
         {canManage ? (
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+          <Button type="primary" icon={<LpToolIcon name="plus" size={14} />} onClick={openCreate}>
             {t(config.createTitle)}
           </Button>
         ) : null}

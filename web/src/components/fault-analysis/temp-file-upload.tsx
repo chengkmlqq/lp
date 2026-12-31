@@ -1,13 +1,13 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { App, Button, Progress, Space, Spin, Typography } from "antd";
 import {
-  CheckCircleOutlined,
   CloseCircleOutlined,
   DownOutlined,
   UpOutlined,
-  UploadOutlined,
 } from "@ant-design/icons";
 
 import { useAuth } from "@/components/auth-provider";
@@ -525,7 +525,7 @@ export function TempFileUpload({
         }}
       />
       <div className="flex items-center gap-2">
-        <Button size="small" icon={<UploadOutlined />} onClick={triggerPicker}>
+        <Button size="small" icon={<LpToolIcon name="data-export" size={14} />} onClick={triggerPicker}>
           {buttonLabel ?? t("选择文件")}
         </Button>
         {trailing}
@@ -547,7 +547,7 @@ export function TempFileUpload({
                 )}
                 {item.status === "done" && (
                   <Typography.Text type="success" style={{ fontSize: 12 }}>
-                    <CheckCircleOutlined /> {t("上传完成")}
+                    <LpToolIcon name="status-success" size={14} /> {t("上传完成")}
                   </Typography.Text>
                 )}
                 {item.status === "error" && (

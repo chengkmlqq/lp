@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="故障复现">
+  <title>LP 工具广场 · 故障复现</title>
+  <g id="lp-tool/fault-replay" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4 A8 8 0 1 1 5.07 8"/>
+    <path d="M9.5 2.2 L12 4 L9.5 5.8"/>
+    <path d="M13.2 8.2 L10.6 13 H13.2 L10.9 17.6" stroke="#3261CE"/>
+  </g>
+</svg>

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 // Worker 监控页（2026-12-18 优化）。
 //
 // 旧版只有卡片视图，接口返回的队列/并发/预留/定时等监控信息没展示；
@@ -11,6 +13,7 @@
 // - 任务明细改为按执行节点打开动态 Tab，内部用「运行中/预留/定时/最近」四个分区，
 //   不再用抽屉堆叠宽表。
 import Link from "next/link";
+import { vmOptIcon } from "@/components/view-mode-option";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType, CSSProperties, ReactNode, RefAttributes } from "react";
@@ -36,9 +39,6 @@ import {
 } from "antd";
 import {
   ClusterOutlined,
-  EyeOutlined,
-  ReloadOutlined,
-  SearchOutlined,
 } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
@@ -366,7 +366,7 @@ function WorkerTaskPanel({ worker }: { worker: string }) {
           </Text>
         </Space>
         <Button
-          icon={<ReloadOutlined />}
+          icon={<LpToolIcon name="refresh" size={14} />}
           size="small"
           onClick={() => void query.refetch()}
           loading={query.isFetching}
@@ -817,7 +817,7 @@ export default function AdminWorkersPage() {
         <Button
           block
           size="small"
-          icon={<EyeOutlined />}
+          icon={<LpToolIcon name="eye" size={14} />}
           className="admin-workers-worker-card-action"
           onClick={(event) => {
             event.stopPropagation();
@@ -874,7 +874,7 @@ export default function AdminWorkersPage() {
                       <Button
                         type="primary"
                         htmlType="button"
-                        icon={<SearchOutlined />}
+                        icon={<LpToolIcon name="search" size={14} />}
                         onClick={handleWorkerSearch}
                         loading={overviewQuery.isFetching}
                       >
@@ -886,8 +886,8 @@ export default function AdminWorkersPage() {
                     value={viewMode}
                     onChange={(value) => setViewMode(value as "card" | "list")}
                     options={[
-                      { label: t("卡片视图"), value: "card" },
-                      { label: t("列表视图"), value: "list" },
+                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                      { label: vmOptIcon("list-view", t("列表视图")), value: "list" },
                     ]}
                   />
                 </div>

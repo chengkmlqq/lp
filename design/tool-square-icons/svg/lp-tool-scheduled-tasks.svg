@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="定时任务">
+  <title>LP 工具广场 · 定时任务</title>
+  <g id="lp-tool/scheduled-tasks" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="4" y="5" width="16" height="15.5" rx="2"/>
+    <path d="M8 3.5 V6.5"/>
+    <path d="M16 3.5 V6.5"/>
+    <path d="M4 9.5 H20"/>
+    <circle cx="12" cy="15" r="3" stroke="#3261CE"/>
+    <path d="M12 13.2 V15 L13.6 15.8" stroke="#3261CE"/>
+  </g>
+</svg>

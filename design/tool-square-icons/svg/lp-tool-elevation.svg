@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="高程数据">
+  <title>LP 工具广场 · 高程数据</title>
+  <g id="lp-tool/elevation" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 20.5 H21.5"/>
+    <path d="M2.5 20.5 L9.5 7.5 L13.5 15.5"/>
+    <path d="M11.6 13 L15.5 7.5 L21.5 20.5"/>
+    <circle cx="18" cy="4.8" r="2.1" stroke="#3261CE"/>
+  </g>
+</svg>

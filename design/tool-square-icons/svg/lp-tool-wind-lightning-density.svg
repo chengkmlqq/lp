@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="地闪密度统计">
+  <title>LP 工具广场 · 地闪密度统计（风电）</title>
+  <g id="lp-tool/wind-lightning-density" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17.5 19 H9 a7 7 0 1 1 6.71-9 h1.79 a4.5 4.5 0 1 1 0 9 Z" transform="translate(1.8 1.75) scale(0.85)" stroke-width="2.06"/>
+    <path d="M13 9.4 L10.9 13.2 H13.3 L11.4 16.6" stroke="#3261CE"/>
+  </g>
+</svg>

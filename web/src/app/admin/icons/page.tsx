@@ -1,8 +1,10 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMemo, useState } from "react";
 import { Input, Typography } from "antd";
-import { SearchOutlined } from "@ant-design/icons";
+
 import { useI18n } from "@/lib/i18n";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { ICON_CATEGORIES, resolveIcon } from "@/lib/icon-registry";
@@ -40,7 +42,7 @@ export default function AdminIconsPage() {
       </Title>
       <Input
         placeholder={t("搜索图标名称...")}
-        prefix={<SearchOutlined />}
+        prefix={<LpToolIcon name="search" size={14} />}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         style={{ marginBottom: 24, maxWidth: 320 }}

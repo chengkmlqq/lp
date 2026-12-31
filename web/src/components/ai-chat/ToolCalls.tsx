@@ -1,12 +1,13 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BulbOutlined,
   DatabaseOutlined,
   DownOutlined,
   RightOutlined,
-  SearchOutlined,
   ToolOutlined,
 } from "@ant-design/icons";
 import type { ChatToolEvent, ToolCard } from "@/types/ai-chat";
@@ -215,7 +216,7 @@ export default function ToolCalls({ events, stats, answerStreaming }: Props) {
                     onClick={() => setExpanded((p) => ({ ...p, [ev.id]: !open }))}
                   >
                     <span className="ai-chat-tool-icon">
-                      {isThink ? <BulbOutlined /> : ev.name.startsWith("query_") ? <SearchOutlined /> : <ToolOutlined />}
+                      {isThink ? <BulbOutlined /> : ev.name.startsWith("query_") ? <LpToolIcon name="search" size={14} /> : <ToolOutlined />}
                     </span>
                     <span className="ai-chat-tool-name">
                       {isThink && pending && !thinkPreview ? "思考中…" : toolTitle(ev)}

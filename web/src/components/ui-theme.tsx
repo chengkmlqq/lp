@@ -160,7 +160,7 @@ export function useThemeAppearance(): ThemeAppearanceContextValue {
   return context ?? NOOP_APPEARANCE;
 }
 
-/** MODO 色板 CSS 变量，供页面样式直接引用（与 kb_compilation 同名同值）。 */
+/** MODO 色板 CSS 变量，供页面样式直接引用（2026-12-31 高级感配色：蓝灰中性色阶）。 */
 export const MODO_CSS_VARS = {
   "--modo-primary": "#3261CE",
   "--modo-primary-hover": "#517ED8",
@@ -169,16 +169,16 @@ export const MODO_CSS_VARS = {
   "--modo-success": "#55BC8A",
   "--modo-warning": "#F5A623",
   "--modo-error": "#C3342F",
-  "--modo-gray-1": "#F9FBFD", // 布局底 / 表头底
-  "--modo-gray-2": "#EFF4F9", // 页面灰底 / 输入填充
-  "--modo-gray-3": "#E3E9EF", // 边框
-  "--modo-gray-4": "#B3C0CC", // 占位 / 禁用
-  "--modo-gray-6": "#79879C", // 次要文字
-  "--modo-gray-8": "#4D5E7D", // 表单 label
-  "--modo-gray-10": "#242E43", // 正文主色
-  "--modo-shadow-1": "0 2px 5px 0 rgba(36, 46, 67, 0.1)",
-  "--modo-shadow-2": "0 4px 10px 0 rgba(36, 46, 67, 0.1)",
-  "--modo-shadow-3": "0 8px 20px 0 rgba(36, 46, 67, 0.1)",
+  "--modo-gray-1": "#F8FAFC", // 布局底 / 表头底
+  "--modo-gray-2": "#F1F5FA", // 页面灰底 / 输入填充
+  "--modo-gray-3": "#E7ECF3", // hairline 边框
+  "--modo-gray-4": "#93A1B5", // 占位 / 禁用
+  "--modo-gray-6": "#5B6B82", // 次要文字
+  "--modo-gray-8": "#3E4F6D", // 表单 label
+  "--modo-gray-10": "#1A2536", // 正文主色（墨色）
+  "--modo-shadow-1": "0 1px 2px 0 rgba(20, 33, 61, 0.05)",
+  "--modo-shadow-2": "0 2px 6px 0 rgba(20, 33, 61, 0.07)",
+  "--modo-shadow-3": "0 4px 12px 0 rgba(20, 33, 61, 0.08)",
   "--app-header-h": "48px",
 } as const;
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,9 +27,6 @@ import {
 } from "antd";
 import {
   ArrowLeftOutlined,
-  CheckCircleOutlined,
-  InboxOutlined,
-  SearchOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
@@ -456,7 +455,7 @@ export default function AdminPowerLineTowersPage() {
           <Form.Item style={{ marginBottom: 0 }}>
             <Button
               htmlType="button"
-              icon={<SearchOutlined />}
+              icon={<LpToolIcon name="search" size={14} />}
               onClick={handleSearch}
               className="admin-search-btn"
               loading={towersQuery.isFetching}
@@ -568,7 +567,7 @@ export default function AdminPowerLineTowersPage() {
                       <Progress percent={uploadProgress} size="small" style={{ marginTop: 8 }} />
                     ) : tempFileId ? (
                       <Typography.Text type="success">
-                        <CheckCircleOutlined /> {t("上传完成，可以确认导入")}
+                        <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以确认导入")}
                       </Typography.Text>
                     ) : (
                       <Typography.Text type="warning">{t("上传中…")}</Typography.Text>
@@ -577,7 +576,7 @@ export default function AdminPowerLineTowersPage() {
                 ) : (
                   <>
                     <p className="ant-upload-drag-icon">
-                      <InboxOutlined />
+                      <LpToolIcon name="data-import" size={14} />
                     </p>
                     <p className="ant-upload-text">{t("点击或拖拽文件到此区域上传")}</p>
                     <p className="ant-upload-hint" style={{ color: "#999", marginTop: 8 }}>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="行波">
+  <title>LP 工具广场 · 行波</title>
+  <g id="lp-tool/traveling-wave" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 12 C5.4 7.4 8.1 7.4 10.5 12 C12.9 16.6 15.6 16.6 18 12"/>
+    <path d="M18 12 H21 M18.9 9.9 L21 12 L18.9 14.2" stroke="#3261CE"/>
+  </g>
+</svg>

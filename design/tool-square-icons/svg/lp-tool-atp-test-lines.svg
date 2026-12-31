@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="ATP 测试线路">
+  <title>LP 工具广场 · ATP 测试线路</title>
+  <g id="lp-tool/atp-test-lines" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="7" cy="14.5" r="1.7"/>
+    <circle cx="17" cy="14.5" r="1.7"/>
+    <path d="M8.7 14.5 H15.3"/>
+    <path d="M5.5 9.5 C7.3 5.9 9.7 5.9 11.5 9.5 C13.3 13.1 15.7 13.1 17.5 9.5" stroke="#3261CE"/>
+  </g>
+</svg>

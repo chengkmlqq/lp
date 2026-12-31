@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="密钥">
+  <title>密钥</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="7.2" cy="12" r="3.7"/>
+    <path d="M10.9 12 H20.3"/>
+    <path d="M16.4 12 V15.2" stroke="#3261CE"/>
+    <path d="M20.3 12 V14.4" stroke="#3261CE"/>
+  </g>
+</svg>

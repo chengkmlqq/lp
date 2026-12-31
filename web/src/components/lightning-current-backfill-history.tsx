@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { Dayjs } from "dayjs";
@@ -30,7 +32,7 @@ import type { MenuProps } from "antd";
 import { useI18n } from "@/lib/i18n";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
-import { MoreOutlined } from "@ant-design/icons";
+
 import { useBackfillTaskProgressSync, type BackfillTaskPatch } from "@/hooks/use-backfill-task-progress";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
 import { readApiError } from "@/lib/api";
@@ -654,7 +656,7 @@ export function LightningCurrentBackfillHistoryTable({
                 {t("详情")}
               </Button>
               <Dropdown menu={{ items: moreMenuItems }} trigger={["click"]}>
-                <Button size="small" icon={<MoreOutlined />} />
+                <Button size="small" icon={<LpToolIcon name="more" size={14} />} />
               </Dropdown>
             </Space>
           );

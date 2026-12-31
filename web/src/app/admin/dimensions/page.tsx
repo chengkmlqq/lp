@@ -1,6 +1,9 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import Link from "next/link";
+import { vmOptIcon } from "@/components/view-mode-option";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -29,7 +32,7 @@ import {
   type TableColumnsType,
   type TreeProps,
 } from "antd";
-import { EditOutlined, MoreOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
+
 import type { DataNode } from "antd/es/tree";
 import type { ComponentType, RefAttributes } from "react";
 
@@ -836,7 +839,7 @@ export default function AdminDimensionsPage() {
                     type="text"
                     size="small"
                     disabled={deleteLoading}
-                    icon={<EditOutlined />}
+                    icon={<LpToolIcon name="edit" size={14} />}
                     onClick={(event) => {
                       event.stopPropagation();
                       openDimensionEdit(item);
@@ -849,7 +852,7 @@ export default function AdminDimensionsPage() {
                       type="text"
                       size="small"
                       disabled={deleteLoading}
-                      icon={<MoreOutlined />}
+                      icon={<LpToolIcon name="more" size={14} />}
                       onClick={(event) => event.stopPropagation()}
                     />
                   </Tooltip>
@@ -925,7 +928,7 @@ export default function AdminDimensionsPage() {
           <Space>
             {canManage && (
               <Button type="primary" onClick={openDimensionCreate}>
-                <PlusOutlined /> {t("新建维度项")}
+                <LpToolIcon name="plus" size={14} /> {t("新建维度项")}
               </Button>
             )}
             {canManage && selectedTypeId !== null ? (
@@ -971,7 +974,7 @@ export default function AdminDimensionsPage() {
                 styles={{ body: { flex: 1, overflow: "auto", padding: 0 } }}
                 actions={canManage ? [
                   <Button type="text" key="add-type" onClick={() => openTypeCreate(null)} style={{ width: "100%", color: "var(--ant-color-primary)" }}>
-                    <PlusOutlined /> {t("新建类型")}
+                    <LpToolIcon name="plus" size={14} /> {t("新建类型")}
                   </Button>,
                 ] : undefined}
               >
@@ -980,7 +983,7 @@ export default function AdminDimensionsPage() {
                     <Input
                       className="admin-system-params-search-input"
                       placeholder={t("搜索类型...")}
-                      prefix={<SearchOutlined />}
+                      prefix={<LpToolIcon name="search" size={14} />}
                       value={typeSearch}
                       onChange={(e) => setTypeSearch(e.target.value)}
                       allowClear
@@ -1061,7 +1064,7 @@ export default function AdminDimensionsPage() {
                 <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
                   <Button
                     htmlType="button"
-                    icon={<SearchOutlined />}
+                    icon={<LpToolIcon name="search" size={14} />}
                     onClick={handleQuery}
                     className="admin-search-btn" loading={listQuery.isFetching}
                   >
@@ -1093,8 +1096,8 @@ export default function AdminDimensionsPage() {
                     setPagination((prev) => ({ ...prev, current: 1 }));
                   }}
                   options={[
-                    { label: t("卡片视图"), value: "card" },
-                    { label: t("列表视图"), value: "table" },
+                    { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                    { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
                   ]}
                 />
               </div>

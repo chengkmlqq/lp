@@ -1,6 +1,10 @@
 "use client";
 
-import { IdcardOutlined, LockOutlined, ReloadOutlined } from "@ant-design/icons";
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
+import {
+  IdcardOutlined,
+} from "@ant-design/icons";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Card, Checkbox, Input, Space, Typography } from "antd";
@@ -329,7 +333,7 @@ export default function LoginPage() {
                 <Input.Password
                   size="large"
                   value={password}
-                  prefix={<LockOutlined />}
+                  prefix={<LpToolIcon name="key" size={14} />}
                   placeholder={t("密码")}
                   onChange={(event: ChangeEvent<HTMLInputElement>) => setPassword(event.currentTarget.value)}
                   autoComplete="current-password"
@@ -364,7 +368,7 @@ export default function LoginPage() {
                     <Button
                       size="large"
                       className="shrink-0"
-                      icon={<ReloadOutlined />}
+                      icon={<LpToolIcon name="refresh" size={14} />}
                       onClick={() => void refreshCaptcha()}
                     >
                       {t("刷新")}

@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useQuery } from "@tanstack/react-query";
 import {
   Alert,
@@ -27,7 +29,6 @@ import {
   ClusterOutlined,
   DiffOutlined,
   FolderOutlined,
-  ReloadOutlined,
   SearchOutlined,
   SwapOutlined,
 } from "@ant-design/icons";
@@ -756,7 +757,7 @@ export function AtpModelDetailTab({
                 ) : null}
                 <Tooltip title={t("刷新")}>
                   <Button
-                    icon={<ReloadOutlined />}
+                    icon={<LpToolIcon name="refresh" size={14} />}
                     onClick={handleRefresh}
                     loading={assetQuery.isFetching || filesQuery.isFetching}
                   />
@@ -859,7 +860,7 @@ export function AtpModelDetailTab({
                         allowClear
                         value={fileKeyword}
                         onChange={(event) => setFileKeyword(event.target.value)}
-                        prefix={<SearchOutlined style={{ color: "var(--fquiz-theme-text-muted)" }} />}
+                        prefix={<LpToolIcon name="search" size={14} className="[color:var(--fquiz-theme-text-muted)]" />}
                         placeholder={t("搜索文件名")}
                         className="admin-atp-models-detail-search"
                       />
@@ -923,7 +924,7 @@ export function AtpModelDetailTab({
                       <span className="admin-atp-models-detail-toolbar-note">
                         {t("同维度组合下的全部版本；发布时填写的版本描述在此追溯")}
                       </span>
-                      <Button icon={<ReloadOutlined />} onClick={() => versionsQuery.refetch()} loading={versionsQuery.isFetching} />
+                      <Button icon={<LpToolIcon name="refresh" size={14} />} onClick={() => versionsQuery.refetch()} loading={versionsQuery.isFetching} />
                     </div>
                     {versionsQuery.isLoading ? (
                       <div style={{ textAlign: "center", minHeight: 200 }}>

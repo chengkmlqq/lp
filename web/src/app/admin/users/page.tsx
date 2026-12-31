@@ -1,5 +1,7 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Avatar,
@@ -29,7 +31,7 @@ import {
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
-import { CheckCircleOutlined, MoreOutlined, EditOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type ReactNode, type RefAttributes } from "react";
@@ -1220,7 +1222,7 @@ export default function AdminUsersPage() {
                 type="text"
                 size="small"
                 disabled={rowBusy}
-                icon={<EditOutlined />}
+                icon={<LpToolIcon name="edit" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
                   openEditUserModal(userItem);
@@ -1233,7 +1235,7 @@ export default function AdminUsersPage() {
                   type="text"
                   size="small"
                   disabled={rowBusy}
-                  icon={<MoreOutlined />}
+                  icon={<LpToolIcon name="more" size={14} />}
                   onClick={(event) => event.stopPropagation()}
                 />
               </Tooltip>
@@ -1336,7 +1338,7 @@ export default function AdminUsersPage() {
                     <Button
                       type="primary"
                       htmlType="button"
-                      icon={<SearchOutlined />}
+                      icon={<LpToolIcon name="search" size={14} />}
                       onClick={handleSearch}
                       className="admin-search-btn" loading={usersQuery.isFetching}
                     >
@@ -1382,7 +1384,7 @@ export default function AdminUsersPage() {
                     <Button
                       type="primary"
                       htmlType="button"
-                      icon={<SearchOutlined />}
+                      icon={<LpToolIcon name="search" size={14} />}
                       onClick={handleSearch}
                       className="admin-search-btn" loading={usersQuery.isFetching}
                     >
@@ -1499,7 +1501,7 @@ export default function AdminUsersPage() {
                 return false;
               }}
             >
-              <Button size="small" icon={<UploadOutlined />}>
+              <Button size="small" icon={<LpToolIcon name="data-export" size={14} />}>
                 {t("上传 Logo")}
               </Button>
             </Upload>
@@ -1513,7 +1515,7 @@ export default function AdminUsersPage() {
             ) : null}
             {createAvatarUploadProgress >= 100 && createAvatarTempFileId && !createAvatarUploadError ? (
               <Typography.Text type="success" style={{ display: "block", marginTop: 8 }}>
-                <CheckCircleOutlined /> {t("上传完成，可以提交创建")}
+                <LpToolIcon name="status-success" size={14} /> {t("上传完成，可以提交创建")}
               </Typography.Text>
             ) : null}
             {createAvatarUploadError ? (
@@ -1628,7 +1630,7 @@ export default function AdminUsersPage() {
               ) : null}
               {editAvatarUploadProgress >= 100 && editAvatarTempFileId && !editAvatarUploadError ? (
                 <Typography.Text type="success" style={{ display: "block", marginTop: 8 }}>
-                  <CheckCircleOutlined /> {t("上传完成，头像已更新")}
+                  <LpToolIcon name="status-success" size={14} /> {t("上传完成，头像已更新")}
                 </Typography.Text>
               ) : null}
               {editAvatarUploadError ? (

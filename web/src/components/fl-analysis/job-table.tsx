@@ -1,9 +1,11 @@
 "use client";
 
+import { LpToolIcon } from "@/lib/lp-tool-icons";
+
 import { useMemo } from "react";
 import { Button, Dropdown, Empty, Progress, Spin, Table, Tag, Space } from "antd";
 import type { MenuProps } from "antd";
-import { MoreOutlined } from "@ant-design/icons";
+
 import type { ColumnsType } from "antd/es/table";
 
 import { useI18n } from "@/lib/i18n";
@@ -170,7 +172,7 @@ export function JobTable({
                   ) : null}
                   {menuItems.length > 0 ? (
                     <Dropdown menu={{ items: menuItems }} trigger={["click"]}>
-                      <Button size="small" icon={<MoreOutlined />} />
+                      <Button size="small" icon={<LpToolIcon name="more" size={14} />} />
                     </Dropdown>
                   ) : null}
                 </Space>

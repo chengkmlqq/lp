@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="更多">
+  <title>更多</title>
+  <g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+    <circle cx="12" cy="12" r="1.4" fill="#3261CE" stroke="none"/>
+    <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+  </g>
+</svg>
