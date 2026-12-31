@@ -112,7 +112,7 @@ export default function AiChatPage() {
   const [chatModels, setChatModels] = useState<ModelItem[]>([]);
   const [defaultModelId, setDefaultModelId] = useState("");
   const [modelId, setModelId] = useState("");
-  const [thinkingEnabled, setThinkingEnabled] = useState(false);
+  const [thinkingEnabled, setThinkingEnabled] = useState(true);
 
   const [attachments, setAttachments] = useState<ChatAttachmentItem[]>([]);
   const [pendingFiles, setPendingFiles] = useState<
@@ -505,6 +505,7 @@ export default function AiChatPage() {
       } else if (ev.type === "error") {
         const errMsg = ev.message || "问答失败";
         toast.error(errMsg);
+        finalizeRunningSteps(applyId);
         setMsgs((prev) =>
           prev.map((m) =>
             m.id === applyId

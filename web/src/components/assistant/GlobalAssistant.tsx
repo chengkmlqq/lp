@@ -15,11 +15,13 @@ import {
 import { useAuth } from "@/components/auth-provider";
 import MarkdownViewer from "@/components/ai-chat/MarkdownViewer";
 import ToolCalls from "@/components/ai-chat/ToolCalls";
+import RagPipelineProgress, { type RagStep } from "@/components/ai-chat/RagPipelineProgress";
 import { apiExecuteAssistantAction, streamQa } from "@/lib/ai-chat-api";
 import type {
   AssistantPageContext,
   AssistantUiAction,
   ChatToolEvent,
+  QaStreamEvent,
 } from "@/types/ai-chat";
 import type { DocumentTitleListResponse } from "@/types/document";
 import type { WikiDocRef } from "@/lib/wiki-links";
@@ -30,8 +32,105 @@ interface AssistantMessage {
   content: string;
   streaming?: boolean;
   error?: boolean;
+  steps?: RagStep[];
   toolEvents?: ChatToolEvent[];
   uiActions?: AssistantUiAction[];
+}
+
+/** 将最后一条助手消息中运行中的 thinking 事件收尾：空的直接丢弃，有内容的标记完成。 */
+function closeLastThinking(prev: AssistantMessage[]): AssistantMessage[] {
+  const last = prev[prev.length - 1];
+  if (last?.role !== "assistant") return prev;
+  if (!(last.toolEvents || []).some((x) => x.name === "thinking" && x.status === "running")) return prev;
+  const toolEvents = (last.toolEvents || [])
+    .filter((x) => !(x.name === "thinking" && x.status === "running" && !x.result))
+    .map((x) =>
+      x.name === "thinking" && x.status === "running"
+        ? {
+            ...x,
+            status: "done" as const,
+            duration: x.duration ?? (x.startMs ? (Date.now() - x.startMs) / 1000 : undefined),
+          }
+        : x,
+    );
+  const next = [...prev];
+  next[next.length - 1] = { ...last, toolEvents };
+  return next;
+}
+
+/** 将最后一条助手消息中运行中的 stage 步骤收尾为完成。 */
+function finalizeLastSteps(prev: AssistantMessage[]): AssistantMessage[] {
+  const last = prev[prev.length - 1];
+  if (last?.role !== "assistant" || !last.steps?.some((s) => s.status === "running")) return prev;
+  const next = [...prev];
+  next[next.length - 1] = {
+    ...last,
+    steps: last.steps.map((s) =>
+      s.status === "running" ? { ...s, status: "done" as const, title: s.title.replace(/…$/, "") } : s,
+    ),
+  };
+  return next;
+}
+
+/** 向最后一条助手消息追加思考增量（无运行中的 thinking 事件时新建）。 */
+function pushLastThinking(prev: AssistantMessage[], text: string): AssistantMessage[] {
+  if (!text) return prev;
+  const next = [...prev];
+  const last = next[next.length - 1];
+  if (last?.role !== "assistant") return prev;
+  const toolEvents = [...(last.toolEvents || [])];
+  const idx = toolEvents.findIndex((x) => x.name === "thinking" && x.status === "running");
+  if (idx >= 0) {
+    toolEvents[idx] = { ...toolEvents[idx], result: (toolEvents[idx].result || "") + text };
+  } else {
+    toolEvents.push({
+      id: `thinking_${Date.now()}_${toolEvents.length}`,
+      name: "thinking",
+      status: "running" as const,
+      result: text,
+      startMs: Date.now(),
+    });
+  }
+  next[next.length - 1] = { ...last, toolEvents };
+  return next;
+}
+
+/** 为下一轮思考打开占位（已存在运行中的 thinking 事件时不重复创建）。 */
+function openLastThinkingPlaceholder(prev: AssistantMessage[]): AssistantMessage[] {
+  const next = [...prev];
+  const last = next[next.length - 1];
+  if (last?.role !== "assistant") return prev;
+  if ((last.toolEvents || []).some((x) => x.name === "thinking" && x.status === "running")) return prev;
+  const toolEvents = [...(last.toolEvents || [])];
+  toolEvents.push({
+    id: `thinking_${Date.now()}_${toolEvents.length}`,
+    name: "thinking",
+    status: "running" as const,
+    result: "",
+    startMs: Date.now(),
+  });
+  next[next.length - 1] = { ...last, toolEvents };
+  return next;
+}
+
+/** 更新最后一条助手消息的 RAG 阶段步骤。 */
+function applyLastStage(prev: AssistantMessage[], ev: QaStreamEvent): AssistantMessage[] {
+  const next = [...prev];
+  const last = next[next.length - 1];
+  if (last?.role !== "assistant") return prev;
+  const steps = [...(last.steps || [])];
+  const idx = steps.findIndex((st) => st.stage === ev.stage);
+  const step: RagStep = {
+    stage: ev.stage || "",
+    status: ev.status === "done" ? "done" : "running",
+    title: ev.title || "",
+    summary: ev.summary,
+    hitsCount: ev.hits_count,
+  };
+  if (idx >= 0) steps[idx] = step;
+  else steps.push(step);
+  next[next.length - 1] = { ...last, steps };
+  return next;
 }
 
 interface SelectionBubble {
@@ -144,11 +243,12 @@ export default function GlobalAssistant() {
             history,
             page_context: context,
             source: "global_assistant",
+            thinking: true,
           },
           (event) => {
             if (event.type === "delta") {
               setMessages((prev) => {
-                const next = [...prev];
+                const next = closeLastThinking(prev);
                 const last = next[next.length - 1];
                 if (last?.role === "assistant") {
                   next[next.length - 1] = {
@@ -158,6 +258,10 @@ export default function GlobalAssistant() {
                 }
                 return next;
               });
+            } else if (event.type === "thinking") {
+              setMessages((prev) => pushLastThinking(prev, event.text || ""));
+            } else if (event.type === "stage") {
+              setMessages((prev) => applyLastStage(prev, event));
             } else if (event.type === "tool_call") {
               const pending: ChatToolEvent[] = (event.tool_calls || []).map((tc, i) => ({
                 id: tc.id || `tool_${Date.now()}_${i}`,
@@ -166,7 +270,7 @@ export default function GlobalAssistant() {
                 status: "running" as const,
               }));
               setMessages((prev) => {
-                const next = [...prev];
+                const next = closeLastThinking(prev);
                 const last = next[next.length - 1];
                 if (last?.role === "assistant") {
                   next[next.length - 1] = {
@@ -217,6 +321,7 @@ export default function GlobalAssistant() {
                 }
                 return next;
               });
+              setMessages((prev) => openLastThinkingPlaceholder(prev));
             } else if (event.type === "ui_action") {
               const action = event.action;
               const payload = event.payload || {};
@@ -247,7 +352,7 @@ export default function GlobalAssistant() {
               }
             } else if (event.type === "error") {
               setMessages((prev) => {
-                const next = [...prev];
+                const next = finalizeLastSteps(closeLastThinking(prev));
                 const last = next[next.length - 1];
                 if (last?.role === "assistant") {
                   next[next.length - 1] = {
@@ -261,7 +366,7 @@ export default function GlobalAssistant() {
               });
             } else if (event.type === "done") {
               setMessages((prev) => {
-                const next = [...prev];
+                const next = finalizeLastSteps(closeLastThinking(prev));
                 const last = next[next.length - 1];
                 if (last?.role === "assistant") {
                   next[next.length - 1] = { ...last, streaming: false };
@@ -292,7 +397,7 @@ export default function GlobalAssistant() {
         setSending(false);
         abortRef.current = null;
         setMessages((prev) => {
-          const next = [...prev];
+          const next = finalizeLastSteps(closeLastThinking(prev));
           const last = next[next.length - 1];
           if (last?.role === "assistant" && last.streaming) {
             next[next.length - 1] = { ...last, streaming: false };
@@ -564,6 +669,9 @@ export default function GlobalAssistant() {
                           <div className="ai-chat-user-text">{item.content}</div>
                         ) : (
                           <>
+                            {item.steps && item.steps.length > 0 && (
+                              <RagPipelineProgress steps={item.steps} />
+                            )}
                             {item.toolEvents && item.toolEvents.length > 0 && (
                               <ToolCalls events={item.toolEvents} answerStreaming={item.streaming} />
                             )}
