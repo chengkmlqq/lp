@@ -3360,6 +3360,13 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+
+/* LP-327: 卡片字段标签不收缩、不换行，避免被长脚本/说明挤压折行 */
+.admin-atp-params-card-label {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .admin-atp-models-card-actions {

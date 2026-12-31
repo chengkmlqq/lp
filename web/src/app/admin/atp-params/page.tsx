@@ -157,33 +157,62 @@ function formatValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** 单行省略文本：Tooltip（hover/focus）+ 原生 title 展示完整内容，鼠标与键盘均可读。 */
+function EllipsisText({
+  full,
+  display = full,
+  code = false,
+  secondary = false,
+  maxWidth,
+}: {
+  full: string;
+  display?: string;
+  code?: boolean;
+  secondary?: boolean;
+  maxWidth?: number;
+}) {
+  return (
+    <Tooltip title={full || undefined} trigger={["hover", "focus"]}>
+      <Typography.Text
+        code={code}
+        type={secondary ? "secondary" : undefined}
+        ellipsis={code ? { tooltip: false } : undefined}
+        className="block min-w-0 flex-1 truncate"
+        style={{ fontSize: 12, maxWidth }}
+        title={full || undefined}
+        tabIndex={0}
+      >
+        {display}
+      </Typography.Text>
+    </Tooltip>
+  );
+}
+
 /** 绑定 / 脚本摘要（表格列与卡片共用；showIcon=false 时去掉前置图标，卡片用）。 */
 function renderSourceSummary(record: DefinitionItem, showIcon = true, t: (s: string) => string = (s) => s) {
+  const containerClass = showIcon
+    ? "flex min-w-0 items-center gap-1"
+    : "flex min-w-0 flex-1 items-center gap-1";
   if (record.source_type === "line_binding") {
     const binding = record.binding_json as { source?: string; path?: string };
     const label = `${binding.source ?? ""}.${binding.path ?? ""}`;
     return (
-      <Tooltip title={binding.path ?? ""}>
-        <Space size={4} style={{ minWidth: 0 }}>
-          {showIcon ? <LpToolIcon name="link" size={14} className="[color:#1677ff]" /> : null}
-          <Text style={{ fontSize: 12, maxWidth: 200 }} ellipsis={{ tooltip: label }}>
-            {label}
-          </Text>
-        </Space>
-      </Tooltip>
+      <div className={containerClass}>
+        {showIcon ? <LpToolIcon name="link" size={14} className="shrink-0 [color:#1677ff]" /> : null}
+        <EllipsisText full={label} maxWidth={showIcon ? 200 : undefined} />
+      </div>
     );
   }
   if (record.source_type === "script") {
+    const full = record.script_code ?? "";
+    const display = full
+      ? `${full.slice(0, 60)}${full.length > 60 ? "…" : ""}`
+      : t("(空脚本)");
     return (
-      <Space size={4} style={{ minWidth: 0 }}>
-        {showIcon ? <CodeOutlined style={{ color: "#722ed1" }} /> : null}
-        <Text
-          style={{ fontSize: 12, maxWidth: 200 }}
-          ellipsis={{ tooltip: record.script_code ?? "" }}
-        >
-          {record.script_code ? `${record.script_code.slice(0, 60)}${record.script_code.length > 60 ? "…" : ""}` : t("(空脚本)")}
-        </Text>
-      </Space>
+      <div className={containerClass}>
+        {showIcon ? <CodeOutlined className="shrink-0" style={{ color: "#722ed1" }} /> : null}
+        <EllipsisText full={full} display={display} maxWidth={showIcon ? 200 : undefined} />
+      </div>
     );
   }
   const binding = record.binding_json as { value?: unknown };
@@ -224,30 +253,41 @@ function DefinitionCard({ item, canManage, onEdit, onDetail, onDelete }: Definit
 
       <div className="flex flex-col gap-2 px-4 py-3" style={{ minHeight: 120 }}>
         <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("参数编码：")}</Typography.Text>
-          <Typography.Text code style={{ fontSize: 12 }}>{item.code}</Typography.Text>
+          <Typography.Text type="secondary" className="admin-atp-params-card-label" style={{ fontSize: 12 }}>
+            {t("参数编码：")}
+          </Typography.Text>
+          <EllipsisText full={item.code} code />
         </div>
         <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("参数来源：")}</Typography.Text>
+          <Typography.Text type="secondary" className="admin-atp-params-card-label" style={{ fontSize: 12 }}>
+            {t("参数来源：")}
+          </Typography.Text>
           <Tag color={sourceColor} style={{ marginInlineEnd: 0 }}>{sourceLabel}</Tag>
         </div>
         <div className="admin-atp-params-card-field admin-atp-models-card-field">
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text type="secondary" className="admin-atp-params-card-label" style={{ fontSize: 12 }}>
             {t("参数类型")}：{t(DATA_TYPE_LABEL[item.data_type]) ?? item.data_type}
           </Typography.Text>
         </div>
         <div className="admin-atp-params-card-field admin-atp-models-card-field">
           {item.source_type === "line_binding" ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("取数口径：")}</Typography.Text>
+            <Typography.Text type="secondary" className="admin-atp-params-card-label" style={{ fontSize: 12 }}>
+              {t("取数口径：")}
+            </Typography.Text>
           ) : item.source_type === "script" ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t("脚本内容：")}</Typography.Text>
+            <Typography.Text type="secondary" className="admin-atp-params-card-label" style={{ fontSize: 12 }}>
+              {t("脚本内容：")}
+            </Typography.Text>
           ) : null}
           {renderSourceSummary(item, false, t)}
         </div>
         {item.description ? (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }} ellipsis={{ tooltip: item.description }}>
-            {t("参数说明：")}{item.description}
-          </Typography.Text>
+          <div className="admin-atp-params-card-field admin-atp-models-card-field">
+            <Typography.Text type="secondary" className="admin-atp-params-card-label" style={{ fontSize: 12 }}>
+              {t("参数说明：")}
+            </Typography.Text>
+            <EllipsisText full={item.description} secondary />
+          </div>
         ) : null}
       </div>
 
