@@ -9611,3 +9611,43 @@ h5.ant-typography,
 .vm-opt-label-text {
   line-height: inherit;
 }
+/* ═══════════════════════════════════════════════════════════
+ * LP-309: 左树/左列导航融入面板（菜单管理 / 维度管理 / 系统参数 / MATLAB 引擎）
+ * 规范 §2 规则 3：导航类侧列禁止独立卡片（边框+投影+高光浮起感），
+ * 改为透明底 + 右侧 1px #E3E9F2 hairline + 12px 呼吸位与主内容分隔。
+ * 选择器 ≥0,3,0 且带 !important，覆盖水晶层 `.admin-design-content .ant-card`。
+ * ═══════════════════════════════════════════════════════════ */
+.admin-design-content .admin-menus-page-body .admin-menus-tree-card,
+.admin-design-content .admin-dimensions-page-body .admin-system-params-sider-card,
+.admin-design-content .admin-system-params-page-body .admin-system-params-sider-card,
+.admin-design-content .admin-matlab-page-body .admin-matlab-tree-card {
+  background: transparent !important;
+  border: 0 !important;
+  border-right: 1px solid #e3e9f2 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+/* 去掉水晶体 hover 光泽扫过伪元素 */
+.admin-design-content .admin-menus-page-body .admin-menus-tree-card::before,
+.admin-design-content .admin-dimensions-page-body .admin-system-params-sider-card::before,
+.admin-design-content .admin-system-params-page-body .admin-system-params-sider-card::before,
+.admin-design-content .admin-matlab-page-body .admin-matlab-tree-card::before {
+  content: none !important;
+}
+
+/* 底部操作条随侧列透明化，仅保留 hairline 分隔 */
+.admin-design-content .admin-menus-page-body .admin-menus-tree-card > .ant-card-actions,
+.admin-design-content .admin-dimensions-page-body .admin-system-params-sider-card > .ant-card-actions,
+.admin-design-content .admin-system-params-page-body .admin-system-params-sider-card > .ant-card-actions,
+.admin-design-content .admin-matlab-page-body .admin-matlab-tree-card > .ant-card-actions {
+  background: transparent !important;
+  border-top: 1px solid #e3e9f2 !important;
+}
+
+/* 拖拽手柄统一 12px，作为 hairline 右侧的 12px 呼吸位 */
+.admin-design-content .admin-menus-page-body .admin-menus-resize-handle,
+.admin-design-content .admin-matlab-page-body .admin-matlab-resize-handle {
+  width: 12px;
+}
