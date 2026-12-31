@@ -880,6 +880,15 @@ def override_numeric_current_params(
         if value is not None:
             wanted[slot] = _format_value(value, 0 if key == "wave_speed_m_s" else 2)
 
+    from .atp_param_resolver import is_forbidden_angle_slot  # noqa: PLC0415
+
+    angle_keys = [k for k in list(wanted) if is_forbidden_angle_slot(k, None)]
+    for k in angle_keys:
+        wanted.pop(k, None)
+        record_degradation(
+            f"angle_template_slot_ignored:{k}（参数模板不再写相角，该槽位已跳过；"
+            "相角仅由 apply_electric_angle_slot 后置覆盖）"
+        )
     if not wanted:
         return template, []
 
@@ -891,6 +900,7 @@ def override_numeric_current_params(
     )
     notes: list[str] = [f"[ATP降级] {reason}" for reason in collect_degradations()]
     changed = False
+    angle_line_skipped = False
     for i, line in enumerate(lines):
         stripped = line.strip()
         if stripped.upper().startswith("$PARAMETER"):
@@ -900,6 +910,19 @@ def override_numeric_current_params(
             in_param_block = False
             continue
         if not in_param_block:
+            continue
+        if "=" in stripped and is_forbidden_angle_slot(stripped.split("=", 1)[0].strip(), None):
+            # 14XXSS* 相角行即使出现在 $PARAMETER 也一律不由参数模板写入
+            if not angle_line_skipped:
+                reason_hint = (
+                    f"angle_template_slot_ignored:{stripped.split('=', 1)[0].strip()}"
+                    "（参数模板不再写相角，该槽位已跳过；相角仅由 apply_electric_angle_slot 后置覆盖）"
+                )
+                record_degradation(reason_hint)
+                note = f"[ATP降级] {reason_hint}"
+                if note not in notes:
+                    notes.append(note)
+                angle_line_skipped = True
             continue
         match = _NUMERIC_PARAM_LINE_RE.match(line.rstrip("\r\n"))
         if not match:
@@ -1024,31 +1047,31 @@ def apply_electric_angle_slot(
 ) -> tuple[str, bool]:
     """按 C# 规则把 14XXSS 相角写进 work.atp，并在无槽位时记录降级（LP-294 第 3 条）。
 
+    LP-296：本函数是 14XXSS 相角的唯一写入来源，取值直接来自快照
+    profile.angle_deg（线路导入「电角度」），缺省 0.0；参数模板不再做相角插值。
     ATPDraw 新模板（33.2 现网 312 个启用资产）可能不含 14XXSS 槽位，
     此时相角沿用模板 /SOURCE 原值，angle_deg 不生效 —— 必须可观测，不能静默。
     """
     from .atp_work_atp_slots import rewrite_electric_angle as _rewrite_electric_angle
 
-    changed_text, changed = _rewrite_electric_angle(
-        text, 0.0 if angle_deg is None else angle_deg
-    )
+    effective_angle = 0.0 if angle_deg is None else float(angle_deg)
+    changed_text, changed = _rewrite_electric_angle(text, effective_angle)
     if changed:
         logger.info(
             "[ATP] 14XXSS 电角度已按 C# 规则改写：A=%.1f B=%.1f C=%.1f",
-            angle_deg - 90.0 if angle_deg is not None else -90.0,
-            angle_deg - 210.0 if angle_deg is not None else -210.0,
-            angle_deg - 330.0 if angle_deg is not None else -330.0,
+            effective_angle - 90.0,
+            effective_angle - 210.0,
+            effective_angle - 330.0,
         )
         return changed_text, True
-    if angle_deg is not None:
-        record_degradation(
-            f"angle_slot_not_found：{asset_code or '模型'} 的 work.atp 无 14XXSS 槽位，"
-            f"angle_deg={angle_deg} 未生效，相角沿用模板值"
-        )
-        logger.warning(
-            "[ATP] 14XXSS 槽位未找到（%s），angle_deg=%s 未写入模型，相角沿用模板值",
-            asset_code or "模型", angle_deg,
-        )
+    record_degradation(
+        f"angle_slot_not_found：{asset_code or '模型'} 的 work.atp 无 14XXSS 槽位，"
+        f"angle_deg={effective_angle} 未生效，相角沿用模板值"
+    )
+    logger.warning(
+        "[ATP] 14XXSS 槽位未找到（%s），angle_deg=%s 未写入模型，相角沿用模板值",
+        asset_code or "模型", effective_angle,
+    )
     return changed_text, False
 
 
@@ -1621,9 +1644,25 @@ def render_csharp_equality_template(
         for slot in ZV_SLOT_BY_KEY.values():
             if slot not in injected_slots:
                 params.pop(slot, None)
+    from .atp_param_resolver import is_forbidden_angle_slot  # noqa: PLC0415
+
+    for name in [k for k in list(params) if is_forbidden_angle_slot(k, None)]:
+        params.pop(name, None)
+        record_degradation(
+            f"angle_template_slot_ignored:{name}（参数模板不再写相角，该槽位已跳过；"
+            "相角仅由 apply_electric_angle_slot 后置覆盖）"
+        )
     lines = template.splitlines(keepends=True)
     rendered: list[str] = []
     for line in lines:
+        stripped = line.strip()
+        if "=" in stripped and is_forbidden_angle_slot(stripped.split("=", 1)[0].strip(), None):
+            rendered.append(line)
+            record_degradation(
+                f"angle_template_slot_ignored:{stripped.split('=', 1)[0].strip()}"
+                "（参数模板不再写相角，该槽位已跳过；相角仅由 apply_electric_angle_slot 后置覆盖）"
+            )
+            continue
         match = _CSHARP_EQUALS_PARAM_RE.match(line.rstrip("\r\n"))
         if match and match.group(1) in params:
             new_line = f"{match.group(1)}={params[match.group(1)]}"
@@ -2235,10 +2274,8 @@ def execute_external_waveform_tower_analysis(
         )
 
     # ── 按 C# 规则写回 14XXSS 三相电角度（对齐 C# :1906-1916）──
-    # 缺口修复（2026-09-28）：主链路此前完全不写相角 → 主任务相角 = 资产模板原值
-    # （0/-120/-240 或 -90/-210/-330），而 C# 每次运行都改写为 电角度−90/−210/−330；
-    # 110/220/500/750kV 模板原值 0/-120/-240 与 C# 改写值差 90°（1/4 工频周期），
-    # 足以翻转闪络相。此处按 C# 规则补齐（原模型测试链路已下线）。
+    # LP-296：这是相角的唯一写入来源（后置覆盖），直接读取快照 profile.angle_deg；
+    # 参数模板/全局槽位不再写 14XXSS* 相角（模板侧插值已移除/停用）。
     # angle_deg 缺失时照 C# 语义用 0.0（无条件改写；模板已是 −90/−210/−330 时值不变，幂等）。
     # ── 11K0 几何耦合系数槽位（对齐 C# Update_work_atp1 运行期写入）──
     # C# 在调 tpbig 前用 fetch_CouplingCoefficient() 算出逐塔 k0 写回 work.atp；

@@ -72,7 +72,7 @@ def check_registry_mirror(rules: MappingRules, failures: list[str]) -> int:
     targets = [
         d
         for d in rules.definitions
-        if d.code not in ("coupling_k0", "electric_angle")  # E 档：对照 atp_work_atp_slots 公式
+        if d.code != "coupling_k0"  # E 档：对照 atp_work_atp_slots 公式
     ]
     values = resolve_definitions(
         definitions=targets,
@@ -148,7 +148,6 @@ def check_coupling_script(failures: list[str]) -> None:
         return
     base_tower, profile, options = build_case("s220ganzi", 220, GEOMETRIES[0], 1, 2.6, 50.0, 146.0)
     context = build_context(base_tower=base_tower, profile=profile, execution_options=options)
-    context = {**context, "angle_deg": 10.0}
     try:
         values = resolve_definitions(
             definitions=rules.definitions,

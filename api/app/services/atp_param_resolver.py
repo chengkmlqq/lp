@@ -66,6 +66,45 @@ class MappingConfigError(ValueError):
     """映射配置非法。"""
 
 
+# LP-296：14XXSS* 相角槽位只允许由后置覆盖 apply_electric_angle_slot 写入，
+# 参数模板/全局槽位不再承担相角插值；历史配置在解析时跳过并给出降级提示。
+ELECTRIC_ANGLE_SLOT_PREFIX = "14XXSS"
+ELECTRIC_ANGLE_PARAM_CODE = "electric_angle"
+
+
+def is_electric_angle_slot_name(slot_name: Any) -> bool:
+    """槽位名是否属于 14XXSS* 相角卡槽（如 14XXSS2A/14XXSS1A）。"""
+    return str(slot_name or "").strip().upper().startswith(ELECTRIC_ANGLE_SLOT_PREFIX)
+
+
+def slot_references_electric_angle(spec: Any) -> bool:
+    """槽位定义是否引用已下线的 electric_angle 参数（param/expr/when）。"""
+    if not isinstance(spec, Mapping):
+        return False
+    if str(spec.get("param") or "").strip() == ELECTRIC_ANGLE_PARAM_CODE:
+        return True
+    for key in ("expr", "when"):
+        expr = spec.get(key)
+        if not expr:
+            continue
+        try:
+            names = collect_names(str(expr))
+        except Exception:  # noqa: BLE001 - 非法表达式留给后续校验报错
+            names = set()
+        if ELECTRIC_ANGLE_PARAM_CODE in names:
+            return True
+    return False
+
+
+def is_forbidden_angle_slot(slot_name: Any, spec: Any) -> bool:
+    """参数模板/全局槽位是否试图写入相角（14XXSS* 或引用 electric_angle）。"""
+    if is_electric_angle_slot_name(slot_name):
+        return True
+    if str(slot_name or "").strip().lower() == ELECTRIC_ANGLE_PARAM_CODE:
+        return True
+    return slot_references_electric_angle(spec)
+
+
 @dataclass
 class Rule:
     """一条参数模板规则（DB 一行 / JSON 一个文件）。"""
@@ -459,6 +498,17 @@ def resolve_params(
         if rule is None:
             return
         for slot, spec in rule.slots.items():
+            if is_forbidden_angle_slot(slot, spec):
+                reason = (
+                    f"angle_template_slot_ignored:{slot}"
+                    "（参数模板不再写相角，该槽位已跳过；相角仅由 apply_electric_angle_slot 后置覆盖）"
+                )
+                logger.warning("[ATP] %s", reason)
+                record_degradation(reason)
+                result.values.pop(slot, None)
+                result.sources.pop(slot, None)
+                raw_values.pop(slot, None)
+                continue
             if not bool(spec.get("enabled", True)):
                 result.values[slot] = "1."
                 result.sources[slot] = f"{source_label}：本级关闭"

@@ -1726,6 +1726,18 @@ def _auto_seed_baseline() -> None:
                 except Exception:  # noqa: BLE001
                     db.rollback()
                     logger.debug("ZV impedance param rename skipped", exc_info=True)
+                # LP-296：清理参数模板/全局参数里的 14XXSS* / electric_angle 存量相角配置，
+                # 并删除已下线的 electric_angle 参数定义（幂等，防止缺定义时报错）。
+                try:
+                    from ..services.atp_param_definition_seed import purge_legacy_electric_angle_config
+
+                    stats = purge_legacy_electric_angle_config(db)
+                    if any(stats.values()):
+                        db.commit()
+                        logger.info("purged legacy electric-angle param config (LP-296): %s", stats)
+                except Exception:  # noqa: BLE001
+                    db.rollback()
+                    logger.debug("legacy electric-angle config cleanup skipped", exc_info=True)
                 # LP-290：幂等回填存量 documents.content 中的 [[双链]] 到 document_links。
                 try:
                     from ..services.document_link_service import backfill_document_links

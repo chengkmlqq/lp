@@ -230,7 +230,7 @@ _BINDABLE_FIELDS: list[dict[str, Any]] = [
     {"value": "insulator_length_m", "label": "绝缘子串长", "source": "profile", "unit": "mm", "note": "→ insul_m（>100 自动转米，可配 transform=mm_to_m）"},
     {"value": "shield_wire_height_m", "label": "避雷线高度", "source": "profile", "unit": "m", "note": "→ shield_h"},
     {"value": "call_height_m", "label": "呼高", "source": "profile", "unit": "m", "note": "→ tower_h（几何缺失时）"},
-    {"value": "angle_deg", "label": "电角度", "source": "profile", "unit": "°", "note": "→ electric_angle"},
+    {"value": "angle_deg", "label": "电角度", "source": "profile", "unit": "°", "note": "相角由后置覆盖 apply_electric_angle_slot 直接读取 profile.angle_deg"},
     {"value": "current_a", "label": "雷电流幅值 a", "source": "profile", "unit": "kA", "note": "→ current_ka 初值"},
     {"value": "current_head_time_us", "label": "波头时间", "source": "profile", "unit": "μs", "note": "→ head_ms"},
     {"value": "current_tail_time_us", "label": "波尾时间", "source": "profile", "unit": "μs", "note": "→ tail_ms"},

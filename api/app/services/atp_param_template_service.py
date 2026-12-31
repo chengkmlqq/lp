@@ -21,6 +21,7 @@ from app.services.atp_param_resolver import (
     MappingRules,
     Rule,
     build_context,
+    is_forbidden_angle_slot,
     load_mappings_from_rows,
     normalize_tower_kind,
     resolve_params,
@@ -77,10 +78,20 @@ def _validate_slot_spec(db: Session, slot: str, spec: dict[str, Any], allowed: s
 def validate_slots(db: Session, slots: dict[str, Any]) -> None:
     allowed = _allowed_vars(db, slots)
     for slot, spec in (slots or {}).items():
+        if is_forbidden_angle_slot(slot, None):
+            raise TemplateError(
+                f"{slot} 不允许通过参数模板写入相角：14XXSS* 相角槽位已停用，"
+                "相角统一由后置覆盖 apply_electric_angle_slot 按 profile.angle_deg 写入"
+            )
         if not _SLOT_NAME_RE.match(str(slot)):
             raise TemplateError(f"槽位名非法：{slot}")
         if not isinstance(spec, dict):
             raise TemplateError(f"{slot} 的定义必须是对象")
+        if is_forbidden_angle_slot(slot, spec):
+            raise TemplateError(
+                f"{slot} 引用了已下线的 electric_angle 参数，不允许通过参数模板写入相角；"
+                "相角统一由后置覆盖 apply_electric_angle_slot 按 profile.angle_deg 写入"
+            )
         _validate_slot_spec(db, slot, spec, allowed)
         fmt = spec.get("fmt", 2)
         if not isinstance(fmt, int) or not 0 <= fmt <= 10:

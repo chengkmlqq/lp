@@ -16,8 +16,10 @@
 - None 感知：任一操作数为 None → 结果 None（与 DSL 一致）；
 - 任一步骤抛错（除零等）→ 结果 None 并在 ``errors`` 中记录（供页面/接口显式报错）。
 
-运行期说明：注册表 script 定义（coupling_k0 / electric_angle）由注册表驱动解析求值；
-11K0/14XXSS 槽位写入链路见 atp_work_atp_slots（C# 公式实现，与注册表脚本同公式）。
+运行期说明：注册表 script 定义（coupling_k0）由注册表驱动解析求值；
+11K0 槽位写入链路见 atp_work_atp_slots（C# 公式实现，与注册表脚本同公式）。
+14XXSS 相角不再由参数模板/注册表插值写入，唯一来源为后置覆盖 apply_electric_angle_slot
+（直接读取 profile.angle_deg，缺省 0.0）。
 本模块服务于「页面试算 / 新增计算参数 / 注册表驱动解析」。
 """
 

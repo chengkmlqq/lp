@@ -1,4 +1,4 @@
-"""ATP 参数注册表种子生成器（53 个参数，全部常规化来源）。
+"""ATP 参数注册表种子生成器（52 个参数，全部常规化来源）。
 
 改造目标（2026-09-27，用户指令「不想要'现状计算链路'特殊来源」）：
 - 不再使用 runtime_key 现状镜像；每个参数用常规三类来源显式表达：
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.models.atp_param_definition import AtpParamDefinition
 
 # --------------------------------------------------------------------------------------
-# 定义清单（53 个）：每项 = {code, name, unit, source_type, binding_json,
+# 定义清单（52 个）：每项 = {code, name, unit, source_type, binding_json,
 #                        script_code?, deps?, description}
 # --------------------------------------------------------------------------------------
 
@@ -77,7 +77,7 @@ _A_LINE_BINDINGS: list[dict[str, Any]] = [
     _def(
         "angle_deg", "电角度", "°", "line_binding",
         _lb("profile", "angle_deg"),
-        "来源：profile.angle_deg（档距剖面-电角度）。口径：原值直取；供 electric_angle 计算（电角度−90）。",
+        "来源：profile.angle_deg（档距剖面-电角度）。口径：原值直取；仅作杆塔输入属性保留，14XXSS 相角由后置覆盖 apply_electric_angle_slot 直接读取 profile.angle_deg 写入，不经参数模板。",
     ),
     # ZV 改造四变量（逐塔注入）：线路管理 CSV / 编辑表单写入
     # profile.extra_profile_json.zv_params；未注入时槽位 default 兜底 150/200/1350/2.5E8。
@@ -252,7 +252,9 @@ _D_DEFS: list[dict[str, Any]] = [
 
 # =============================== E 档：计算脚本（常规 script，运行期执行） ==============
 # 运行期执行走注册表脚本（不再依赖 atp_work_atp_slots 基线）；公式与 C# 逐字节对齐
-# （fetch_CouplingCoefficient :11484-11668 / :1906-1916），golden 测试验证。
+# （fetch_CouplingCoefficient :11484-11668），golden 测试验证。
+# 注：14XXSS 相角不再作为参数注册表/模板脚本插值项，唯一来源是后置覆盖
+# apply_electric_angle_slot（读取 profile.angle_deg，缺省 0.0）。
 _E_SCRIPTS: list[dict[str, Any]] = [
     _def(
         "coupling_k0", "耦合系数 k0（几何）", "", "script",
@@ -280,13 +282,6 @@ _E_SCRIPTS: list[dict[str, Any]] = [
         ),
         deps=("shield_h", "lw_l", "lw_r", "insul_m", "h_u", "sp_u", "voltage", "tower_type"),
     ),
-    _def(
-        "electric_angle", "电源电角度（−90）", "°", "script",
-        {},
-        "来源：angle_deg（profile.angle_deg）减 90。口径：电角度 = 输入电角度 − 90；A/B/C 相 = 该值 / −120 / −240（C# :1906-1916，与 atp_work_atp_slots.rewrite_electric_angle 同规则）。",
-        script="result = angle_deg - 90.0\n",
-        deps=("angle_deg",),
-    ),
 ]
 
 # =============================== 汇总 ==================================================
@@ -302,7 +297,7 @@ def _all_definitions() -> list[dict[str, Any]]:
 
 
 def build_seed_definitions() -> list[dict[str, Any]]:
-    """生成全部种子定义（53 个，全部常规来源，无 runtime_key/现状镜像）。"""
+    """生成全部种子定义（52 个，全部常规来源，无 runtime_key/现状镜像）。"""
     return _all_definitions()
 
 
@@ -325,6 +320,82 @@ def build_seed_definition_objects() -> list:
         )
         for item in build_seed_definitions()
     ]
+
+
+def purge_legacy_electric_angle_config(db: Session) -> dict[str, int]:
+    """清理已下线的相角参数模板配置（LP-296）。
+
+    - 删除 atp_param_definition.code == 'electric_angle'；
+    - 从 atp_param_template.slots_json 移除 14XXSS* / 引用 electric_angle 的槽位，
+      并从 defaults_json 移除 electric_angle；
+    - 删除 atp_param_global 中 14XXSS* / 引用 electric_angle 的行。
+
+    幂等；返回清理统计。运行期解析层也会跳过这些槽位，即使未执行清理也不报缺定义错误。
+    """
+    from sqlalchemy import inspect  # noqa: PLC0415
+
+    from app.models.atp_param_template import AtpParamGlobal, AtpParamTemplate  # noqa: PLC0415
+    from app.services.atp_param_resolver import is_forbidden_angle_slot  # noqa: PLC0415
+
+    stats = {
+        "definitions_deleted": 0,
+        "templates_cleaned": 0,
+        "slots_removed": 0,
+        "globals_deleted": 0,
+    }
+    now = datetime.now(timezone.utc)
+
+    try:
+        bind = db.get_bind()
+        inspector = inspect(bind)
+        table_names = set(inspector.get_table_names())
+    except Exception:  # noqa: BLE001 - 表未就绪时安全跳过
+        table_names = set()
+
+    if "atp_param_definition" in table_names:
+        definition = db.execute(
+            select(AtpParamDefinition).where(AtpParamDefinition.code == "electric_angle")
+        ).scalar_one_or_none()
+        if definition is not None:
+            db.delete(definition)
+            stats["definitions_deleted"] += 1
+
+    templates = (
+        db.execute(select(AtpParamTemplate)).scalars().all()
+        if "atp_param_template" in table_names
+        else []
+    )
+    for template in templates:
+        slots = template.slots_json if isinstance(template.slots_json, dict) else {}
+        kept = {
+            str(slot): spec
+            for slot, spec in slots.items()
+            if not is_forbidden_angle_slot(slot, spec)
+        }
+        defaults = template.defaults_json if isinstance(template.defaults_json, dict) else {}
+        cleaned_defaults = {
+            key: value for key, value in defaults.items() if str(key).strip().lower() != "electric_angle"
+        }
+        removed = len(slots) - len(kept)
+        if removed or len(cleaned_defaults) != len(defaults):
+            template.slots_json = kept
+            template.defaults_json = cleaned_defaults
+            template.updated_at = now
+            stats["templates_cleaned"] += 1
+            stats["slots_removed"] += removed
+
+    globals_rows = (
+        db.execute(select(AtpParamGlobal)).scalars().all()
+        if "atp_param_global" in table_names
+        else []
+    )
+    for row in globals_rows:
+        spec = {"expr": row.expr, "value": row.value, "when": row.when_expr, "else": row.else_value}
+        if is_forbidden_angle_slot(row.slot, spec):
+            db.delete(row)
+            stats["globals_deleted"] += 1
+
+    return stats
 
 
 def seed_param_definitions(db: Session, *, force: bool = False, operator: str | None = None) -> dict[str, int]:
@@ -359,5 +430,6 @@ def seed_param_definitions(db: Session, *, force: bool = False, operator: str | 
         row.description = item.get("description")
         row.updated_at = now
         row.updated_by = operator
+    purge_legacy_electric_angle_config(db)
     db.commit()
     return {"created": created, "updated": updated, "skipped": skipped}
