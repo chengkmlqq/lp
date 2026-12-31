@@ -71,7 +71,7 @@ const MESSAGE_TYPE_COLORS: Record<SystemMessageType, string> = {
   success: "green",
   warning: "orange",
   error: "red",
-  task_done: "purple",
+  task_done: "green",
 };
 
 const SAFE_LINK_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);

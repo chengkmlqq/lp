@@ -1140,6 +1140,14 @@ body {
   align-items: baseline;
 }
 
+/* 类型标签在 grid 值列内按文字收口，不被拉伸为整列宽 */
+.admin-system-messages-message-card-field > .ant-tag {
+  display: inline-flex;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+}
+
 /* 卡片内容：两行摘要 + 展开按钮 */
 .admin-system-messages-card-content {
   min-width: 0;
