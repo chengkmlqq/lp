@@ -503,7 +503,7 @@ body {
  * MODO 页面级公共类（供各业务页复用，对齐 kb_compilation 范式）
  * ═══════════════════════════════════════════════════════════ */
 
-/* 列表页白卡容器：页面内容统一包一层白卡（radius 6 + Tier1 阴影），
+/* 列表页白卡容器：页面内容统一包一层白卡（radius 10 + Tier1 阴影），
    内部 flex 链撑满、表体滚动、分页钉底（配合 ModoPagination 使用） */
 .modo-page-card {
   display: flex;
@@ -511,13 +511,13 @@ body {
   flex-direction: column;
   min-height: 0;
   background: #ffffff;
-  border-radius: 6px;
+  border-radius: 10px;
   box-shadow: 0 2px 5px 0 rgba(36, 46, 67, 0.1);
   padding: 12px 16px;
 }
 
 /* 页面级 Tabs（ModoTabs）：容器与内容区撑满高度。
-   容器统一承担白卡形态（radius 6 + Tier1 阴影 + 白底）：
+   容器统一承担白卡形态（radius 10 + Tier1 阴影 + 白底）：
    标题条顶部与内容区底部由容器裁出圆角，二者交界处为直角无缝衔接，
    消除"标题条直角 + 内容卡顶部圆角"造成的交界缺口。
    overflow: hidden 由 ModoTabs 组件自身的 .modo-tabs 提供。 */
@@ -527,7 +527,7 @@ body {
   min-height: 0;
   flex-direction: column;
   background: #ffffff;
-  border-radius: 6px;
+  border-radius: 10px;
   box-shadow: 0 2px 5px 0 rgba(36, 46, 67, 0.1);
 }
 
@@ -8104,7 +8104,7 @@ h5.ant-typography,
 /* AntCard 形态的页面白卡（tower-models 等尚未改为 div 结构的页）：对齐 modo-page-card 口径 */
 .admin-tower-models-page-card {
   border: none !important;
-  border-radius: 6px !important;
+  border-radius: 10px !important;
   box-shadow: 0 2px 5px 0 rgba(36, 46, 67, 0.1) !important;
   background: #ffffff;
 }
@@ -9520,9 +9520,10 @@ h5.ant-typography,
   -webkit-backdrop-filter: blur(14px) saturate(150%);
   /* 实色 hairline 描边：半透白边在浅底上会发糊，圆角处尤其明显 */
   border: 1px solid #c3d1e6 !important;
-  box-shadow:
-    0 8px 24px -6px rgba(40, 78, 160, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+  /* 规范 §1.2：水晶卡/页面容器圆角 10px，与内部 .ant-card 统一 */
+  border-radius: 10px !important;
+  /* 规范 §7：仅保留外投影，inset 高光会在圆角弧线处糊边 */
+  box-shadow: 0 8px 24px -6px rgba(40, 78, 160, 0.12) !important;
 }
 
 /* ── 卡片水晶体：近实底 + 高光切面（不用卡片级 backdrop-filter：
