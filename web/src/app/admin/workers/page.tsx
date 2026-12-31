@@ -47,7 +47,9 @@ import { ModoPagination } from "@/components/biz/modo-pagination";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { AdminPageLoading } from "@/components/admin-page-loading";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
 import { readApiError } from "@/lib/api";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import { getTaskDisplayName } from "@/lib/celery-task-display";
 import {
   formatTaskMonitorDuration,
@@ -167,7 +169,12 @@ function WorkersListSkeleton({ viewMode }: { viewMode: "card" | "list" }) {
 
 function renderTaskStateTag(state: string, t: (s: string) => string) {
   const display = getTaskStateDisplay(state, t);
-  return <Tag color={display.color}>{display.label}</Tag>;
+  const isRunning = ["STARTED", "RUNNING"].includes(state?.toUpperCase());
+  return (
+    <AdminStatusIndicator tone={toneFromTagColor(display.color)} pulsing={isRunning}>
+      {display.label}
+    </AdminStatusIndicator>
+  );
 }
 
 function renderTaskSourceTag(source: string, t: (s: string) => string) {
@@ -689,7 +696,11 @@ export default function AdminWorkersPage() {
         width: 70,
         render: (value: string) => {
           const online = isOnlineStatus(value);
-          return <Tag color={online ? "green" : "default"}>{online ? t("在线") : t("离线")}</Tag>;
+          return (
+            <AdminStatusIndicator tone={online ? "success" : "neutral"}>
+              {online ? t("在线") : t("离线")}
+            </AdminStatusIndicator>
+          );
         },
       },
       {
@@ -841,9 +852,9 @@ export default function AdminWorkersPage() {
             >
               {workerItem.worker}
             </Typography.Text>
-            <span className={`admin-workers-worker-card-status${online ? " is-online" : ""}`}>
+            <AdminStatusIndicator tone={online ? "success" : "neutral"}>
               {online ? t("在线") : t("离线")}
-            </span>
+            </AdminStatusIndicator>
           </div>
         }
       >

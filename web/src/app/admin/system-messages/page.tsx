@@ -39,6 +39,7 @@ import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
 import { readApiError } from "@/lib/api";
 import type { SystemMessageListResponse, SystemMessageSummary, SystemMessageType } from "@/types/auth";
 
@@ -829,7 +830,9 @@ export default function AdminSystemMessagesPage() {
       key: "is_read",
       width: 70,
       render: (value: boolean) => (
-        <Tag color={value ? "default" : "processing"}>{value ? t("已读") : t("未读")}</Tag>
+        <AdminStatusIndicator tone={value ? "neutral" : "running"}>
+          {value ? t("已读") : t("未读")}
+        </AdminStatusIndicator>
       ),
     },
     {
@@ -1173,9 +1176,9 @@ export default function AdminSystemMessagesPage() {
               <Tag color={MESSAGE_TYPE_COLORS[detailMessage.message_type]}>
                 {t(MESSAGE_TYPE_LABELS[detailMessage.message_type])}
               </Tag>
-              <Tag color={detailMessage.is_read ? "default" : "processing"}>
+              <AdminStatusIndicator tone={detailMessage.is_read ? "neutral" : "running"}>
                 {detailMessage.is_read ? t("已读") : t("未读")}
-              </Tag>
+              </AdminStatusIndicator>
               <Typography.Text type="secondary">
                 {detailMessage.target_user_id ? `${t("用户")}：${detailMessage.target_user_id}` : t("全员广播")}
               </Typography.Text>

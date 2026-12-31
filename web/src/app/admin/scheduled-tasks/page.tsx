@@ -17,7 +17,6 @@ import {
   Spin,
   Switch,
   Table,
-  Tag,
   Typography,
   type TableColumnsType,
 } from "antd";
@@ -30,6 +29,7 @@ import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
 import { useTopicSubscription } from "@/hooks/use-topic-subscription";
 import { readApiError } from "@/lib/api";
 import { measureTableScrollY } from "@/lib/table-scroll-y";
@@ -83,21 +83,21 @@ function formatDateTime(value: string | null | undefined): string {
 
 function renderStatus(value: ScheduledTaskSummary["status"], t: (s: string) => string = (s) => s) {
   if (value === "success") {
-    return <Tag color="green">{t("成功")}</Tag>;
+    return <AdminStatusIndicator tone="success">{t("成功")}</AdminStatusIndicator>;
   }
   if (value === "failed") {
-    return <Tag color="red">{t("失败")}</Tag>;
+    return <AdminStatusIndicator tone="error">{t("失败")}</AdminStatusIndicator>;
   }
   if (value === "running") {
-    return <Tag color="processing">{t("运行中")}</Tag>;
+    return <AdminStatusIndicator tone="running" pulsing>{t("运行中")}</AdminStatusIndicator>;
   }
   if (value === "queued") {
-    return <Tag color="blue">{t("已排队")}</Tag>;
+    return <AdminStatusIndicator tone="running">{t("已排队")}</AdminStatusIndicator>;
   }
   if (value === "disabled") {
-    return <Tag>{t("已禁用")}</Tag>;
+    return <AdminStatusIndicator tone="neutral">{t("已禁用")}</AdminStatusIndicator>;
   }
-  return <Tag color="default">{t("空闲")}</Tag>;
+  return <AdminStatusIndicator tone="neutral">{t("空闲")}</AdminStatusIndicator>;
 }
 
 function renderTaskType(value: ScheduledTaskSummary["task_type"], t: (s: string) => string = (s) => s) {
@@ -578,7 +578,9 @@ export default function AdminScheduledTasksPage() {
         render: (_, record) => (
           <Space direction="vertical" size={4}>
             {renderStatus(record.status, t)}
-            <Tag color={record.enabled ? "green" : "default"}>{record.enabled ? t("已启用") : t("已禁用")}</Tag>
+            <AdminStatusIndicator tone={record.enabled ? "success" : "neutral"}>
+              {record.enabled ? t("已启用") : t("已禁用")}
+            </AdminStatusIndicator>
           </Space>
         ),
       },

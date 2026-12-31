@@ -128,21 +128,23 @@ body {
   box-shadow: none !important;
 }
 
-/* 表格：浅灰表头、紧凑内边距、无竖线、行 hover */
+/* 表格（UI 规范 §5.1）：表头 #F4F7FB / #4A5872 12px 600 / 底线 #E2EAF4，行底线 #EEF3F9、hover #F5F9FF */
 .ant-table-wrapper .ant-table-thead > tr > th {
-  background: #eef2f7 !important;
+  background: #f4f7fb !important;
   font-weight: 600;
-  color: #354663;
+  font-size: 12px !important;
+  color: #4a5872;
   padding: 8px 10px !important;
   border-inline-end: none !important;
-  border-bottom: 1px solid #dce4ee !important;
+  border-bottom: 1px solid #e2eaf4 !important;
 }
 .ant-table-wrapper .ant-table-tbody > tr > td {
   padding: 8px 10px !important;
   border-inline-end: none !important;
+  border-bottom: 1px solid #eef3f9 !important;
 }
 .ant-table-wrapper .ant-table-tbody > tr:hover > td {
-  background: #eaf2fb !important;
+  background: #f5f9ff !important;
 }
 
 /* Tabs 导航条贴合页面标题带 */
@@ -2173,26 +2175,6 @@ body {
   color: var(--ant-color-text-quaternary);
 }
 
-.admin-workers-worker-card-status {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  white-space: nowrap;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--ant-color-text-tertiary);
-  background: var(--ant-color-fill-secondary);
-  border: 1px solid var(--ant-color-border);
-}
-
-.admin-workers-worker-card-status.is-online {
-  color: #389e0d;
-  background: #f6ffed;
-  border-color: #d9f7be;
-}
-
 .admin-workers-worker-card-row {
   display: flex;
   align-items: center;
@@ -2518,40 +2500,6 @@ body {
   grid-template-columns: 64px minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
-}
-
-/* ---- Task monitor running state pulse animation ---- */
-@keyframes admin-task-tag-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 rgba(22, 119, 255, 0.4);
-  }
-  50% {
-    box-shadow: 0 0 0 6px rgba(22, 119, 255, 0);
-  }
-}
-.admin-task-tag-running {
-  animation: admin-task-tag-pulse 2s ease-in-out infinite;
-}
-
-/* 任务状态标签：图标（Spin 为块级 div）+ 文字强制同排，避免换行 */
-.admin-task-state-tag-inner {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  line-height: 1;
-}
-
-.admin-task-state-tag-inner .ant-spin {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .admin-task-tag-running {
-    animation: none;
-  }
 }
 
 .admin-roles-table-anchor .ant-table-body {
@@ -8476,8 +8424,8 @@ h5.ant-typography,
   flex: 0 0 auto;
 }
 
-/* LP-325: 风电四列表状态改为点状指示器（6px 圆点 + 3px 光晕 + 12px 深色文字）。
-   替代原先 10px 浅绿/浅橙彩色 Tag，文字对比度均 ≥ 4.5:1（WCAG AA）。 */
+/* UI 规范 §5.1 / §1.1 全站状态列点状指示器（LP-325 / LP-322）：6px 圆点 + 3px 光晕 + 12px 深色文字，
+   替代彩色 Tag；成功文字 #3D8F5F、成功点 #4CAF7D、关闭/中性点 #98A2B3，文字对比度 ≥ 4.5:1（WCAG AA）。 */
 .admin-tpl-status {
   display: inline-flex;
   flex-shrink: 0;
@@ -8501,7 +8449,7 @@ h5.ant-typography,
 }
 
 .admin-tpl-status-success {
-  color: #267348;
+  color: #3d8f5f;
 }
 .admin-tpl-status-success::before {
   background: #4caf7d;
@@ -8530,6 +8478,24 @@ h5.ant-typography,
 .admin-tpl-status-warning::before {
   background: #f5a623;
   box-shadow: 0 0 0 3px rgba(245, 166, 35, 0.2);
+}
+
+@keyframes admin-tpl-status-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(50, 97, 206, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(50, 97, 206, 0);
+  }
+}
+.admin-tpl-status-pulsing::before {
+  animation: admin-tpl-status-pulse 2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-tpl-status-pulsing::before {
+    animation: none;
+  }
 }
 
 /* LP-325: 风险等级 chip 显式加深文字并提到 12px；

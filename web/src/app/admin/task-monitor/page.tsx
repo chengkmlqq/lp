@@ -21,7 +21,6 @@ import {
   Space,
   Spin,
   Table,
-  Tag,
   Tooltip,
   Typography,
   type CardProps,
@@ -36,11 +35,13 @@ import { ModoActionGroup } from "@/components/biz/modo-action-group";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { TaskLogViewerDrawer } from "@/components/task-log-viewer";
+import { AdminStatusIndicator } from "@/components/admin-status-indicator";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
 import { useToastFeedback } from "@/hooks/use-toast-feedback";
 import { readApiError } from "@/lib/api";
 import { getTaskDisplayName } from "@/lib/celery-task-display";
 import { measureTableScrollY } from "@/lib/table-scroll-y";
+import { toneFromTagColor } from "@/lib/admin-status-tone";
 import {
   formatTaskMonitorDuration,
   formatTaskMonitorErrorMessage,
@@ -166,13 +167,9 @@ function renderTaskStateTag(state: string, t: (s: string) => string) {
   const display = getTaskStateDisplay(state, t);
   const isRunning = ["STARTED", "RUNNING"].includes(state?.toUpperCase());
   return (
-    <Tag color={display.color} className={isRunning ? "admin-task-tag-running" : undefined}>
-      {/* Spin 在 antd 中渲染为块级 div，必须用 inline-flex 容器包住，否则状态文字会被挤到下一行 */}
-      <span className="admin-task-state-tag-inner">
-        {isRunning ? <Spin size="small" /> : null}
-        <span>{display.label}</span>
-      </span>
-    </Tag>
+    <AdminStatusIndicator tone={toneFromTagColor(display.color)} pulsing={isRunning}>
+      {display.label}
+    </AdminStatusIndicator>
   );
 }
 
