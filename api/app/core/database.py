@@ -1462,6 +1462,7 @@ def init_db() -> None:
     try:
         with SessionLocal() as db:
             ensure_ai_models_menu(db)
+            ensure_icons_menu(db)
     except Exception:  # noqa: BLE001 —— 菜单补齐失败不阻断启动
         pass
 
@@ -1489,6 +1490,63 @@ def ensure_ai_models_menu(db) -> bool:  # noqa: ANN001
         )
         db.add(row)
         db.flush()
+    admin_role = db.execute(select(Role).where(Role.code == "admin")).scalars().first()
+    if admin_role is not None and row not in admin_role.menus:
+        admin_role.menus.append(row)
+    db.commit()
+    return True
+
+
+def ensure_icons_menu(db) -> bool:  # noqa: ANN001
+    """幂等补齐「图标总览」菜单并授权给 admin 角色（LP-313）。
+
+    存量库（如 33.2）已有菜单时直接挂到现有「系统调试」目录（admin.debug），
+    否则挂到「系统管理」（admin.system）；空库由 seed_defaults 按默认种子创建。
+    """
+    from sqlalchemy import func, select  # noqa: PLC0415
+
+    from ..models.menu import Menu  # noqa: PLC0415
+    from ..models.rbac import Role  # noqa: PLC0415
+
+    # 空库尚未 seed，交给 seed_defaults 创建，避免默认父级/排序与种子不一致。
+    if not db.scalar(select(func.count()).select_from(Menu)):
+        return False
+
+    def _find_parent() -> Menu | None:
+        for parent_code in ("admin.debug", "admin.system"):
+            parent = db.execute(
+                select(Menu)
+                .where(Menu.code == parent_code)
+                .where(Menu.status == "enabled")
+                .where(Menu.visible.is_(True))
+            ).scalars().first()
+            if parent is not None:
+                return parent
+        return None
+
+    row = db.execute(select(Menu).where(Menu.code == "admin.icons")).scalars().first()
+    if row is None:
+        parent = _find_parent()
+        row = Menu(
+            code="admin.icons",
+            name="图标总览",
+            path="/admin/icons",
+            icon="AppstoreOutlined",
+            parent_id=parent.id if parent is not None else None,
+            type="menu",
+            sort_order=32,
+            status="enabled",
+            visible=True,
+            cacheable=False,
+            permission_code="menu.read",
+        )
+        db.add(row)
+        db.flush()
+    elif row.parent_id is None:
+        parent = _find_parent()
+        if parent is not None:
+            row.parent_id = parent.id
+            db.flush()
     admin_role = db.execute(select(Role).where(Role.code == "admin")).scalars().first()
     if admin_role is not None and row not in admin_role.menus:
         admin_role.menus.append(row)

@@ -83,6 +83,17 @@ function isActivePath(pathname: string, menuPath: string | null): boolean {
   return pathname === menuPath || pathname.startsWith(`${menuPath}/`);
 }
 
+// 旧入口重定向场景（如 /admin/platform-data → /admin/platform-data/export）：
+// 当前路径本身没有独立菜单，但只要它是指向已授权菜单的父路径，就放行让其完成跳转。
+function hasPermittedDescendantPath(items: MenuTreeItem[], pathname: string): boolean {
+  return items.some((item) => {
+    if (item.path && item.path !== pathname && item.path.startsWith(`${pathname}/`)) {
+      return true;
+    }
+    return hasPermittedDescendantPath(item.children, pathname);
+  });
+}
+
 const LEGACY_ICON_ALIASES: Record<string, string> = {
   Users: "TeamOutlined",
   ShieldCheck: "SafetyCertificateOutlined",
@@ -123,6 +134,7 @@ const LP_MENU_ICON_BY_NAME: Record<string, LpToolIconName> = {
   系统监控: "workers",
   系统管理: "settings",
   系统调试: "matlab-engine",
+  图标总览: "icon-library",
 };
 
 // 数据库图标名（AntD PascalCase）→ LP 图标兜底映射（新菜单未登记中文名时生效）
@@ -329,8 +341,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     if (pathname === "/admin") {
       return true;
     }
-    return activeMenuState.selectedKeys.length > 0;
-  }, [activeMenuState.selectedKeys.length, pathname]);
+    return activeMenuState.selectedKeys.length > 0 || hasPermittedDescendantPath(menuTree, pathname);
+  }, [activeMenuState.selectedKeys.length, menuTree, pathname]);
 
   const activeItemId = activeMenuState.selectedKeys[0] ?? null;
   // 当前路由所属的一级分组（无命中时默认第一组）

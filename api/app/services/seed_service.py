@@ -403,6 +403,20 @@ DEFAULT_MENUS: list[dict[str, object]] = [
         "permission_code": "ai_chat.read",
     },
     {
+        # LP-313：图标总览（图标参考页）入口，修复走查页面无菜单被权限守卫拦截。
+        "code": "admin.icons",
+        "name": "图标总览",
+        "path": "/admin/icons",
+        "icon": "AppstoreOutlined",
+        "parent_code": "admin.system",
+        "type": "menu",
+        "sort_order": 32,
+        "status": "enabled",
+        "visible": True,
+        "cacheable": False,
+        "permission_code": "menu.read",
+    },
+    {
         # LP-290：Obsidian 风格双链 Wiki 知识库编辑入口（复用 file.read/file.manage）
         "code": "admin.documents",
         "name": "文档管理",
@@ -448,6 +462,7 @@ ROLE_MENU_BINDINGS: dict[str, list[str]] = {
         "admin.users",
         "admin.roles",
         "admin.menus",
+        "admin.icons",
         "admin.ai_models",
     ],
     "user": [],
