@@ -147,7 +147,7 @@ function FieldHelpTooltip({ content }: { content: string }) {
   const { t } = useI18n();
   return (
     <Tooltip title={t(content)}>
-      <LpToolIcon name="question" size={12} className="[color:#999] ml-1" />
+      <LpToolIcon name="question" size={12} className="[color:#999] inline-block shrink-0" />
     </Tooltip>
   );
 }
@@ -850,7 +850,7 @@ export default function AdminLightningDistributionPage() {
       },
       {
         title: (
-          <span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             {t("整体Ng")}
             <FieldHelpTooltip content={t(FIELD_HELP_TOOLTIPS.overallNg)} />
           </span>
@@ -861,7 +861,7 @@ export default function AdminLightningDistributionPage() {
       },
       {
         title: (
-          <span style={{ whiteSpace: "nowrap" }}>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             {t("最大电流(kA)")}
             <FieldHelpTooltip content={t(FIELD_HELP_TOOLTIPS.maxCurrent)} />
           </span>
@@ -872,7 +872,7 @@ export default function AdminLightningDistributionPage() {
       },
       {
         title: (
-          <span style={{ whiteSpace: "nowrap" }}>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             {t("平均电流(kA)")}
             <FieldHelpTooltip content={t(FIELD_HELP_TOOLTIPS.avgCurrent)} />
           </span>
@@ -1474,19 +1474,19 @@ function DistributionDetailView({
         <Descriptions.Item label={t("面积(km²)")}>{formatNumber(record.area_km2, 3)}</Descriptions.Item>
         <Descriptions.Item label={t("统计年限")}>{formatNumber(record.data_years, 3)}</Descriptions.Item>
         <Descriptions.Item label={
-          <span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             {t("整体 Ng")}
             <FieldHelpTooltip content={t(FIELD_HELP_TOOLTIPS.overallNg)} />
           </span>
         }>{formatNumber(record.overall_ng, 4)}</Descriptions.Item>
         <Descriptions.Item label={
-          <span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             Imax(kA)
             <FieldHelpTooltip content={t(FIELD_HELP_TOOLTIPS.maxCurrent)} />
           </span>
         }>{formatNumber(record.max_abs_current, 2)}</Descriptions.Item>
         <Descriptions.Item label={
-          <span>
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
             Iavg(kA)
             <FieldHelpTooltip content={t(FIELD_HELP_TOOLTIPS.avgCurrent)} />
           </span>

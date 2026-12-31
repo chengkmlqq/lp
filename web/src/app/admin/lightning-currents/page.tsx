@@ -1514,10 +1514,10 @@ function AmplitudeDetailView({
         <Typography.Title level={5}>{t("波形特征参数")}</Typography.Title>
         <Descriptions bordered size="small" column={2} className="admin-lightning-currents-meta-table">
           <Descriptions.Item label={
-            <span>
-              {t("峰值电流(kA)")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("峰值电流(kA)")}
               <AntTooltip title={t("波形序列中绝对值最大的电流值（kA），代表该次雷击的最强瞬间。是衡量雷击强度的核心指标。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>
@@ -1525,60 +1525,60 @@ function AmplitudeDetailView({
           </Descriptions.Item>
           <Descriptions.Item label={t("绝对峰值(kA)")}>{formatNumber(record.peak_abs_current_ka, 3)}</Descriptions.Item>
           <Descriptions.Item label={
-            <span>
-              {t("波形分类")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("波形分类")}
               <AntTooltip title={t("将实际波形的波前时间（T1）和半峰值时间（T2）与 IEC 标准波形模板匹配，归入最接近的分类：10/350（T1=10μs, T2=350μs，典型直击雷波形）、8/20（T1=8μs, T2=20μs，典型感应雷/测试波形）、1.2/50（T1=1.2μs, T2=50μs，典型操作冲击波形）。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>
             {formatNullable(record.wave_shape)}
           </Descriptions.Item>
           <Descriptions.Item label={
-            <span>
-              {t("极性")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("极性")}
               <AntTooltip title={t("雷电流的主导方向。自然界约 90% 为负极性雷击，正极性雷击虽少但峰值更大、危害更强。正极性：正峰值大于负峰值；负极性：负峰值大于正峰值；混合：正负峰值相近。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>
             {formatPolarity(record.polarity, t)}
           </Descriptions.Item>
           <Descriptions.Item label={
-            <span>
-              {t("波前时间 T1(us)")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("波前时间 T1(us)")}
               <AntTooltip title={t("电流从峰值的 10% 上升到 90% 所需时间的 1.25 倍（μs），反映雷电流上升的陡度。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>
             {formatNumber(record.wavefront_time_t1_us, 3)}
           </Descriptions.Item>
           <Descriptions.Item label={
-            <span>
-              {t("半峰值时间 T2(us)")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("半峰值时间 T2(us)")}
               <AntTooltip title={t("从虚拟零点到电流下降到峰值 50% 的时间（μs），反映脉冲宽度。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>
             {formatNumber(record.half_value_time_t2_us, 3)}
           </Descriptions.Item>
           <Descriptions.Item label={
-            <span>
-              {t("陡度(kA/us)")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("陡度(kA/us)")}
               <AntTooltip title={t("波形中电流变化率的最大值（kA/μs），影响感应过电压的大小。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>
             {formatNumber(record.steepness_ka_per_us, 6)}
           </Descriptions.Item>
           <Descriptions.Item label={
-            <span>
-              {t("I²t 作用积分(J/Ω)")}{" "}
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {t("I²t 作用积分(J/Ω)")}
               <AntTooltip title={t("电流平方对时间的积分（J/Ω），衡量雷电流的热效应能量。")}>
-                <LpToolIcon name="question" size={12} className="[color:#999]" />
+                <LpToolIcon name="question" size={12} className="[color:#999] shrink-0" />
               </AntTooltip>
             </span>
           }>

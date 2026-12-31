@@ -1168,10 +1168,10 @@ export default function AdminRolesPage() {
             <Form.Item
               name="menu_ids"
               label={
-                <span>
-                  {t("菜单权限")}{" "}
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                  {t("菜单权限")}
                   <Tooltip title={t("勾选菜单即授予该页面访问权限；页面下的操作按钮权限随菜单自动授予，无需单独配置。")}>
-                    <LpToolIcon name="question" size={12} className="[color:#999]" />
+                    <LpToolIcon name="question" size={12} className="[color:#999] inline-block shrink-0" />
                   </Tooltip>
                 </span>
               }
