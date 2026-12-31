@@ -386,7 +386,20 @@ function WorkerTaskPanel({ worker }: { worker: string }) {
       dataSource={rows}
       loading={query.isFetching}
       pagination={false}
-      locale={{ emptyText }}
+      locale={{
+        emptyText: (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText}>
+            <Button
+              size="small"
+              icon={<LpToolIcon name="refresh" size={14} />}
+              onClick={() => void query.refetch()}
+              loading={query.isFetching}
+            >
+              {t("刷新任务")}
+            </Button>
+          </Empty>
+        ),
+      }}
       tableLayout="fixed"
       scroll={{ x: 1506 }}
     />
@@ -447,7 +460,7 @@ function WorkerTaskPanel({ worker }: { worker: string }) {
             {
               key: "reserved",
               label: `${t("预留")} (${overview.reserved_tasks.length})`,
-              children: renderTaskTable(overview.reserved_tasks, t("暂无保留任务")),
+              children: renderTaskTable(overview.reserved_tasks, t("暂无预留任务")),
             },
             {
               key: "scheduled",
@@ -457,7 +470,7 @@ function WorkerTaskPanel({ worker }: { worker: string }) {
             {
               key: "recent",
               label: `${t("最近完成")} (${overview.recent_tasks.length})`,
-              children: renderTaskTable(overview.recent_tasks, t("暂无最近任务")),
+              children: renderTaskTable(overview.recent_tasks, t("暂无最近完成任务")),
             },
           ]}
         />
