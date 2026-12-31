@@ -53,7 +53,7 @@ import type {
 } from "@/types/auth";
 import { readApiError } from "@/lib/api";
 import { patchFlJobProgressInListCaches } from "@/components/fl-analysis/job-progress-patch";
-import { formatDateTime, formatJobStatus, riskColor, runningProgressPercent } from "@/components/fl-analysis/types";
+import { formatDateTime, formatJobStatus, formatRiskLevel, riskColor, runningProgressPercent } from "@/components/fl-analysis/types";
 import { statusColor } from "@/components/fl-analysis/types";
 import { RetrofitCreateModal } from "@/components/fl-analysis/retrofit-create-modal";
 
@@ -836,8 +836,8 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
       const lines = exportRows
         .map((row) => {
           const result = row.result_json ?? {};
-          const current = result.current_risk_level ?? row.risk_level ?? "-";
-          const expected = result.expected_risk_level ?? "-";
+          const current = formatRiskLevel(String(result.current_risk_level ?? row.risk_level ?? "-"), t);
+          const expected = formatRiskLevel(String(result.expected_risk_level ?? "-"), t);
           const score = result.expected_score ?? "-";
           const recommendation = result.mitigation_recommendation ?? "-";
           const conclusion = result.recommendation_result ?? result.summary_text ?? "-";
@@ -873,7 +873,7 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
       render: (_value, row) => {
         const result = (row.result_json ?? {}) as Record<string, unknown>;
         const current = String(result.current_risk_level ?? row.risk_level ?? "-");
-        return <Tag color={riskColor(current)}>{current}</Tag>;
+        return <Tag color={riskColor(current)}>{formatRiskLevel(current, t)}</Tag>;
       },
     },
     {
@@ -883,7 +883,7 @@ function RetrofitJobDetail({ jobId }: { jobId: string }) {
       render: (_value, row) => {
         const result = (row.result_json ?? {}) as Record<string, unknown>;
         const expected = String(result.expected_risk_level ?? "-");
-        return <Tag color={riskColor(expected)}>{expected}</Tag>;
+        return <Tag color={riskColor(expected)}>{formatRiskLevel(expected, t)}</Tag>;
       },
     },
     {
@@ -1079,20 +1079,15 @@ function ProcessTimeline({ row }: { row: FlAnalysisTowerResultSummary }) {
       />
     );
   }
-  const colorForRisk = (level: string | null | undefined) => {
-    if (level === "high") return "red";
-    if (level === "medium") return "orange";
-    return "green";
-  };
   const lastStep = steps[steps.length - 1] as Record<string, unknown>;
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Alert
         type="info"
         showIcon
-          message={`${t("共")} ${steps.length} ${t("轮调参")}`}
+        message={`${t("共")} ${steps.length} ${t("轮调参")}`}
         description={`${t("从「从轻到重试改参数，每轮用 ATP 重算验证」到")}${(lastStep.decision as string) || t("完成")}；${t("最终风险")}：${
-          typeof result.expected_risk_level === "string" ? result.expected_risk_level : "-"
+          formatRiskLevel(typeof result.expected_risk_level === "string" ? result.expected_risk_level : null, t)
         }`}
       />
       <Timeline
@@ -1103,7 +1098,7 @@ function ProcessTimeline({ row }: { row: FlAnalysisTowerResultSummary }) {
           const grades = (step.grades as Record<string, unknown>) || {};
           const riskLevel = typeof recomputed?.risk_level === "string" ? String(recomputed.risk_level) : null;
           return {
-            color: riskLevel ? colorForRisk(riskLevel) : "blue",
+            color: riskLevel ? riskColor(riskLevel) : "blue",
             children: (
               <Space direction="vertical" size={4} style={{ width: "100%" }}>
                 <Space wrap>
@@ -1129,7 +1124,7 @@ function ProcessTimeline({ row }: { row: FlAnalysisTowerResultSummary }) {
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     {t("ATP 重算：风险等级")}
                     {riskLevel ? (
-                      <Tag color={colorForRisk(riskLevel)} style={{ marginLeft: 4 }}>{riskLevel}</Tag>
+                      <Tag color={riskColor(riskLevel)} style={{ marginLeft: 4 }}>{formatRiskLevel(riskLevel, t)}</Tag>
                     ) : (
                       <Tag style={{ marginLeft: 4 }}>-</Tag>
                     )}
