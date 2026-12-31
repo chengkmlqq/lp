@@ -587,6 +587,7 @@ export function CalculationMethodSection({
   t: (s: string) => string;
 }) {
   const METHOD_TEXT: Record<string, string> = {
+    atp: "ATP",
     egm: "EGM",
     guicheng: "规程",
     guideline: "规程法",
@@ -596,7 +597,11 @@ export function CalculationMethodSection({
     xiandao: "先导发展法",
     none: "无",
   };
-  const showMethod = (v: unknown) => (typeof v === "string" && v ? (METHOD_TEXT[v] ? t(METHOD_TEXT[v]) : v) : "-");
+  const showMethod = (v: unknown) => {
+    if (typeof v !== "string" || !v.trim()) return "-";
+    const key = v.trim().toLowerCase();
+    return METHOD_TEXT[key] ? t(METHOD_TEXT[key]) : v;
+  };
   return (
     <section className="fl-create-form-block">
       <div className="fl-create-form-block-title">{t("计算方法")}</div>
@@ -609,7 +614,7 @@ export function CalculationMethodSection({
             任务级 result_summary_json.external_model_* 只是首塔代表资产，不能代表全任务。
             因此任务级不再展示单一模型，改为主张自动匹配，真实模型见下方杆塔表「ATP模型」列。 */}
         <Descriptions.Item label={t("ATP模型")} span={2}>
-          {t("ATP模型：按杆塔自动匹配（见下方杆塔明细）")}
+          {t("按杆塔自动匹配（见下方杆塔明细）")}
         </Descriptions.Item>
       </Descriptions>
     </section>
