@@ -452,12 +452,21 @@ def execute_shielding_binary_search_external(
     # LP-298：EGM 的 Ic=(int)mRaojiCurrent 必须取这个倍率前原始值；显式落
     # shielding_withstand_raw_ka，供 service 侧调 EGM 时与显示值解耦，避免再次拿
     # 带倍率的顶层值 int 截断。
+    # LP-300：顶层显示值保持不乘倍率的 high_ka（设计口径，见上），但 EGM 的
+    # Ic=(int)mRaojiCurrent 需要 C# 口径——Web 二分 high_ka 实测是 C# mRaojiCurrent
+    # 的 multiplier 倍（220kV 吉东线 2 号塔 high_ka=9.3158 = C# 8.469×1.1），必须
+    # 除以 multiplier 还原后再交给 build_ic 截断。shielding_withstand_raw_ka 存这个
+    # 还原后的值（不再与显示值同值），避免后续再次取错字段。
     raw_high = search.get("high_ka")
     try:
-        raw_withstand = round(float(raw_high), 4) if raw_high is not None else None
+        high_float = float(raw_high) if raw_high is not None else None
     except (TypeError, ValueError):
-        raw_withstand = None
-    withstand = raw_withstand
+        high_float = None
+    multiplier = _optional_float(search.get("multiplier"))
+    if multiplier is None or multiplier <= 0:
+        multiplier = 1.0
+    raw_withstand = round(high_float / multiplier, 4) if high_float is not None else None
+    withstand = round(high_float, 4) if high_float is not None else None
     merged["shielding_withstand_ka"] = withstand
     merged["shielding_withstand_raw_ka"] = raw_withstand
     merged["binary_search"] = merged.get("binary_search") or {}

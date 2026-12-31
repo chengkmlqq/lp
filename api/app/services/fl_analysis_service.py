@@ -1153,10 +1153,11 @@ def _is_egm_number(value: Any) -> bool:
 def _egm_raoji_raw_withstand_from_phase(phase_result: Any) -> float | None:
     """取单相绕击耐雷的倍率前原始值（C# raoji 二分 currentRight，未乘 BeiShu）。
 
-    LP-298：EGM 的 Ic 必须与 C# `(int)mRaojiCurrent` 对齐，即用倍率前的二分原始
-    上界，不能拿带显示倍率（如 1.1）的顶层值直接 int 截断——后者会把多数塔的 Ic
-    多算 1 kA，导致 EGM 积分下限抬高、绕击跳闸率系统性偏低。
-    优先读显式原始值/二分 payload，缺失时才回退到顶层显示值。
+    LP-298/LP-300：EGM 的 Ic 必须与 C# `(int)mRaojiCurrent` 对齐。Web 二分 high_ka
+    （同时是顶层显示值）实测为 C# mRaojiCurrent 的 multiplier 倍（如 1.1），不能直接
+    int 截断——会多算约 1 kA，抬高积分下限、绕击跳闸率系统性偏低约 13%。优先读
+    shielding_withstand_raw_ka（已剔除倍率）；无则用 high_ka / multiplier 还原；
+    最后才回退顶层显示值并按 payload multiplier 还原。
     """
     if not isinstance(phase_result, Mapping):
         return None
@@ -1164,13 +1165,18 @@ def _egm_raoji_raw_withstand_from_phase(phase_result: Any) -> float | None:
     if _is_egm_number(raw):
         return float(raw)
     search = phase_result.get("shielding_binary_search")
+    multiplier = 1.0
     if isinstance(search, Mapping):
+        m = search.get("multiplier")
+        if _is_egm_number(m) and float(m) > 0:
+            multiplier = float(m)
         high = search.get("high_ka")
         if _is_egm_number(high):
-            return float(high)
+            # LP-300：Web 二分 high_ka 是 C# mRaojiCurrent 的 multiplier 倍，需还原
+            return float(high) / multiplier
     fallback = phase_result.get("shielding_withstand_ka")
     if _is_egm_number(fallback):
-        return float(fallback)
+        return float(fallback) / multiplier
     return None
 
 

@@ -17,13 +17,13 @@ from app.services.atp_egm_trip_rate import build_ic
 def test_egm_ic_prefers_raw_value_over_multiplied_display() -> None:
     phases = {
         "A相": {
-            "shielding_withstand_ka": 9.3158,  # 显示值含 1.1 倍率
+            "shielding_withstand_ka": 9.3158,  # 显示值=high_ka（不乘倍率）
             "shielding_withstand_raw_ka": 8.469,
-            "shielding_binary_search": {"high_ka": 8.469, "multiplier": 1.1},
+            "shielding_binary_search": {"high_ka": 9.3158, "multiplier": 1.1},
         },
         "B相": {
             "shielding_withstand_ka": 9.9,
-            "shielding_binary_search": {"high_ka": 9.0, "multiplier": 1.1},
+            "shielding_binary_search": {"high_ka": 9.9, "multiplier": 1.1},
         },
         "C相": {"shielding_withstand_ka": 10.12, "shielding_binary_search": {"high_ka": 9.2}},
     }
@@ -37,14 +37,38 @@ def test_egm_ic_prefers_raw_value_over_multiplied_display() -> None:
 def test_egm_ic_single_phase_with_display_multiplier_uses_raw() -> None:
     phase = {
         "shielding_withstand_ka": 9.3158,
-        "shielding_binary_search": {"high_ka": 8.469, "final_withstand_ka": 9.3158, "multiplier": 1.1},
+        "shielding_binary_search": {"high_ka": 9.3158, "final_withstand_ka": 10.2474, "multiplier": 1.1},
     }
-    assert svc._egm_raoji_raw_withstand_from_phase(phase) == 8.469
+    raw = svc._egm_raoji_raw_withstand_from_phase(phase)
+    assert raw is not None and round(raw, 4) == 8.4689
+    assert int(raw) == 8
 
 
 def test_egm_ic_fallback_uses_plain_withstand_when_no_binary_search() -> None:
     phases = {"A相": {"shielding_withstand_ka": 8.469}, "B相": {"shielding_withstand_ka": 9.0}}
     assert svc._resolve_egm_shielding_withstand_ka(phases, None) == 8.469
+
+
+def test_egm_ic_220kv_jidong_tower_samples_match_csharp() -> None:
+    # 220kV 吉东线实测（LP-300）：Web high_ka / 1.1 → C# 绕击耐雷，int() 即 C# EGM Ic
+    samples = {
+        "2": (9.3158, 8),
+        "3": (9.621, 8),
+        "14": (9.621, 8),
+        "15": (9.4379, 8),
+        "25": (10.3534, 9),
+    }
+    for tower_no, (high_ka, expected_ic) in samples.items():
+        phases = {
+            f"{p}相": {
+                "shielding_withstand_ka": high_ka,
+                "shielding_binary_search": {"high_ka": high_ka, "multiplier": 1.1},
+            }
+            for p in ("A", "B", "C")
+        }
+        raw = svc._resolve_egm_shielding_withstand_ka(phases, None)
+        assert raw is not None, tower_no
+        assert int(raw) == expected_ic, tower_no
 
 
 def test_egm_ic_falls_back_to_phase_values_when_results_empty() -> None:
@@ -73,8 +97,8 @@ def test_execute_shielding_persists_raw_withstand_for_egm() -> None:
         return SimpleNamespace(
             result_json={
                 "binary_search": {
-                    "high_ka": 8.469,
-                    "final_withstand_ka": 9.3158,
+                    "high_ka": 9.3158,
+                    "final_withstand_ka": 10.2474,
                     "multiplier": 1.1,
                 },
                 "result_warnings": [],
@@ -100,7 +124,7 @@ def test_execute_shielding_persists_raw_withstand_for_egm() -> None:
     finally:
         ext.execute_binary_search_external = orig
     captured = res.result_json
-    assert captured["shielding_withstand_raw_ka"] == 8.469
-    # 顶层显示保持原始值（不乘 1.1），EGM 读取显式原始字段
-    assert captured["shielding_withstand_ka"] == 8.469
-    assert (captured.get("shielding_binary_search") or {}).get("high_ka") == 8.469
+    assert captured["shielding_withstand_raw_ka"] == 8.4689
+    # 顶层显示保持 high_ka（不乘 1.1），EGM 读取还原 multiplier 后的原始字段
+    assert captured["shielding_withstand_ka"] == 9.3158
+    assert (captured.get("shielding_binary_search") or {}).get("high_ka") == 9.3158
