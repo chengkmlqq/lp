@@ -9885,3 +9885,221 @@ h5.ant-typography,
 .admin-design-content .admin-atp-models-page-body .admin-tpl-main {
   padding-left: 12px;
 }
+
+/* ═══════════════════════════════════════════════════════════
+ * LP-351: 文档管理「左目录 + 右内容」阅读双视图
+ * 左目录沿用 LP-324「左树融入面板」口径：透明底 + 右侧 hairline，
+ * 右栏直接渲染文档全文（复用 docs-view Markdown 管线）。
+ * ═══════════════════════════════════════════════════════════ */
+.admin-documents-view-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.admin-documents-read-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* 左目录：融入面板，不浮卡 */
+.admin-documents-toc-sider {
+  width: 280px;
+  min-height: 0;
+  flex-shrink: 0;
+  display: flex;
+}
+
+.admin-documents-toc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  background: transparent;
+}
+
+.admin-documents-toc-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  flex-shrink: 0;
+}
+
+.admin-documents-toc-header .admin-documents-search-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-documents-toc-menu {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.admin-documents-toc-menu .ant-menu {
+  font-size: 13px;
+}
+
+.admin-documents-toc-menu .ant-menu-item,
+.admin-documents-toc-menu .ant-menu-submenu-title {
+  border-radius: 6px;
+  transition: background 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.admin-documents-toc-chapter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.admin-documents-toc-chapter-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-documents-toc-chapter-count {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+/* 章节悬浮操作：新建/重命名/删除收进目录节点 */
+.admin-documents-toc-chapter-more {
+  margin-left: auto;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.admin-documents-toc-menu .ant-menu-submenu-title:hover .admin-documents-toc-chapter-more,
+.admin-documents-toc-chapter-more:focus-visible {
+  opacity: 1;
+}
+
+.admin-documents-toc-doc-title {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  font-size: 13px;
+}
+
+.admin-documents-toc-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.admin-documents-toc-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-documents-toc-menu::-webkit-scrollbar-thumb {
+  background: var(--fquiz-scrollbar-thumb);
+  border-radius: 3px;
+}
+
+.admin-documents-toc-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+  flex-shrink: 0;
+}
+
+/* 移动端顶部抽屉目录撑满抽屉体 */
+.admin-documents-toc-mobile {
+  height: 100%;
+}
+
+/* 右栏阅读区：固定头部（标题 + 状态点 + 操作区）+ 内部滚动正文 */
+.admin-documents-reader {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.admin-documents-reader-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  background: color-mix(in srgb, var(--fquiz-theme-primary) 4%, transparent);
+  flex-shrink: 0;
+}
+
+.admin-documents-reader-header-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-documents-reader-title {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.admin-documents-reader-status-dot {
+  flex-shrink: 0;
+}
+
+.admin-documents-reader-status-text {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.admin-documents-reader-actions {
+  flex-shrink: 0;
+}
+
+.admin-documents-reader-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.admin-documents-reader-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+}
+
+.admin-documents-reader-skeleton {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+/* 标题锚点 hover 链接需要横向空间，正文卡片不裁剪 */
+.admin-documents-reader-body .admin-docs-view-document-card {
+  overflow: visible;
+}
+
+@media (max-width: 767px) {
+  .admin-documents-reader-body {
+    padding: 16px;
+  }
+
+  .admin-documents-reader-header {
+    padding: 10px 12px;
+  }
+}

@@ -16,7 +16,6 @@ import {
   Tag,
   Typography,
   Button,
-  Image,
   Tooltip,
   type CardProps,
 } from "antd";
@@ -36,18 +35,15 @@ import {
   type RefAttributes,
 } from "react";
 import type { MenuProps } from "antd";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
-import rehypeSlug from "rehype-slug";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
+import { DocumentMarkdown } from "@/components/biz/document-markdown";
 import { ApiError, readApiError } from "@/lib/api";
 import {
   parseWikiLinkTokens,
-  renderWikiLinksAsMarkdown,
   resolveWikiTarget,
 } from "@/lib/wiki-links";
 import type {
@@ -57,7 +53,7 @@ import type {
   DocumentTitleListResponse,
 } from "@/types/document";
 
-const { Title, Paragraph, Text } = Typography;
+const { Title } = Typography;
 const AntCard = Card as unknown as ComponentType<CardProps & RefAttributes<HTMLDivElement>>;
 
 type MenuItem = Required<MenuProps>["items"][number];
@@ -85,7 +81,6 @@ export default function DocsViewPage() {
   const [siderCollapsed, setSiderCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [copiedCodeBlockId, setCopiedCodeBlockId] = useState<string | null>(null);
   const [createLinkTitle, setCreateLinkTitle] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -188,11 +183,6 @@ export default function DocsViewPage() {
   const publishedDocRefs = useMemo(
     () => documentIndex.map((doc) => ({ id: doc.id, title: doc.title, status: "published" })),
     [documentIndex],
-  );
-
-  const wikiMarkdown = useMemo(
-    () => (selectedDocument ? renderWikiLinksAsMarkdown(selectedDocument.content, publishedDocRefs) : ""),
-    [selectedDocument, publishedDocRefs],
   );
 
   const brokenWikiLinks = useMemo(() => {
@@ -330,16 +320,6 @@ export default function DocsViewPage() {
     }
   }, []);
 
-  const handleCopyCode = async (code: string, blockId: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCodeBlockId(blockId);
-      setTimeout(() => setCopiedCodeBlockId(null), 2000);
-    } catch {
-      // silent
-    }
-  };
-
   if (!user || !canRead) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -475,155 +455,16 @@ export default function DocsViewPage() {
                   </Title>
                 </div>
                 <div className="admin-docs-view-markdown-content">
-                  <ReactMarkdown
-                    rehypePlugins={[rehypeSlug, rehypeHighlight]}
-                    urlTransform={(url) =>
-                      url.startsWith("wiki:") ? url : defaultUrlTransform(url)
-                    }
-                    components={{
-                      h1: ({ children, id }) => (
-                        <Title level={2} className="admin-docs-view-heading-anchor" id={id}>
-                          <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LpToolIcon name="link" size={14} />
-                          </a>
-                          {children}
-                        </Title>
-                      ),
-                      h2: ({ children, id }) => (
-                        <Title level={3} className="admin-docs-view-heading-anchor" id={id}>
-                          <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LpToolIcon name="link" size={14} />
-                          </a>
-                          {children}
-                        </Title>
-                      ),
-                      h3: ({ children, id }) => (
-                        <Title level={4} className="admin-docs-view-heading-anchor" id={id}>
-                          <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LpToolIcon name="link" size={14} />
-                          </a>
-                          {children}
-                        </Title>
-                      ),
-                      h4: ({ children, id }) => (
-                        <Title level={5} className="admin-docs-view-heading-anchor" id={id}>
-                          <a href={`#${id}`} className="admin-docs-view-heading-link" aria-label="Heading anchor">
-                            <LpToolIcon name="link" size={14} />
-                          </a>
-                          {children}
-                        </Title>
-                      ),
-                      p: ({ children }) => (
-                        <Paragraph style={{ marginBottom: 16, lineHeight: 1.8 }}>{children}</Paragraph>
-                      ),
-                      ul: ({ children }) => (
-                        <ul style={{ marginBottom: 16, paddingLeft: 24, lineHeight: 1.8 }}>{children}</ul>
-                      ),
-                      ol: ({ children }) => (
-                        <ol style={{ marginBottom: 16, paddingLeft: 24, lineHeight: 1.8 }}>{children}</ol>
-                      ),
-                      li: ({ children }) => <li style={{ marginBottom: 8 }}>{children}</li>,
-                      blockquote: ({ children }) => (
-                        <blockquote className="admin-docs-view-blockquote">{children}</blockquote>
-                      ),
-                      code: ({ children, className }) => {
-                        const isBlock = className?.includes("language-");
-                        const codeText = String(children).replace(/\n$/, "");
-                        const blockId = `code-${Math.random().toString(36).slice(2, 8)}`;
-                        return isBlock ? (
-                          <div className="admin-docs-view-code-block-wrapper">
-                            <div className="admin-docs-view-code-block-header">
-                              <span className="admin-docs-view-code-lang">
-                                {className?.replace("language-", "") || "code"}
-                              </span>
-                              <Button
-                                type="text"
-                                size="small"
-                                className="admin-docs-view-copy-btn"
-                                icon={<LpToolIcon name="copy" size={14} />}
-                                onClick={() => handleCopyCode(codeText, blockId)}
-                              >
-                                {copiedCodeBlockId === blockId ? t("已复制") : t("复制")}
-                              </Button>
-                            </div>
-                            <pre className="admin-docs-view-code-block">
-                              <code className={className}>{children}</code>
-                            </pre>
-                          </div>
-                        ) : (
-                          <code className="admin-docs-view-inline-code">{children}</code>
-                        );
-                      },
-                      table: ({ children }) => (
-                        <div className="admin-docs-view-table-wrapper">
-                          <table className="admin-docs-view-table">{children}</table>
-                        </div>
-                      ),
-                      a: ({ href, children }) => {
-                        if (href?.startsWith("wiki:doc/")) {
-                          const targetId = Number(href.slice("wiki:doc/".length));
-                          return (
-                            <a
-                              href={`/admin/docs-view?doc=${targetId}`}
-                              className="admin-docs-view-wiki-link"
-                              onClick={(event) => {
-                                event.preventDefault();
-                                setSelectedDocumentId(targetId);
-                                contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
-                              }}
-                            >
-                              {children}
-                            </a>
-                          );
-                        }
-                        if (href?.startsWith("wiki:new/")) {
-                          const targetTitle = decodeURIComponent(href.slice("wiki:new/".length));
-                          return (
-                            <a
-                              href="#"
-                              className="admin-docs-view-wiki-link admin-docs-view-wiki-link-broken"
-                              onClick={(event) => {
-                                event.preventDefault();
-                                openCreateLinkDoc(targetTitle);
-                              }}
-                            >
-                              {children}
-                              <sup> {t("待创建")}</sup>
-                            </a>
-                          );
-                        }
-                        return (
-                          <a href={href} target="_blank" rel="noreferrer">
-                            {children}
-                          </a>
-                        );
-                      },
-                      img: ({ src, alt }) => (
-                        <div className="admin-docs-view-image-wrapper">
-                          <Image
-                            src={src as string}
-                            alt={alt || ""}
-                            className="admin-docs-view-content-image"
-                            placeholder={
-                              <div className="admin-docs-view-image-placeholder">
-                                <Skeleton.Image active />
-                              </div>
-                            }
-                            preview={{
-                              mask: <div className="admin-docs-view-image-preview-mask">{t("点击预览")}</div>,
-                            }}
-                          />
-                          {alt && (
-                            <Text type="secondary" className="admin-docs-view-image-caption">
-                              {alt}
-                            </Text>
-                          )}
-                        </div>
-                      ),
+                  {/* LP-351: 与文档管理阅读视图共用同一条 Markdown 渲染管线 */}
+                  <DocumentMarkdown
+                    content={selectedDocument.content}
+                    wikiDocIndex={publishedDocRefs}
+                    onNavigateDoc={(targetId) => {
+                      setSelectedDocumentId(targetId);
+                      contentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
                     }}
-                  >
-                    {wikiMarkdown}
-                  </ReactMarkdown>
+                    onCreateDoc={openCreateLinkDoc}
+                  />
                 </div>
                 <div className="admin-docs-view-wiki-panels">
                   <div>

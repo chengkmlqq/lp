@@ -10,10 +10,12 @@ import {
   Card,
   Col,
   Drawer,
+  Dropdown,
   Empty,
   Form,
   Input,
   InputNumber,
+  Menu,
   Modal,
   Row,
   Segmented,
@@ -27,22 +29,24 @@ import {
   Tree,
   Typography,
   type CardProps,
+  type MenuProps,
 } from "antd";
 import {
+  EllipsisOutlined,
   FolderOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
 } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import React, { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ComponentType, type RefAttributes } from "react";
-import type { DataNode } from "antd/es/tree";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
-import rehypeSlug from "rehype-slug";
+import type { DataNode } from "antd/es/tree";
 
 import { useI18n } from "@/lib/i18n";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { ModoPagination, modoTablePagination } from "@/components/biz/modo-pagination";
 import { ModoActionGroup } from "@/components/biz/modo-action-group";
+import { DocumentMarkdown } from "@/components/biz/document-markdown";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { useMobileDetection } from "@/hooks/use-mobile-detection";
@@ -62,7 +66,7 @@ import type {
 } from "@/types/document";
 import Link from "next/link";
 import { measureTableScrollY } from "@/lib/table-scroll-y";
-import { parseWikiLinkTokens, renderWikiLinksAsMarkdown, resolveWikiTarget } from "@/lib/wiki-links";
+import { parseWikiLinkTokens, resolveWikiTarget } from "@/lib/wiki-links";
 
 const { TextArea } = Input;
 const AntCard = Card as unknown as ComponentType<CardProps & RefAttributes<HTMLDivElement>>;
@@ -86,6 +90,19 @@ const DOCUMENTS_TABLE_MIN_SCROLL_Y = 180;
 // LP-258: 移除外层 Card 改为 Tabs 后锚点位置上移，参照地闪密度（LP-245）与雷电流幅值（LP-246）
 // 统一 FALLBACK_RESERVE=220（去掉 EXTRA_HEIGHT 补量）
 const DOCUMENTS_TABLE_FALLBACK_RESERVE = 220;
+
+// LP-351: 阅读视图「上次阅读文档」记忆（进入页面无 ?doc= 时回退用它）
+const DOCUMENTS_LAST_DOC_STORAGE_KEY = "lp-admin-documents-last-doc";
+
+// LP-351: 章节文档计数（模块级纯函数，供目录与章节树共用）
+const countChapterDocuments = (chapter: DocumentChapterTreeItem): number => {
+  const direct = chapter.documents?.length || 0;
+  const children = chapter.children || [];
+  return direct + children.reduce((sum, child) => sum + countChapterDocuments(child), 0);
+};
+
+type PageMode = "read" | "list";
+type MenuItem = Required<MenuProps>["items"][number];
 
 export default function AdminDocumentsPage() {
   const { t } = useI18n();
@@ -113,6 +130,15 @@ export default function AdminDocumentsPage() {
   const [viewModeOverride, setViewModeOverride] = useState<"card" | "table" | null>(null);
   const viewMode: "table" | "card" = viewModeOverride ?? (isMobile ? "card" : "table");
 
+  // LP-351: 阅读双视图状态——默认进入阅读态，?doc=<id> 直达，目录/双链点击直接切换右栏内容
+  const [pageMode, setPageMode] = useState<PageMode>("read");
+  const [readDocId, setReadDocId] = useState<number | null>(null);
+  const [tocCollapsed, setTocCollapsed] = useState(false);
+  const [mobileTocOpen, setMobileTocOpen] = useState(false);
+  const [tocFilterKeyword, setTocFilterKeyword] = useState("");
+  const initialDocIdRef = useRef<number | null>(null);
+  const readerBodyRef = useRef<HTMLDivElement | null>(null);
+
   // LP-290: 双链补全与断链检测
   const [wikiSuggestion, setWikiSuggestion] = useState<{
     query: string;
@@ -122,26 +148,6 @@ export default function AdminDocumentsPage() {
   const [wikiActiveIndex, setWikiActiveIndex] = useState(0);
   const contentTextareaRef = useRef<TextAreaRef | null>(null);
   const [editingDocumentDetail, setEditingDocumentDetail] = useState<Document | null>(null);
-
-  // 文档查看（只读预览 + 双链跳转）
-  const [viewDocumentId, setViewDocumentId] = useState<number | null>(null);
-  const [viewDocument, setViewDocument] = useState<Document | null>(null);
-  const [viewDocumentOpen, setViewDocumentOpen] = useState(false);
-  const [viewDocumentLoading, setViewDocumentLoading] = useState(false);
-
-  useAssistantPageContext({
-    page_title: "文档管理",
-    summary: viewDocument
-      ? `正在查看文档《${viewDocument.title}》（状态：${viewDocument.status === "published" ? "已发布" : "草稿"}）`
-      : "文档管理页面，可管理章节与文档、查看文档并通过双链跳转",
-    data: viewDocument
-      ? {
-          document_id: viewDocument.id,
-          title: viewDocument.title,
-          status: viewDocument.status,
-        }
-      : null,
-  });
 
   // LP-230: 与系统参数/维度管理页一致的左侧栏拖拽宽度
   const [leftPanelWidth, setLeftPanelWidth] = useState(240);
@@ -264,6 +270,42 @@ export default function AdminDocumentsPage() {
     [titleIndexData?.items],
   );
 
+  // 阅读视图当前文档全文
+  const { data: readDocument, isLoading: readDocumentLoading } = useQuery({
+    queryKey: ["/api/v1/documents", readDocId],
+    queryFn: async () => {
+      if (!readDocId) return null;
+      const response = await fetchWithAuth(`/api/v1/documents/${readDocId}`);
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<Document>;
+    },
+    enabled: !!readDocId && !!user && canRead,
+  });
+
+  useAssistantPageContext({
+    page_title: "文档管理",
+    summary: readDocument
+      ? `正在阅读文档《${readDocument.title}》（状态：${readDocument.status === "published" ? "已发布" : "草稿"}）`
+      : "文档管理页面，默认阅读视图：左侧目录 + 右侧内容，可管理章节与文档、通过双链跳转",
+    data: readDocument
+      ? {
+          document_id: readDocument.id,
+          title: readDocument.title,
+          status: readDocument.status,
+        }
+      : null,
+  });
+
+  const { data: readerGraph } = useQuery({
+    queryKey: ["/api/v1/documents", readDocId, "graph", 1],
+    queryFn: async () => {
+      const response = await fetchWithAuth(`/api/v1/documents/${readDocId}/graph?hops=1`);
+      if (!response.ok) throw new Error(await readApiError(response));
+      return response.json() as Promise<DocumentGraphResponse>;
+    },
+    enabled: !!readDocId && pageMode === "read" && !!user && canRead,
+  });
+
   const { data: editingGraph } = useQuery({
     queryKey: ["/api/v1/documents", editingDocumentId, "graph", 1],
     queryFn: async () => {
@@ -272,16 +314,6 @@ export default function AdminDocumentsPage() {
       return response.json() as Promise<DocumentGraphResponse>;
     },
     enabled: !!editingDocumentId && documentDrawerOpen && !!user && canRead,
-  });
-
-  const { data: viewGraph } = useQuery({
-    queryKey: ["/api/v1/documents", viewDocumentId, "graph", 1],
-    queryFn: async () => {
-      const response = await fetchWithAuth(`/api/v1/documents/${viewDocumentId}/graph?hops=1`);
-      if (!response.ok) throw new Error(await readApiError(response));
-      return response.json() as Promise<DocumentGraphResponse>;
-    },
-    enabled: !!viewDocumentId && viewDocumentOpen && !!user && canRead,
   });
 
   const currentEditorContent = Form.useWatch("content", documentForm) ?? "";
@@ -305,10 +337,18 @@ export default function AdminDocumentsPage() {
       .map((token) => token.target);
   }, [currentEditorContent, wikiDocIndex]);
 
-  const viewWikiMarkdown = useMemo(
-    () => (viewDocument ? renderWikiLinksAsMarkdown(viewDocument.content, wikiDocIndex) : ""),
-    [viewDocument, wikiDocIndex],
-  );
+  // 阅读视图「待创建链接」面板数据
+  const readerBrokenWikiLinks = useMemo(() => {
+    if (!readDocument) return [];
+    const seen = new Set<string>();
+    return parseWikiLinkTokens(readDocument.content)
+      .filter((token) => {
+        if (seen.has(token.target)) return false;
+        seen.add(token.target);
+        return !resolveWikiTarget(token.target, wikiDocIndex);
+      })
+      .map((token) => token.target);
+  }, [readDocument, wikiDocIndex]);
 
   const updateWikiSuggestion = useCallback((value: string, cursor: number) => {
     const match = /\[\[([^\[\]\n|]*)$/.exec(value.slice(0, cursor));
@@ -426,21 +466,24 @@ export default function AdminDocumentsPage() {
   });
 
   const createDocumentMutation = useMutation({
-    mutationFn: async (payload: DocumentCreateRequest) => {
+    mutationFn: async (payload: DocumentCreateRequest): Promise<Document> => {
       const response = await fetchWithAuth("/api/v1/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       if (!response.ok) throw new Error(await readApiError(response));
-      return response.json();
+      return response.json() as Promise<Document>;
     },
-    onSuccess: () => {
+    onSuccess: (created) => {
       setSuccess(t("文档创建成功"));
       setError(null);
       refreshData();
       setDocumentDrawerOpen(false);
       documentForm.resetFields();
+      // 新建后自动选中新文档，进入阅读态即可继续编辑/查看
+      setPageMode("read");
+      setReadDocId(created.id);
     },
     onError: (candidate: Error) => {
       setSuccess("");
@@ -501,11 +544,17 @@ export default function AdminDocumentsPage() {
     onSettled: () => setDeletingDocumentId(null),
   });
 
-  const handleCreateChapter = useCallback(() => {
-    setEditingChapterId(null);
-    chapterForm.resetFields();
-    setChapterDialogOpen(true);
-  }, [chapterForm]);
+  const handleCreateChapter = useCallback(
+    (parentChapterId?: number) => {
+      setEditingChapterId(null);
+      chapterForm.resetFields();
+      if (parentChapterId) {
+        chapterForm.setFieldValue("parent_id", parentChapterId);
+      }
+      setChapterDialogOpen(true);
+    },
+    [chapterForm],
+  );
 
   const handleEditChapter = useCallback((chapter: DocumentChapter) => {
     setEditingChapterId(chapter.id);
@@ -517,6 +566,19 @@ export default function AdminDocumentsPage() {
     });
     setChapterDialogOpen(true);
   }, [chapterForm]);
+
+  const confirmDeleteChapter = useCallback(
+    (chapter: DocumentChapter) => {
+      Modal.confirm({
+        title: `${t("确认删除章节")} ${chapter.name}${t("？")}`,
+        okText: t("删除"),
+        cancelText: t("取消"),
+        okButtonProps: { danger: true },
+        onOk: () => deleteChapterMutation.mutate(chapter.id),
+      });
+    },
+    [deleteChapterMutation, t],
+  );
 
   const handleChapterFormSubmit = useCallback(async () => {
     try {
@@ -579,38 +641,77 @@ export default function AdminDocumentsPage() {
     [fetchWithAuth, handleEditDocument, t],
   );
 
-  const closeViewDocument = useCallback(() => {
-    setViewDocumentOpen(false);
-    setViewDocumentId(null);
-    setViewDocument(null);
+  // LP-351: 编辑按钮固定在右栏文档头部；列表视图保留「阅读」入口切回阅读态
+  const openDocumentInReader = useCallback((docId: number) => {
+    setPageMode("read");
+    setReadDocId(docId);
   }, []);
 
-  const openDocumentViewById = useCallback(
-    async (docId: number) => {
-      setViewDocumentOpen(true);
-      setViewDocumentId(docId);
-      setViewDocumentLoading(true);
-      try {
-        const response = await fetchWithAuth(`/api/v1/documents/${docId}`);
-        if (!response.ok) throw new Error(await readApiError(response));
-        setViewDocument((await response.json()) as Document);
-      } catch (candidate) {
-        setViewDocument(null);
-        setError(new ApiError(candidate instanceof Error ? candidate.message : t("加载文档失败")));
-      } finally {
-        setViewDocumentLoading(false);
-      }
+  const openDocumentForEditFromReader = useCallback(() => {
+    if (!readDocId) return;
+    void openDocumentForEditById(readDocId);
+  }, [readDocId, openDocumentForEditById]);
+
+  // URL 直达：进入页面读取 ?doc=<id>，否则回退上次阅读文档（localStorage）
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const docParam = new URLSearchParams(window.location.search).get("doc");
+    if (docParam && /^\d+$/.test(docParam)) {
+      initialDocIdRef.current = Number(docParam);
+      return;
+    }
+    const stored = window.localStorage.getItem(DOCUMENTS_LAST_DOC_STORAGE_KEY);
+    if (stored && /^\d+$/.test(stored)) {
+      initialDocIdRef.current = Number(stored);
+    }
+  }, []);
+
+  // 目录加载后：优先 URL/记忆中的文档，否则自动选中目录第一个文档，进入即是阅读态
+  const flattenAllDocs = useCallback(
+    (chapters: DocumentChapterTreeItem[]): Document[] => {
+      const result: Document[] = [];
+      const traverse = (items: DocumentChapterTreeItem[]) => {
+        items.forEach((item) => {
+          (item.documents ?? []).forEach((doc) => result.push(doc));
+          if (item.children) traverse(item.children);
+        });
+      };
+      traverse(chapters);
+      return result;
     },
-    [fetchWithAuth, t],
+    [],
   );
 
-  const handleViewDocument = useCallback(
-    (document: Document) => {
-      void openDocumentViewById(document.id);
-    },
-    [openDocumentViewById],
+  const allTreeDocs = useMemo(
+    () => (treeData ? flattenAllDocs(treeData) : []),
+    [treeData, flattenAllDocs],
   );
 
+  useEffect(() => {
+    if (!treeData || treeData.length === 0) return;
+    if (readDocId !== null) return;
+    const wanted = initialDocIdRef.current;
+    const target =
+      wanted !== null && allTreeDocs.some((doc) => doc.id === wanted)
+        ? wanted
+        : allTreeDocs[0]?.id ?? null;
+    if (target !== null) setReadDocId(target);
+  }, [treeData, allTreeDocs, readDocId]);
+
+  // 切换阅读文档时同步 URL（?doc=<id>，可刷新/分享直达）并记忆阅读位置
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (readDocId === null) return;
+    window.localStorage.setItem(DOCUMENTS_LAST_DOC_STORAGE_KEY, String(readDocId));
+    const url = new URL(window.location.href);
+    url.searchParams.set("doc", String(readDocId));
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }, [readDocId]);
+
+  // 切换文档后右栏回到顶部
+  useEffect(() => {
+    readerBodyRef.current?.scrollTo({ top: 0 });
+  }, [readDocId]);
   const handleDocumentFormSubmit = useCallback(async () => {
     try {
       const values = await documentForm.validateFields();
@@ -626,12 +727,6 @@ export default function AdminDocumentsPage() {
 
   const handleKeywordChange = (value: string) => {
     setKeywordInput(value);
-  };
-
-  const countChapterDocuments = (chapter: DocumentChapterTreeItem): number => {
-    const direct = chapter.documents?.length || 0;
-    const children = chapter.children || [];
-    return direct + children.reduce((sum, child) => sum + countChapterDocuments(child), 0);
   };
 
   const convertToTreeData = (chapters: DocumentChapterTreeItem[]): DataNode[] => {
@@ -798,9 +893,9 @@ export default function AdminDocumentsPage() {
           <ModoActionGroup
             actions={[
               {
-                key: "view",
-                label: t("查看"),
-                onClick: () => handleViewDocument(record),
+                key: "read",
+                label: t("阅读"),
+                onClick: () => openDocumentInReader(record.id),
               },
               {
                 key: "edit",
@@ -829,7 +924,7 @@ export default function AdminDocumentsPage() {
         );
       },
     },
-  ], [canManage, handleEditDocument, handleViewDocument, deleteDocumentMutation, deletingDocumentId]);
+  ], [canManage, handleEditDocument, openDocumentInReader, deleteDocumentMutation, deletingDocumentId, t]);
 
   const renderDocumentCard = (doc: Document) => {
     const deleteLoading = deletingDocumentId === doc.id;
@@ -841,7 +936,7 @@ export default function AdminDocumentsPage() {
         className="admin-documents-document-card"
         size="small"
         hoverable
-        onClick={() => handleEditDocument(doc)}
+        onClick={() => openDocumentInReader(doc.id)}
       >
         <div className="admin-documents-document-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
           <Typography.Text strong ellipsis={{ tooltip: doc.title }} className="truncate flex-1">
@@ -872,14 +967,14 @@ export default function AdminDocumentsPage() {
         <div className="admin-documents-document-card-actions flex items-center justify-between px-4 py-2 border-t border-gray-200">
           <div />
           <Space size="small" className="shrink-0">
-            <Tooltip title={t("查看")}>
+            <Tooltip title={t("阅读")}>
               <Button
                 type="text"
                 size="small"
                 icon={<LpToolIcon name="eye" size={14} />}
                 onClick={(event) => {
                   event.stopPropagation();
-                  handleViewDocument(doc);
+                  openDocumentInReader(doc.id);
                 }}
               />
             </Tooltip>
@@ -935,6 +1030,107 @@ export default function AdminDocumentsPage() {
     </div>
   );
 
+  function highlightMatch(text: string, query: string): React.ReactNode {
+    const lower = text.toLowerCase();
+    const q = query.toLowerCase();
+    const idx = lower.indexOf(q);
+    if (idx === -1) return text;
+    return (
+      <>
+        {text.slice(0, idx)}
+        <mark className="admin-docs-view-search-highlight">{text.slice(idx, idx + q.length)}</mark>
+        {text.slice(idx + q.length)}
+      </>
+    );
+  }
+
+  // LP-351: 阅读目录——章节为分组节点，下挂全部状态文档标题；带搜索过滤与章节悬浮操作
+  const tocMenuItems = useMemo<MenuItem[]>(() => {
+    const query = tocFilterKeyword.trim().toLowerCase();
+    const build = (chapters: DocumentChapterTreeItem[]): MenuItem[] =>
+      chapters
+        .map((chapter) => {
+          const docs = chapter.documents ?? [];
+          const chapterMatched = !!query && chapter.name.toLowerCase().includes(query);
+          const matchedDocs = query && !chapterMatched
+            ? docs.filter((doc) => doc.title.toLowerCase().includes(query))
+            : docs;
+          const childItems = chapter.children ? build(chapter.children) : [];
+          if (query && !chapterMatched && matchedDocs.length === 0 && childItems.length === 0) {
+            return null;
+          }
+
+          const docItems: MenuItem[] = matchedDocs.map((doc) => ({
+            key: `doc-${doc.id}`,
+            icon: <LpToolIcon name="documents" size={14} />,
+            label: (
+              <span className="admin-documents-toc-doc-title">
+                {query ? highlightMatch(doc.title, tocFilterKeyword.trim()) : doc.title}
+              </span>
+            ),
+          }));
+
+          const chapterMenu: MenuProps["items"] = canManage
+            ? [
+                {
+                  key: "create-doc",
+                  label: t("新建文档"),
+                  onClick: () => {
+                    setSelectedChapterId(chapter.id);
+                    handleCreateDocument();
+                  },
+                },
+                {
+                  key: "create-chapter",
+                  label: t("新建子章节"),
+                  onClick: () => handleCreateChapter(chapter.id),
+                },
+                { type: "divider" },
+                {
+                  key: "rename",
+                  label: t("重命名"),
+                  onClick: () => handleEditChapter(chapter),
+                },
+                {
+                  key: "delete",
+                  label: t("删除"),
+                  danger: true,
+                  onClick: () => confirmDeleteChapter(chapter),
+                },
+              ]
+            : undefined;
+
+          return {
+            key: `chapter-${chapter.id}`,
+            icon: <FolderOutlined />,
+            label: (
+              <span className="admin-documents-toc-chapter-label">
+                <span className="admin-documents-toc-chapter-name">
+                  {query ? highlightMatch(chapter.name, tocFilterKeyword.trim()) : chapter.name}
+                </span>
+                <span className="admin-documents-toc-chapter-count">
+                  ({countChapterDocuments(chapter)})
+                </span>
+                {canManage && chapterMenu && (
+                  <Dropdown menu={{ items: chapterMenu }} trigger={["click"]}>
+                    <Button
+                      type="text"
+                      size="small"
+                      className="admin-documents-toc-chapter-more"
+                      icon={<EllipsisOutlined />}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  </Dropdown>
+                )}
+              </span>
+            ),
+            children: [...docItems, ...childItems],
+          };
+        })
+        .filter(Boolean) as MenuItem[];
+    return build(treeData ?? []);
+  }, [treeData, tocFilterKeyword, canManage, handleCreateDocument, handleCreateChapter, handleEditChapter, confirmDeleteChapter, t]);
+
   if (initializing) {
     return (
       <div className="flex min-h-[240px] items-center justify-center">
@@ -971,6 +1167,461 @@ export default function AdminDocumentsPage() {
     );
   }
 
+  const tocContent = (extraClass?: string) => (
+    <div className={`admin-documents-toc${extraClass ? ` ${extraClass}` : ""}`}>
+      <div className="admin-documents-toc-header">
+        <Input
+          className="admin-documents-search-input"
+          placeholder={t("搜索文档...")}
+          prefix={<LpToolIcon name="search" size={14} />}
+          value={tocFilterKeyword}
+          onChange={(event) => setTocFilterKeyword(event.target.value)}
+          allowClear
+          size="small"
+        />
+        {canManage && (
+          <Tooltip title={t("新建文档")}>
+            <Button
+              type="text"
+              size="small"
+              className="admin-documents-toc-add"
+              icon={<LpToolIcon name="plus" size={14} />}
+              onClick={() => handleCreateDocument()}
+            />
+          </Tooltip>
+        )}
+      </div>
+      <div className="admin-documents-toc-menu">
+        {treeLoading ? (
+          skeletonMenu
+        ) : tocMenuItems.length > 0 ? (
+          <Menu
+            mode="inline"
+            items={tocMenuItems}
+            onClick={(event) => {
+              if (event.key.startsWith("doc-")) {
+                const docId = parseInt(event.key.replace("doc-", ""), 10);
+                setReadDocId(docId);
+                setMobileTocOpen(false);
+              }
+            }}
+            selectedKeys={readDocId ? [`doc-${readDocId}`] : []}
+            defaultOpenKeys={tocMenuItems
+              .filter((item): item is Extract<MenuItem, { key: string }> => String(item?.key).startsWith("chapter-"))
+              .map((item) => String(item.key))}
+            style={{ borderInlineEnd: 0, background: "transparent" }}
+          />
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              tocFilterKeyword.trim()
+                ? t("未找到匹配的文档")
+                : t("暂无文档")
+            }
+          />
+        )}
+      </div>
+      {!isMobile && (
+        <div className="admin-documents-toc-footer">
+          <Tooltip title={t("收起目录")}>
+            <Button
+              type="text"
+              size="small"
+              aria-label={t("收起目录")}
+              icon={<MenuFoldOutlined />}
+              onClick={() => setTocCollapsed(true)}
+            />
+          </Tooltip>
+        </div>
+      )}
+    </div>
+  );
+
+  const readerSkeleton = (
+    <div className="admin-documents-reader-skeleton">
+      <Skeleton active paragraph={{ rows: 1 }} title={{ width: "60%" }} />
+      <div style={{ marginTop: 24 }}>
+        <Skeleton active paragraph={{ rows: 4 }} />
+      </div>
+      <div style={{ marginTop: 24 }}>
+        <Skeleton active paragraph={{ rows: 6 }} />
+      </div>
+    </div>
+  );
+
+  const readView = (
+    <div className="admin-documents-read-body">
+      {!isMobile && !tocCollapsed && (
+        <div className="admin-documents-toc-sider">{tocContent()}</div>
+      )}
+      <div className="admin-documents-reader">
+        <div className="admin-documents-reader-header">
+          <div className="admin-documents-reader-header-main">
+            {readDocument && (
+              <>
+                <Badge
+                  status={readDocument.status === "published" ? "success" : "warning"}
+                  className="admin-documents-reader-status-dot"
+                />
+                <Typography.Title level={3} ellipsis style={{ marginBottom: 0 }} className="admin-documents-reader-title">
+                  {readDocument.title}
+                </Typography.Title>
+                <Typography.Text type="secondary" className="admin-documents-reader-status-text">
+                  {readDocument.status === "published" ? t("已发布") : t("草稿")}
+                </Typography.Text>
+              </>
+            )}
+          </div>
+          <Space className="admin-documents-reader-actions" size="small">
+            {isMobile && (
+              <Button
+                icon={<MenuUnfoldOutlined />}
+                onClick={() => setMobileTocOpen(true)}
+              >
+                {t("目录")}
+              </Button>
+            )}
+            {!isMobile && tocCollapsed && (
+              <Tooltip title={t("展开目录")}>
+                <Button
+                  aria-label={t("展开目录")}
+                  icon={<MenuUnfoldOutlined />}
+                  onClick={() => setTocCollapsed(false)}
+                />
+              </Tooltip>
+            )}
+            {readDocument && canManage && (
+              <Button
+                icon={<LpToolIcon name="edit" size={14} />}
+                onClick={openDocumentForEditFromReader}
+              >
+                {t("编辑")}
+              </Button>
+            )}
+            {canManage && (
+              <Button
+                type="primary"
+                icon={<LpToolIcon name="plus" size={14} />}
+                onClick={() => handleCreateDocument()}
+              >
+                {t("新建文档")}
+              </Button>
+            )}
+          </Space>
+        </div>
+        <div className="admin-documents-reader-body" ref={readerBodyRef}>
+          {readDocumentLoading ? (
+            readerSkeleton
+          ) : readDocument ? (
+            <AntCard className="admin-docs-view-document-card" variant="borderless">
+              <div className="admin-documents-reader-markdown">
+                <DocumentMarkdown
+                  content={readDocument.content}
+                  wikiDocIndex={wikiDocIndex}
+                  onNavigateDoc={(targetId) => setReadDocId(targetId)}
+                  onCreateDoc={(targetTitle) => handleCreateDocument(targetTitle)}
+                />
+              </div>
+              <div className="admin-docs-view-wiki-panels">
+                <div>
+                  <div className="admin-docs-view-wiki-panel-title">{t("关联文档（出链）")}</div>
+                  <div className="admin-docs-view-wiki-panel-tags">
+                    {readDocument.outgoing_links?.length ? (
+                      readDocument.outgoing_links.map((link) => (
+                        <Tag
+                          key={link.target_doc_id}
+                          color="blue"
+                          style={{ cursor: "pointer" }}
+                          onClick={() => setReadDocId(link.target_doc_id)}
+                        >
+                          → {link.target_title || `[[${link.link_text}]]`}
+                        </Tag>
+                      ))
+                    ) : (
+                      <Typography.Text type="secondary">{t("暂无出链")}</Typography.Text>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="admin-docs-view-wiki-panel-title">{t("反向链接（被引用）")}</div>
+                  <div className="admin-docs-view-wiki-panel-tags">
+                    {readDocument.backlinks?.length ? (
+                      readDocument.backlinks.map((link) => (
+                        <Tag
+                          key={link.source_doc_id}
+                          color="purple"
+                          style={{ cursor: "pointer" }}
+                          onClick={() => setReadDocId(link.source_doc_id)}
+                        >
+                          ← {link.source_title || `#${link.source_doc_id}`}
+                        </Tag>
+                      ))
+                    ) : (
+                      <Typography.Text type="secondary">{t("暂无反向链接")}</Typography.Text>
+                    )}
+                  </div>
+                </div>
+                {readerGraph && readerGraph.nodes.length > 1 && (
+                  <div>
+                    <div className="admin-docs-view-wiki-panel-title">{t("1 跳关系图")}</div>
+                    <div className="admin-docs-view-wiki-panel-tags">
+                      {readerGraph.nodes.slice(1).map((node) => (
+                        <Tag
+                          key={node.id}
+                          color={node.relation === "outgoing" ? "cyan" : "geekblue"}
+                          style={{ cursor: "pointer" }}
+                          onClick={() => setReadDocId(node.id)}
+                        >
+                          {node.relation === "outgoing"
+                            ? "→"
+                            : node.relation === "backlink"
+                              ? "←"
+                              : "↔"}{" "}
+                          {node.title}
+                        </Tag>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {readerBrokenWikiLinks.length > 0 && (
+                  <div>
+                    <div className="admin-docs-view-wiki-panel-title">{t("待创建链接")}</div>
+                    <div className="admin-docs-view-wiki-panel-tags">
+                      {readerBrokenWikiLinks.map((target) => (
+                        <Tag
+                          key={target}
+                          color="warning"
+                          style={{ cursor: "pointer" }}
+                          onClick={() => handleCreateDocument(target)}
+                        >
+                          [[{target}]] · {t("点击新建")}
+                        </Tag>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </AntCard>
+          ) : (
+            <div className="admin-documents-reader-empty">
+              <Empty
+                description={t("请从左侧目录选择要查看的文档")}
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const listView = (
+    <div ref={containerRef} className="admin-documents-page-body">
+      {/* Chapter sidebar (hidden on mobile) */}
+      {!isMobile && (
+        <div style={{ width: leftPanelWidth, minWidth: 180, maxWidth: 600, flexShrink: 0, display: "flex" }}>
+          <AntCard
+            className="admin-documents-tree-card"
+            style={{ height: "100%", width: "100%", display: "flex", flexDirection: "column" }}
+            styles={{ body: { flex: 1, padding: 0 } }}
+          >
+            <div className="admin-documents-sider-search">
+              <Input
+                className="admin-documents-search-input"
+                placeholder={t("搜索章节...")}
+                prefix={<LpToolIcon name="search" size={14} />}
+                value={treeFilterKeyword}
+                onChange={(e) => setTreeFilterKeyword(e.target.value)}
+                allowClear
+              />
+            </div>
+            <div className="admin-documents-sider-menu">
+              {treeLoading ? (
+                skeletonMenu
+              ) : filteredTreeData.length > 0 ? (
+                <Tree
+                  showLine
+                  defaultExpandAll
+                  expandedKeys={expandedKeys}
+                  onExpand={(keys) => setExpandedKeys(keys)}
+                  treeData={convertToTreeData(filteredTreeData)}
+                  onSelect={(keys) => {
+                    if (keys.length > 0) {
+                      const key = keys[0] as string;
+                      if (key.startsWith("chapter-")) {
+                        const id = parseInt(key.replace("chapter-", ""), 10);
+                        setSelectedChapterId(id);
+                      }
+                    } else {
+                      setSelectedChapterId(null);
+                    }
+                    // 切换分区等同切换筛选条件，回到第一页，避免停在空分区的旧页码
+                    setPagination((prev) => ({ ...prev, current: 1 }));
+                  }}
+                />
+              ) : (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={
+                    treeFilterKeyword.trim()
+                      ? t("未找到匹配的章节")
+                      : t("未找到符合筛选条件的章节。")
+                  }
+                />
+              )}
+            </div>
+          </AntCard>
+        </div>
+      )}
+      {!isMobile && (
+        <div
+          className="admin-documents-resize-handle"
+          onMouseDown={handleResizeStart}
+        >
+          <div className="admin-documents-resize-handle-line" />
+        </div>
+      )}
+      {/* Right Panel: filter + table/card view */}
+      <div
+        className="admin-documents-main"
+      >
+        <div className="admin-filter-bar">
+          <Form layout="inline">
+            <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+              <Input
+                allowClear
+                placeholder={t("按标题/内容搜索")}
+                value={keywordInput}
+                onChange={(event) => handleKeywordChange(event.target.value)}
+                onPressEnter={() => {
+                  setSearchKeyword(keywordInput);
+                  setPagination((prev) => ({ ...prev, current: 1 }));
+                }}
+              />
+            </Form.Item>
+
+            {viewMode === "table" && (
+              <Form.Item label={t("状态")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
+                <Select<"draft" | "published">
+                  value={statusFilter}
+                  allowClear
+                  placeholder={t("全部")}
+                  options={[
+                    { value: "draft", label: t("草稿") },
+                    { value: "published", label: t("已发布") },
+                  ]}
+                  onChange={(value) => {
+                    setStatusFilter(value);
+                    setPagination((prev) => ({ ...prev, current: 1 }));
+                  }}
+                />
+              </Form.Item>
+            )}
+
+            <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
+              <Button
+                htmlType="button"
+                icon={<LpToolIcon name="search" size={14} />}
+                onClick={() => {
+                  setSearchKeyword(keywordInput);
+                  setPagination((prev) => ({ ...prev, current: 1 }));
+                  void queryClient.refetchQueries({ queryKey: ["/api/v1/documents"] });
+                }}
+                className="admin-search-btn" loading={documentsFetching}
+              >
+                {t("查询")}
+              </Button>
+            </Form.Item>
+          </Form>
+          <div className="flex items-center">
+            <Segmented
+              value={viewMode}
+              onChange={(value) => {
+                setViewModeOverride(value as "card" | "table");
+                setPagination((prev) => ({ ...prev, current: 1 }));
+              }}
+              options={[
+                { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
+                { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
+              ]}
+            />
+          </div>
+        </div>
+
+        {viewMode === "table" ? (
+          <div
+            ref={tableScrollAnchorRef}
+            className="admin-documents-table-anchor"
+            style={{ "--admin-documents-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
+          >
+            <Table<Document>
+              rowKey="id"
+              dataSource={documents}
+              columns={columns}
+              loading={documentsFetching}
+              tableLayout="fixed"
+              pagination={modoTablePagination({
+                current: pagination.current,
+                pageSize: pagination.pageSize,
+                total: documentsData?.total ?? 0,
+                onChange: (page, pageSize) => {
+                  setPagination({ current: page, pageSize });
+                },
+              })}
+              scroll={{ y: tableScrollY }}
+              locale={{
+                emptyText: (
+                  <Empty
+                    image={Empty.PRESENTED_IMAGE_SIMPLE}
+                    description={t("未找到符合筛选条件的文档。")}
+                  />
+                ),
+              }}
+            />
+          </div>
+        ) : (
+          <div className="admin-documents-card-view">
+            {documentsLoading && documents.length === 0 ? (
+              <div className="admin-documents-card-view-state">
+                <Spin />
+              </div>
+            ) : documents.length === 0 ? (
+              <div className="admin-documents-card-view-state">
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={t("未找到符合筛选条件的文档。")}
+                />
+              </div>
+            ) : (
+              /* 查询/加载期间不清空已有卡片，仅叠加 loading 遮罩，接口返回后再更新数据 */
+              <Spin spinning={documentsFetching} className="admin-card-view-spin">
+                <div className="admin-documents-card-view-content">
+                  <Row gutter={[12, 12]}>
+                    {documents.map((doc) => (
+                      <Col key={doc.id} xs={24} sm={24} md={12} lg={8} xl={6}>
+                        {renderDocumentCard(doc)}
+                      </Col>
+                    ))}
+                  </Row>
+                </div>
+              </Spin>
+            )}
+            <ModoPagination
+              current={pagination.current}
+              pageSize={pagination.pageSize}
+              total={documentsData?.total ?? 0}
+              onChange={(page, pageSize) => {
+                setPagination({ current: page, pageSize });
+              }}
+              style={{ flexShrink: 0, marginTop: "auto" }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ModoTabs
@@ -984,7 +1635,7 @@ export default function AdminDocumentsPage() {
               <Button
                 type="default"
                 icon={<FolderOutlined />}
-                onClick={handleCreateChapter}
+                onClick={() => handleCreateChapter()}
               >
                 {t("新建章节")}
               </Button>
@@ -1005,259 +1656,35 @@ export default function AdminDocumentsPage() {
             closable: false,
             children: (
               <div ref={pageCardRef} className="modo-page-card admin-documents-list-pane">
-        {/* ===== Body Area: Two-column layout ===== */}
-        <div ref={containerRef} className="admin-documents-page-body">
-          {/* Chapter sidebar (hidden on mobile) */}
-          {!isMobile && (
-            <div style={{ width: leftPanelWidth, minWidth: 180, maxWidth: 600, flexShrink: 0, display: "flex" }}>
-              <AntCard
-                className="admin-documents-tree-card"
-                style={{ height: "100%", width: "100%", display: "flex", flexDirection: "column" }}
-                styles={{ body: { flex: 1, padding: 0 } }}
-              >
-                <div className="admin-documents-sider-search">
-                  <Input
-                    className="admin-documents-search-input"
-                    placeholder={t("搜索章节...")}
-                    prefix={<LpToolIcon name="search" size={14} />}
-                    value={treeFilterKeyword}
-                    onChange={(e) => setTreeFilterKeyword(e.target.value)}
-                    allowClear
-                  />
-                </div>
-                <div className="admin-documents-sider-menu">
-                  {treeLoading ? (
-                    skeletonMenu
-                  ) : filteredTreeData.length > 0 ? (
-                    <Tree
-                      showLine
-                      defaultExpandAll
-                      expandedKeys={expandedKeys}
-                      onExpand={(keys) => setExpandedKeys(keys)}
-                      treeData={convertToTreeData(filteredTreeData)}
-                      onSelect={(keys) => {
-                        if (keys.length > 0) {
-                          const key = keys[0] as string;
-                          if (key.startsWith("chapter-")) {
-                            const id = parseInt(key.replace("chapter-", ""), 10);
-                            setSelectedChapterId(id);
-                          }
-                        } else {
-                          setSelectedChapterId(null);
-                        }
-                        // 切换分区等同切换筛选条件，回到第一页，避免停在空分区的旧页码
-                        setPagination((prev) => ({ ...prev, current: 1 }));
-                      }}
-                    />
-                  ) : (
-                    <Empty
-                      image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description={
-                        treeFilterKeyword.trim()
-                          ? t("未找到匹配的章节")
-                          : t("未找到符合筛选条件的章节。")
-                      }
-                    />
-                  )}
-                </div>
-              </AntCard>
-            </div>
-          )}
-          {!isMobile && (
-            <div
-              className="admin-documents-resize-handle"
-              onMouseDown={handleResizeStart}
-            >
-              <div className="admin-documents-resize-handle-line" />
-            </div>
-          )}
-          {/* Right Panel: filter + table/card view */}
-          <div
-            className="admin-documents-main"
-          >
-            {viewMode === "card" ? (
-              <div className="admin-filter-bar">
-                <Form layout="inline">
-                  <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                    <Input
-                      allowClear
-                      placeholder={t("按标题/内容搜索")}
-                      value={keywordInput}
-                      onChange={(event) => handleKeywordChange(event.target.value)}
-                      onPressEnter={() => {
-                        setSearchKeyword(keywordInput);
-                        setPagination((prev) => ({ ...prev, current: 1 }));
-                      }}
-                    />
-                  </Form.Item>
-                  <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                    <Button
-                      htmlType="button"
-                      icon={<LpToolIcon name="search" size={14} />}
-                      onClick={() => {
-                        setSearchKeyword(keywordInput);
-                        setPagination((prev) => ({ ...prev, current: 1 }));
-                        void queryClient.refetchQueries({ queryKey: ["/api/v1/documents"] });
-                      }}
-                      className="admin-search-btn" loading={documentsFetching}
-                    >
-                      {t("查询")}
-                    </Button>
-                  </Form.Item>
-                </Form>
-                <div className="flex items-center">
+                {/* LP-351: 阅读视图（默认）/ 列表视图切换，位于双视图右上角 */}
+                <div className="admin-documents-view-toolbar">
                   <Segmented
-                    value={viewMode}
-                    onChange={(value) => {
-                      setViewModeOverride(value as "card" | "table");
-                      setPagination((prev) => ({ ...prev, current: 1 }));
-                    }}
+                    value={pageMode}
+                    onChange={(value) => setPageMode(value as PageMode)}
                     options={[
-                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
-                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
+                      { label: t("阅读"), value: "read" },
+                      { label: t("列表"), value: "list" },
                     ]}
                   />
                 </div>
-              </div>
-            ) : (
-              <div className="admin-filter-bar">
-                <Form layout="inline">
-                  <Form.Item label={t("关键词")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                    <Input
-                      allowClear
-                      placeholder={t("按标题/内容搜索")}
-                      value={keywordInput}
-                      onChange={(event) => handleKeywordChange(event.target.value)}
-                      onPressEnter={() => {
-                        setSearchKeyword(keywordInput);
-                        setPagination((prev) => ({ ...prev, current: 1 }));
-                      }}
-                    />
-                  </Form.Item>
-
-                  <Form.Item label={t("状态")} className="admin-filter-keyword-item" style={{ marginBottom: 0 }}>
-                    <Select<"draft" | "published">
-                      value={statusFilter}
-                      allowClear
-                      placeholder={t("全部")}
-                      options={[
-                        { value: "draft", label: t("草稿") },
-                        { value: "published", label: t("已发布") },
-                      ]}
-                      onChange={(value) => {
-                        setStatusFilter(value);
-                        setPagination((prev) => ({ ...prev, current: 1 }));
-                      }}
-                    />
-                  </Form.Item>
-
-                  <Form.Item style={{ marginBottom: 0, marginRight: 8 }}>
-                    <Button
-                      htmlType="button"
-                      icon={<LpToolIcon name="search" size={14} />}
-                      onClick={() => {
-                        setSearchKeyword(keywordInput);
-                        setPagination((prev) => ({ ...prev, current: 1 }));
-                        void queryClient.refetchQueries({ queryKey: ["/api/v1/documents"] });
-                      }}
-                      className="admin-search-btn" loading={documentsFetching}
-                    >
-                      {t("查询")}
-                    </Button>
-                  </Form.Item>
-                </Form>
-                <div className="flex items-center">
-                  <Segmented
-                    value={viewMode}
-                    onChange={(value) => {
-                      setViewModeOverride(value as "card" | "table");
-                      setPagination((prev) => ({ ...prev, current: 1 }));
-                    }}
-                    options={[
-                      { label: vmOptIcon("card-view", t("卡片视图")), value: "card" },
-                      { label: vmOptIcon("list-view", t("列表视图")), value: "table" },
-                    ]}
-                  />
-                </div>
-              </div>
-            )}
-
-            {viewMode === "table" ? (
-              <div
-                ref={tableScrollAnchorRef}
-                className="admin-documents-table-anchor"
-                style={{ "--admin-documents-table-body-min-height": `${tableScrollY}px` } as CSSProperties}
-              >
-                <Table<Document>
-                  rowKey="id"
-                  dataSource={documents}
-                  columns={columns}
-                  loading={documentsFetching}
-                  tableLayout="fixed"
-                  pagination={modoTablePagination({
-                    current: pagination.current,
-                    pageSize: pagination.pageSize,
-                    total: documentsData?.total ?? 0,
-                    onChange: (page, pageSize) => {
-                      setPagination({ current: page, pageSize });
-                    },
-                  })}
-                  scroll={{ y: tableScrollY }}
-                  locale={{
-                    emptyText: (
-                      <Empty
-                        image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description={t("未找到符合筛选条件的文档。")}
-                      />
-                    ),
-                  }}
-                />
-              </div>
-            ) : (
-              <div className="admin-documents-card-view">
-                {documentsLoading && documents.length === 0 ? (
-                  <div className="admin-documents-card-view-state">
-                    <Spin />
-                  </div>
-                ) : documents.length === 0 ? (
-                  <div className="admin-documents-card-view-state">
-                    <Empty
-                      image={Empty.PRESENTED_IMAGE_SIMPLE}
-                      description={t("未找到符合筛选条件的文档。")}
-                    />
-                  </div>
-                ) : (
-                  /* 查询/加载期间不清空已有卡片，仅叠加 loading 遮罩，接口返回后再更新数据 */
-                  <Spin spinning={documentsFetching} className="admin-card-view-spin">
-                    <div className="admin-documents-card-view-content">
-                      <Row gutter={[12, 12]}>
-                        {documents.map((doc) => (
-                          <Col key={doc.id} xs={24} sm={24} md={12} lg={8} xl={6}>
-                            {renderDocumentCard(doc)}
-                          </Col>
-                        ))}
-                      </Row>
-                    </div>
-                  </Spin>
-                )}
-                <ModoPagination
-                  current={pagination.current}
-                  pageSize={pagination.pageSize}
-                  total={documentsData?.total ?? 0}
-                  onChange={(page, pageSize) => {
-                    setPagination({ current: page, pageSize });
-                  }}
-                  style={{ flexShrink: 0, marginTop: "auto" }}
-                />
-              </div>
-            )}
-          </div>
-        </div>
+                {pageMode === "read" ? readView : listView}
               </div>
             ),
           },
         ]}
       />
+
+      {/* LP-351: 移动端顶部抽屉式目录 */}
+      <Drawer
+        title={t("文档目录")}
+        placement="top"
+        height="72%"
+        open={isMobile && mobileTocOpen}
+        onClose={() => setMobileTocOpen(false)}
+        styles={{ body: { padding: 0 } }}
+      >
+        {tocContent("admin-documents-toc-mobile")}
+      </Drawer>
 
       <Modal
         title={editingChapterId ? t("编辑章节") : t("新建章节")}
@@ -1303,152 +1730,6 @@ export default function AdminDocumentsPage() {
           </Form.Item>
         </Form>
       </Modal>
-
-      <Drawer
-        title={viewDocument?.title || t("查看文档")}
-        width={760}
-        open={viewDocumentOpen}
-        onClose={closeViewDocument}
-        extra={
-          <Space>
-            {canManage && viewDocument && (
-              <Button
-                icon={<LpToolIcon name="edit" size={14} />}
-                onClick={() => {
-                  const doc = viewDocument;
-                  closeViewDocument();
-                  handleEditDocument(doc);
-                }}
-              >
-                {t("编辑")}
-              </Button>
-            )}
-            <Button onClick={closeViewDocument}>{t("关闭")}</Button>
-          </Space>
-        }
-      >
-        {viewDocumentLoading ? (
-          <Skeleton active paragraph={{ rows: 8 }} />
-        ) : viewDocument ? (
-          <>
-            <div className="admin-docs-view-markdown-content">
-              <ReactMarkdown
-                rehypePlugins={[rehypeSlug, rehypeHighlight]}
-                urlTransform={(url) =>
-                  url.startsWith("wiki:") ? url : defaultUrlTransform(url)
-                }
-                components={{
-                  a: ({ href, children }) => {
-                    if (href?.startsWith("wiki:doc/")) {
-                      const targetId = Number(href.slice("wiki:doc/".length));
-                      return (
-                        <a
-                          href={`#doc-${targetId}`}
-                          className="admin-docs-view-wiki-link"
-                          onClick={(event) => {
-                            event.preventDefault();
-                            void openDocumentViewById(targetId);
-                          }}
-                        >
-                          {children}
-                        </a>
-                      );
-                    }
-                    if (href?.startsWith("wiki:new/")) {
-                      const targetTitle = decodeURIComponent(href.slice("wiki:new/".length));
-                      return (
-                        <a
-                          href="#"
-                          className="admin-docs-view-wiki-link admin-docs-view-wiki-link-broken"
-                          onClick={(event) => {
-                            event.preventDefault();
-                            closeViewDocument();
-                            handleCreateDocument(targetTitle);
-                          }}
-                        >
-                          {children}
-                          <sup> {t("待创建")}</sup>
-                        </a>
-                      );
-                    }
-                    return (
-                      <a href={href} target="_blank" rel="noreferrer">
-                        {children}
-                      </a>
-                    );
-                  },
-                }}
-              >
-                {viewWikiMarkdown}
-              </ReactMarkdown>
-            </div>
-            <div className="admin-documents-wiki-relations">
-              <div>
-                <Typography.Text strong>{t("关联文档（出链）")}</Typography.Text>
-                <div className="admin-documents-wiki-relation-tags">
-                  {viewDocument.outgoing_links?.length ? (
-                    viewDocument.outgoing_links.map((link) => (
-                      <Tag
-                        key={link.target_doc_id}
-                        color="blue"
-                        style={{ cursor: "pointer" }}
-                        onClick={() => void openDocumentViewById(link.target_doc_id)}
-                      >
-                        → {link.target_title || `[[${link.link_text}]]`}
-                      </Tag>
-                    ))
-                  ) : (
-                    <Typography.Text type="secondary">{t("暂无出链")}</Typography.Text>
-                  )}
-                </div>
-              </div>
-              <div>
-                <Typography.Text strong>{t("反向链接（被引用）")}</Typography.Text>
-                <div className="admin-documents-wiki-relation-tags">
-                  {viewDocument.backlinks?.length ? (
-                    viewDocument.backlinks.map((link) => (
-                      <Tag
-                        key={link.source_doc_id}
-                        color="purple"
-                        style={{ cursor: "pointer" }}
-                        onClick={() => void openDocumentViewById(link.source_doc_id)}
-                      >
-                        ← {link.source_title || `#${link.source_doc_id}`}
-                      </Tag>
-                    ))
-                  ) : (
-                    <Typography.Text type="secondary">{t("暂无反向链接")}</Typography.Text>
-                  )}
-                </div>
-              </div>
-              {viewGraph && viewGraph.nodes.length > 1 && (
-                <div>
-                  <Typography.Text strong>{t("1 跳关系图")}</Typography.Text>
-                  <div className="admin-documents-wiki-relation-tags">
-                    {viewGraph.nodes.slice(1).map((node) => (
-                      <Tag
-                        key={node.id}
-                        color={node.relation === "outgoing" ? "cyan" : "geekblue"}
-                        style={{ cursor: "pointer" }}
-                        onClick={() => void openDocumentViewById(node.id)}
-                      >
-                        {node.relation === "outgoing"
-                          ? "→"
-                          : node.relation === "backlink"
-                            ? "←"
-                            : "↔"}{" "}
-                        {node.title}
-                      </Tag>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
-        ) : (
-          <Empty description={t("未找到文档")} image={Empty.PRESENTED_IMAGE_SIMPLE} />
-        )}
-      </Drawer>
 
       <Drawer
         title={editingDocumentId ? t("编辑文档") : t("新建文档")}
