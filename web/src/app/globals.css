@@ -9615,9 +9615,11 @@ h5.ant-typography,
   opacity: 1;
 }
 
-/* ── 水晶标题栏：半透光带，保留与内容区的分层但融入玻璃 ── */
+/* ── 水晶标题栏：半透光带，保留与内容区的分层但融入玻璃
+ * 排除 AntD 内部 .ant-card-head-wrapper / .ant-card-head-title：
+ * 它们同样命中 [class*="-card-head"]，重复施加渐变与底边框会在标题下形成第二条分隔线。 ── */
 .admin-design-content .ant-card > .ant-card-head,
-.admin-design-content .ant-card [class*="-card-head"],
+.admin-design-content .ant-card [class*="-card-head"]:not([class*="ant-card-head-"]),
 .admin-design-content .ant-card [class*="-card-title"],
 .admin-design-content .ant-card [class*="-card-header"] {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(224, 236, 252, 0.5) 100%) !important;
