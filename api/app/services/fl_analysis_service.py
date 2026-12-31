@@ -213,6 +213,77 @@ def job_live_counts(db: Session, job_ids: list[str]) -> dict[str, dict[str, int]
     return counts
 
 
+def count_job_result_towers(db: Session, job_id: str) -> int:
+    """统计任务已落库的杆塔结果数（与 job_live_counts 同一口径，供进度事件使用）。"""
+    return int(
+        db.execute(
+            select(func.count())
+            .select_from(FlAnalysisTowerResult)
+            .where(FlAnalysisTowerResult.job_id == job_id)
+        ).scalar()
+        or 0
+    )
+
+
+def reset_job_fractional_on_tower_done(
+    job: FlAnalysisJob,
+    *,
+    tower_no: str,
+    update_job: bool,
+) -> None:
+    """整塔完成时把 job.fractional_progress 归 0（LP-299）。
+
+    completed 已在结果落库后计入 result_tower_count，若 fractional 仍保留 1.0 会被
+    (completed + fractional) / total 重复计入。并行路径 update_job=False 时不写共享
+    job 行，避免多塔并发写同一行。
+    """
+    if not update_job:
+        return
+    job.fractional_progress = 0.0
+    job.current_step_text = f"杆塔 {tower_no} 计算完成"
+
+
+def build_tower_done_event_payload(
+    *,
+    job_id: str,
+    run_id: str,
+    tower_id: str,
+    tower_no: str,
+    seq_no: int | None,
+    completed: int,
+    total: int,
+    fractional_progress: float = 0.0,
+    risk_level: Any = None,
+) -> dict[str, Any]:
+    """构造 tower_done 事件 payload（LP-299）。
+
+    进度口径与前端 runningProgressPercent 一致：
+    percent = (processed + fractional_progress) / total。
+    - processed 是结果落库后的真实已完成塔数，不是塔序号 idx；
+    - fractional_progress 仅表示「尚未完成的塔」内部进度，整塔完成事件里必须为 0，
+      否则 completed 与本塔 fractional 会重复计入（旧实现用 processed/total 冒充）。
+    """
+    safe_total = max(0, int(total or 0))
+    safe_completed = max(0, int(completed or 0))
+    if safe_total > 0:
+        safe_completed = min(safe_completed, safe_total)
+    frac = max(0.0, min(1.0, float(fractional_progress or 0.0)))
+    if safe_total > 0 and safe_completed >= safe_total:
+        frac = 0.0
+    return {
+        "action": "tower_done",
+        "job_id": job_id,
+        "run_id": run_id,
+        "tower_id": tower_id,
+        "tower_no": tower_no,
+        "seq_no": seq_no,
+        "processed": safe_completed,
+        "total": safe_total,
+        "fractional_progress": round(frac, 4),
+        "risk_level": risk_level,
+    }
+
+
 def serialize_job(
     item: FlAnalysisJob,
     *,
@@ -1880,16 +1951,14 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                     )
                 # (result_count 由 execute_job 主线程归并)
                 # (summary 由 execute_job 主线程归并)
-                # 本塔所有阶段完成：推进到末尾并回填最终进度（1.0 代表本塔完成）
-                try:
-                    tower_tracker.mark_phase_done()
-                    _report_tower_fractional(
-                        db=db, job=job, run=run, tracker=tower_tracker,
-                        fraction=1.0, step_label=f"杆塔 {snapshot.tower_no} 计算完成",
-                        update_job=progress_update_job,
-                    )
-                except Exception:
-                    logger.debug("[ATP] 塔完成进度上报失败 tower=%s", snapshot.tower_no, exc_info=True)
+                # 本塔所有阶段完成：整塔完成即由结果落库数体现，塔内 fractional 归 0，
+                # 避免列表/事件按 (completed + fractional) 重复计入本塔（LP-299）。
+                # 串行路径下 job 行由本塔事务维护；并行路径 worker 不写共享 job 行。
+                reset_job_fractional_on_tower_done(
+                    job,
+                    tower_no=snapshot.tower_no,
+                    update_job=progress_update_job,
+                )
 
                 tower = db.get(LineTower, snapshot.tower_id)
                 if tower is not None and job.job_type not in {"mitigation", "scenario"}:
@@ -1902,25 +1971,6 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                         graded=graded,
                         actor_user_id=job.update_user or job.create_user,
                     )
-
-            # 每塔完成推进度事件（LP-xxx：任务执行中逐塔实时进度，前端进度条刷新）
-            try:
-                _publish_change(
-                    "fl_analysis.tower_done",
-                    {
-                        "action": "tower_done",
-                        "job_id": job.id,
-                        "run_id": run.id,
-                        "tower_id": snapshot.tower_id,
-                        "tower_no": snapshot.tower_no,
-                        "seq_no": snapshot.seq_no,
-                        "processed": idx,
-                        "total": len(snapshots),
-                        "risk_level": graded.get("risk_level"),
-                    },
-                )
-            except Exception:
-                logger.debug("[WS] 塔进度事件推送失败 tower=%s", snapshot.tower_no, exc_info=True)
 
             # 每塔实时落库进度计数（前端 invalidate 后能读到 result_tower_count 驱动进度条；
             # 原循环结束才统一写 job.result_tower_count，运行中 DB 恒 0 → 进度条不动）
@@ -1935,6 +1985,28 @@ def _execute_single_tower(db: Session, snapshot_id: str, idx, total, *, spawn) -
                 label=f"杆塔 {snapshot.tower_no} 结果落库",
                 reapply=_apply_tower_persistence,
             )
+
+            # 每塔完成推进度事件（LP-299）：必须在结果 commit 之后推送，processed 取
+            # 真实落库结果数（不是塔序号 idx），确保与列表 job_live_counts 口径一致；
+            # 整塔完成事件 fractional_progress=0，前端与列表统一用
+            # (processed + fractional_progress) / total 计算进度。
+            try:
+                _publish_change(
+                    "fl_analysis.tower_done",
+                    build_tower_done_event_payload(
+                        job_id=job.id,
+                        run_id=run.id,
+                        tower_id=snapshot.tower_id,
+                        tower_no=snapshot.tower_no,
+                        seq_no=snapshot.seq_no,
+                        completed=count_job_result_towers(db, job.id),
+                        total=len(snapshots),
+                        fractional_progress=0.0,
+                        risk_level=graded.get("risk_level"),
+                    ),
+                )
+            except Exception:
+                logger.debug("[WS] 塔进度事件推送失败 tower=%s", snapshot.tower_no, exc_info=True)
 
             # 执行中日志流式推送（每塔完成后把该塔 stdout/stderr 行 XADD 到 Redis Stream，
             # SSE /task-logs/{id}/sse 实时增量读；MinIO 全量文件由 celery 任务兜底最终上传）
