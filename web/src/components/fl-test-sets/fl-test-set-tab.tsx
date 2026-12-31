@@ -610,6 +610,7 @@ export function FlTestSetTab() {
                                 set={item}
                                 canManage={canManage}
                                 canDelete={canDelete}
+                                canRun={canRun}
                                 selectable={canRun && item.status === "enabled" && !isActiveRun(item.last_run?.status)}
                                 selected={selectedSetIds.includes(item.id)}
                                 onSelect={(checked) => toggleSetSelection(item.id, checked)}
@@ -808,6 +809,7 @@ interface FlTestSetCardProps {
   set: FlTestSetSummary;
   canManage: boolean;
   canDelete: boolean;
+  canRun: boolean;
   selectable: boolean;
   selected: boolean;
   onSelect: (checked: boolean) => void;
@@ -820,6 +822,7 @@ function FlTestSetCard({
   set,
   canManage,
   canDelete,
+  canRun,
   selectable,
   selected,
   onSelect,
@@ -864,7 +867,9 @@ function FlTestSetCard({
             </Tooltip>
           ) : null}
           <ExperimentOutlined className="text-base text-gray-500" />
-          <Typography.Text strong className="truncate flex-1">{set.name}</Typography.Text>
+          <Typography.Text strong className="truncate flex-1" ellipsis={{ tooltip: set.name }}>
+            {set.name}
+          </Typography.Text>
           <Tag color={set.category === "retrofit" ? "teal" : "blue"} className="shrink-0">
             {set.category === "retrofit" ? t("防雷改造") : t("防雷计算")}
           </Tag>
@@ -878,24 +883,25 @@ function FlTestSetCard({
               {t("用例数")}：{set.enabled_case_count}/{set.case_count}
             </Typography.Text>
           </div>
-          <div className="flex min-h-[22px] min-w-0 items-center gap-1.5">
+          {/* 时间不参与压缩：放不下时整体换行到下一行，保证完整日期时间可读（悬停另有 Tooltip 兜底） */}
+          <div className="flex min-h-[22px] min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <ClockCircleOutlined className="shrink-0 text-xs text-gray-500" />
             <Typography.Text type="secondary" className="shrink-0 text-xs whitespace-nowrap">
               {t("最近执行")}：
             </Typography.Text>
             {set.last_run ? (
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <>
                 <span className="shrink-0 whitespace-nowrap">
                   <FlTestRunStatusTag status={set.last_run.status} />
                 </span>
                 <Typography.Text
                   type="secondary"
-                  className="min-w-0 flex-1 text-xs whitespace-nowrap"
+                  className="shrink-0 text-xs whitespace-nowrap"
                   ellipsis={{ tooltip: formatDateTime(set.last_run.create_date) }}
                 >
                   {formatDateTime(set.last_run.create_date)}
                 </Typography.Text>
-              </div>
+              </>
             ) : (
               <Typography.Text type="secondary" className="shrink-0 text-xs">-</Typography.Text>
             )}
