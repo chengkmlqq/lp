@@ -4628,6 +4628,11 @@ body {
   color: rgba(226, 238, 248, 0.75);
 }
 
+/* 词组整体换行，避免说明文字末尾出现单字孤行 */
+.wind-farm-3d-note-seg {
+  white-space: nowrap;
+}
+
 .wind-farm-3d-tooltip {
   position: absolute;
   z-index: 4;
@@ -9314,17 +9319,31 @@ h5.ant-typography,
 }
 .ai-chat-table-wrap {
   margin: 8px 0;
-  overflow: auto;
+  overflow-x: auto;
+  max-width: 100%;
 }
 .ai-chat-table-wrap table {
   border-collapse: collapse;
   font-size: 13px;
+  min-width: 320px;
+  max-width: 100%;
 }
 .ai-chat-table-wrap th,
 .ai-chat-table-wrap td {
-  padding: 4px 8px;
+  padding: 6px 10px;
   border: 1px solid #e5e7eb;
   text-align: left;
+  vertical-align: top;
+  line-height: 1.5;
+  word-break: break-word;
+}
+.ai-chat-table-wrap th {
+  background: #f4f7fb;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ai-chat-table-wrap tbody tr:nth-child(2n) td {
+  background: #fafbfd;
 }
 
 /* 模型配置页 */

@@ -4,6 +4,7 @@ import { LpToolIcon } from "@/lib/lp-tool-icons";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { CheckOutlined } from "@ant-design/icons";
 import { splitCitedDocumentTitles, type WikiDocRef } from "@/lib/wiki-links";
 
@@ -153,6 +154,7 @@ export default function MarkdownViewer({ text, streaming, docRefs }: Props) {
   return (
     <div className="ai-chat-md">
       <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
         components={{
           a: ({ children, href }) => (
             <a href={href} target={href?.startsWith("/") ? undefined : "_blank"} rel="noreferrer">
