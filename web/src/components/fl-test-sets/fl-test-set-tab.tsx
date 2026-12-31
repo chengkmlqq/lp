@@ -846,7 +846,7 @@ function FlTestSetCard({
         }
       }}
     >
-      <div className="flex flex-col">
+      <div className="flex h-full flex-col">
         <div className="admin-fl-test-sets-set-card-title flex items-center gap-2 px-4 py-3">
           {selectable ? (
             <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
@@ -871,30 +871,38 @@ function FlTestSetCard({
           {set.status === "disabled" ? <Tag className="shrink-0">{t("已停用")}</Tag> : null}
         </div>
 
-        <div className="flex flex-col gap-2 px-4 py-3">
+        <div className="flex flex-1 flex-col gap-2 px-4 py-3">
           <div className="flex items-center gap-2">
-            <UnorderedListOutlined className="text-xs text-gray-500" />
-            <Typography.Text type="secondary" className="text-xs">
+            <UnorderedListOutlined className="shrink-0 text-xs text-gray-500" />
+            <Typography.Text type="secondary" className="min-w-0 text-xs whitespace-nowrap">
               {t("用例数")}：{set.enabled_case_count}/{set.case_count}
             </Typography.Text>
           </div>
-          <div className="flex items-center gap-2">
-            <ClockCircleOutlined className="text-xs text-gray-500" />
-            <Typography.Text type="secondary" className="text-xs">{t("最近执行")}：</Typography.Text>
+          <div className="flex min-h-[22px] min-w-0 items-center gap-1.5">
+            <ClockCircleOutlined className="shrink-0 text-xs text-gray-500" />
+            <Typography.Text type="secondary" className="shrink-0 text-xs whitespace-nowrap">
+              {t("最近执行")}：
+            </Typography.Text>
             {set.last_run ? (
-              <Space size={6}>
-                <FlTestRunStatusTag status={set.last_run.status} />
-                <Typography.Text type="secondary" className="text-xs">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span className="shrink-0 whitespace-nowrap">
+                  <FlTestRunStatusTag status={set.last_run.status} />
+                </span>
+                <Typography.Text
+                  type="secondary"
+                  className="min-w-0 flex-1 text-xs whitespace-nowrap"
+                  ellipsis={{ tooltip: formatDateTime(set.last_run.create_date) }}
+                >
                   {formatDateTime(set.last_run.create_date)}
                 </Typography.Text>
-              </Space>
+              </div>
             ) : (
-              <Typography.Text type="secondary" className="text-xs">-</Typography.Text>
+              <Typography.Text type="secondary" className="shrink-0 text-xs">-</Typography.Text>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            <LpToolIcon name="documents" size={14} className="text-xs text-gray-500" />
-            <Typography.Text type="secondary" className="text-xs truncate" title={set.description || undefined}>
+          <div className="flex min-w-0 items-center gap-2">
+            <LpToolIcon name="documents" size={14} className="shrink-0 text-xs text-gray-500" />
+            <Typography.Text type="secondary" className="min-w-0 flex-1 text-xs truncate" title={set.description || undefined}>
               {t("描述")}：{set.description || "-"}
             </Typography.Text>
           </div>
