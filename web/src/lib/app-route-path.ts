@@ -1,5 +1,4 @@
 const APP_ROUTE_ALIASES: Record<string, string> = {
-  "/admin": "/users",
   "/dashboard": "/users",
   "/user": "/users",
   "/role": "/roles",

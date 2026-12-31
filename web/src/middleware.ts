@@ -63,13 +63,13 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Check authentication for root path
+  // Root path: send unauthenticated users to login, authenticated users to
+  // the admin entry page (which resolves the permitted landing route).
   if (pathname === "/" || pathname === "") {
-    if (!isAuthenticated(request)) {
-      const url = request.nextUrl.clone();
-      url.pathname = APP_BASE_PATH ? `${APP_BASE_PATH}/login` : "/login";
-      return NextResponse.redirect(url);
-    }
+    const url = request.nextUrl.clone();
+    const target = isAuthenticated(request) ? "/admin" : "/login";
+    url.pathname = APP_BASE_PATH ? `${APP_BASE_PATH}${target}` : target;
+    return NextResponse.redirect(url);
   }
 
   // Check authentication for all other protected paths
@@ -81,9 +81,9 @@ export function middleware(request: NextRequest) {
 
   const canonicalPath = normalizeAppRoutePath(pathname) ?? pathname;
 
-  // If the path already starts with /admin or matches the canonical path,
+  // If the path is the admin entry or already starts with /admin,
   // serve it directly — no redirect needed, no rewrite needed.
-  if (pathname.startsWith("/admin/")) {
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return NextResponse.next();
   }
 
