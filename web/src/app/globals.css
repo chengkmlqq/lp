@@ -2149,7 +2149,7 @@ body {
 
 /* 节点名可收缩省略；状态标签固定宽度，避免右上角「在线/离线」被挤压截断 */
 .admin-workers-worker-card-name {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
 }
 

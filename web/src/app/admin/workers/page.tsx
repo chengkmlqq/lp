@@ -757,14 +757,15 @@ export default function AdminWorkersPage() {
           }
         }}
         title={
-          <div className="admin-workers-worker-card-title">
+          <div className="admin-workers-worker-card-title" title={workerItem.worker}>
             <span className={`admin-workers-worker-card-icon${online ? "" : " is-offline"}`}>
               <ClusterOutlined />
             </span>
             <Typography.Text
               strong
               className="admin-workers-worker-card-name"
-              ellipsis={{ tooltip: workerItem.worker }}
+              ellipsis
+              title={workerItem.worker}
             >
               {workerItem.worker}
             </Typography.Text>

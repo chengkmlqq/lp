@@ -20,7 +20,7 @@ export const ModoTabs: React.FC<ModoTabsProps> = ({ className, items, ...props }
         ...item,
         label: (
           <Tooltip title={labelStr}>
-            <span className={styles["tab-label-truncated"]}>{labelStr}</span>
+            <span className={styles["tab-label-truncated"]} title={labelStr}>{labelStr}</span>
           </Tooltip>
         ),
       };
