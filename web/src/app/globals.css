@@ -1090,12 +1090,6 @@ body {
   gap: 12px;
 }
 
-/* 悬浮阴影留白：上下各留 12px，避免首末行卡片阴影被滚动容器裁切 */
-.admin-system-messages-card-scroll > .grid {
-  flex: 0 0 auto;
-  padding: 12px 0;
-}
-
 /* LP-315: 默认选项卡标题样式：粗体 16px 标题色，与用户管理页保持一致 */
 .admin-system-messages-tab-title {
   font-weight: 600;
@@ -2101,12 +2095,6 @@ body {
   overflow-x: hidden;
   overflow-y: auto;
   gap: 12px;
-}
-
-/* 悬浮阴影留白：上下各留 12px，避免首末行卡片阴影被滚动容器裁切 */
-.admin-workers-card-scroll > .grid {
-  flex: 0 0 auto;
-  padding: 12px 0;
 }
 
 .admin-workers-card-view-state {
@@ -6908,21 +6896,17 @@ body {
   gap: 12px;
 }
 
-/* 悬浮阴影留白（卡片视图统一修复，2026-09-30 覆盖全部卡片双视图页）：
+/* 悬浮阴影留白（LP-354：统一覆盖全部卡片双视图页的 card-scroll 网格）：
    card-scroll 是 overflow-y:auto 容器，会裁剪超出 padding-box 的内容；
-   antd Card hoverable 的 box-shadow 最大一层 0 5px 12px 4px 最淡边缘向上溢出 11px，
-   第一行卡片紧贴容器上边界时阴影顶部被切平（末行同理）。
-   故卡片网格上下各留 12px 内边距。
-   atp-models / fault-analysis 的 grid 在 ant-spin-container 包装内（card-scroll 直接子是 Spin），
-   用后代选择器；其余页面 grid 是 card-scroll 直接子，用子选择器。 */
-.admin-power-lines-card-scroll > .grid,
-.admin-atp-params-card-scroll > .grid,
-.admin-lightning-events-card-scroll > .grid,
-.admin-lightning-distribution-card-scroll > .grid,
-.admin-atp-models-card-scroll .grid,
-.admin-fault-analysis-card-scroll .grid {
+   水晶卡片悬浮阴影 0 16px 40px -8px + translateY(-2px) 向上超出约 14px，
+   首行卡片紧贴容器上边界时阴影顶部被切平（末行底部同理）。
+   故卡片网格上下各留 16px 内边距。
+   grid 可能是 card-scroll 直接子元素，也可能包在 antd Spin（ant-spin-container）内
+   （如 lightning-retrofit / lightning-currents / wind-* 等复用页），两种结构都覆盖。 */
+[class*="-card-scroll"] > .grid,
+[class*="-card-scroll"] .ant-spin-container > .grid {
   flex: 0 0 auto;
-  padding: 12px 0;
+  padding: 16px 0;
 }
 
 /* LP-301: 线路卡片配色对齐 worker 监控页卡片（主色渐变背景、主色混合边框、柔和阴影、头部主色淡背景） */
@@ -8297,11 +8281,6 @@ h5.ant-typography,
   gap: 12px;
 }
 
-.admin-fl-test-sets-card-scroll > .grid {
-  flex: 0 0 auto;
-  padding: 12px 0;
-}
-
 .admin-fl-test-sets-set-card {
   height: 100%;
   cursor: pointer;
@@ -8607,12 +8586,6 @@ h5.ant-typography,
   overflow-x: hidden;
   overflow-y: auto;
   gap: 12px;
-}
-
-/* 卡片网格上下留 12px，避免 hoverable 阴影被滚动容器裁切 */
-.admin-platform-data-card-scroll > .grid {
-  flex: 0 0 auto;
-  padding: 12px 0;
 }
 
 .admin-platform-data-job-card {

@@ -841,7 +841,7 @@ export default function AdminFaultAnalysisPage() {
                   ) : (
                     <div className="admin-fault-analysis-card-view">
                       {/* 滚动区底部留白，避免末行卡片被分页条裁切（globals.css 归 LP-200，此处仅页面特有渲染） */}
-                      <div className="admin-fault-analysis-card-scroll" style={{ paddingBottom: 16 }}>
+                      <div className="admin-fault-analysis-card-scroll">
                         <AnalysisCardList
                           analyses={paginatedAnalyses}
                           selectedId={null}
