@@ -932,3 +932,121 @@ class _patched_publish:
         import app.services.atp_asset_service as m
 
         m._publish_change = self._orig
+
+
+# ─────────────────────────────────────────────────────────────
+# LP-355 清空初始化数据（reset）
+# ─────────────────────────────────────────────────────────────
+def _run_reset(db: Session, categories: list[str]) -> PlatformDataJob:
+    job = PlatformDataJob(kind="reset", status="pending", request_payload_json={"categories": categories})
+    db.add(job)
+    db.commit()
+    svc.run_reset_job(db, job.id)
+    db.refresh(job)
+    return job
+
+
+def test_init_reset_rejects_bad_or_empty_categories():
+    db = _new_session()
+    with pytest.raises(ValueError):
+        svc.init_reset(db, categories=[], actor_user_id="tester")
+    with pytest.raises(ValueError):
+        svc.init_reset(db, categories=["bogus"], actor_user_id="tester")
+    db.close()
+
+
+def test_reset_clears_selected_categories_only():
+    db = _new_session()
+    _seed_storage(db)
+    _seed_business(db)
+    with _patched_publish():
+        _seed_asset(db)
+        job = _run_reset(db, ["dimensions"])
+        assert job.status == "success", job.error_message
+        assert job.result_summary_json == {"dimensions": {"deleted": 3}}, job.result_summary_json
+        assert db.scalar(select(func.count()).select_from(DimensionType)) == 0
+        assert db.scalar(select(func.count()).select_from(DimensionItem)) == 0
+        # 未勾选的类别不受影响
+        assert db.scalar(select(func.count()).select_from(SystemParam)) == 1
+        assert db.scalar(select(func.count()).select_from(AtpAssetVersion)) == 1
+    db.close()
+
+
+def test_reset_clears_system_params_but_keeps_categories():
+    db = _new_session()
+    _seed_storage(db)
+    _seed_business(db)
+    job = _run_reset(db, ["system_params"])
+    assert job.status == "success", job.error_message
+    assert job.result_summary_json == {"system_params": {"deleted": 1}}, job.result_summary_json
+    assert db.scalar(select(func.count()).select_from(SystemParam)) == 0
+    # 参数分类保留（助手配置按名引用，导入会自动重建）
+    assert db.scalar(select(func.count()).select_from(SystemParamCategory)) == 1
+    db.close()
+
+
+def test_reset_clear_then_import_no_legacy_leftover():
+    """验收主链路：清空旧包遗留 -> 导入新包 -> 环境中只存在新包数据。"""
+    # 源环境：导出全量包
+    db_a = _new_session()
+    _seed_storage(db_a)
+    _seed_business(db_a)
+    with _patched_publish():
+        _seed_asset(db_a)
+    export_job = _run_export(db_a, ["dimensions", "system_params", "atp_models"])
+    assert export_job.status == "success"
+    content = svc.download_job_artifact(db_a, export_job.id)[1]
+
+    # 目标环境：先有旧数据（模拟旧包遗留的额外维度项）
+    db_b = _new_session()
+    _seed_storage(db_b)
+    _seed_business(db_b)
+    legacy_item = DimensionItem(
+        code="legacy-only",
+        name="旧包遗留项",
+        dimension_type="root",
+        is_enabled=True,
+        sort_order=99,
+    )
+    db_b.add(legacy_item)
+    db_b.commit()
+    with _patched_publish():
+        _seed_asset(db_b)
+
+        # 先导出一份全量包作为备份（验收建议），再清空
+        backup_job = _run_export(db_b, ["dimensions", "system_params", "atp_models"])
+        assert backup_job.status == "success"
+
+        reset_job = _run_reset(db_b, ["dimensions", "system_params", "atp_models"])
+        assert reset_job.status == "success", reset_job.error_message
+        s = reset_job.result_summary_json
+        assert s["dimensions"]["deleted"] == 4, s  # seed 2 类型 + 1 维度项 + 遗留项
+        assert s["system_params"]["deleted"] == 1, s
+        assert s["atp_models"]["deleted"] == 1, s
+
+        # 清空后导入新包：只存在新包数据
+        import_job = _run_import(db_b, content)
+        assert import_job.status == "success", import_job.error_message
+        si = import_job.result_summary_json
+        assert si["dimensions"]["created"] == 3, si
+        assert si["system_params"]["created"] == 1, si
+        assert si["atp_models"]["created"] == 1, si
+
+    assert db_b.scalar(select(func.count()).select_from(DimensionType)) == 2
+    assert db_b.scalar(select(func.count()).select_from(DimensionItem)) == 1
+    assert db_b.scalar(
+        select(func.count()).select_from(DimensionItem).where(DimensionItem.code == "legacy-only")
+    ) == 0
+    assert db_b.scalar(select(func.count()).select_from(SystemParam)) == 1
+    assert db_b.scalar(select(func.count()).select_from(AtpAssetVersion)) == 1
+
+    # 审计日志：action=platform_data.reset，记录操作人 / 类别 / 删除数量
+    from app.models.audit_log import AuditLog
+
+    logs = db_b.scalars(select(AuditLog).where(AuditLog.action == "platform_data.reset")).all()
+    assert len(logs) == 1
+    detail = logs[0].detail or ""
+    assert "categories=dimensions,system_params,atp_models" in detail
+    assert "deleted=6" in detail
+    db_a.close()
+    db_b.close()

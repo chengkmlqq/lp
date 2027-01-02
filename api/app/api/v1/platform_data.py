@@ -15,6 +15,7 @@ from ...schemas.platform_data import (
     PlatformDataJobDetail,
     PlatformDataJobListResponse,
     PlatformDataJobSummary,
+    PlatformDataResetRequest,
 )
 from ...services import platform_data_service as svc
 
@@ -28,11 +29,13 @@ def _to_summary(job) -> PlatformDataJobSummary:
     # 包大小仅在导出成功时写入 result_summary_json；历史/导入任务无该字段，显式给 None
     raw_size = result_summary.get("file_size") if isinstance(result_summary, dict) else None
     file_size_bytes = raw_size if isinstance(raw_size, int) and raw_size > 0 else None
+    # 清空任务无 manifest，类别回落到 request_payload
+    categories = manifest.get("categories") or (job.request_payload_json or {}).get("categories")
     return PlatformDataJobSummary(
         id=job.id,
         kind=job.kind,
         status=job.status,
-        categories=manifest.get("categories"),
+        categories=categories,
         schema_version=manifest.get("bundle_schema_version"),
         artifact_filename=artifact_filename,
         file_size_bytes=file_size_bytes,
@@ -125,13 +128,46 @@ async def import_platform_data(
     return _to_summary(job)
 
 
+@router.post(
+    "/reset",
+    response_model=PlatformDataJobSummary,
+    dependencies=[Depends(require_enabled_menu_route)],
+)
+def reset_platform_data(
+    payload: PlatformDataResetRequest,
+    current_user: CurrentUser = Depends(require_any_permission("platform_data.manage")),
+    db: Session = Depends(get_db),
+) -> PlatformDataJobSummary:
+    """清空初始化数据（破坏性操作）：仅管理员可用，需二次确认文案「清空」，立即返回 job_id（异步）。"""
+    if payload.confirm_text.strip() != "清空":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="二次确认文案不匹配，请输入「清空」以确认执行",
+        )
+    # 破坏性操作仅管理员角色可用（RBAC 接口层已退化为登录校验，此处按角色码兜底）
+    if "admin" not in current_user.role_codes:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="清空初始化数据为高危操作，仅管理员角色可用",
+        )
+    try:
+        job = svc.init_reset(
+            db,
+            categories=payload.categories,
+            actor_user_id=current_user.user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return _to_summary(job)
+
+
 @router.get(
     "/jobs",
     response_model=PlatformDataJobListResponse,
     dependencies=[Depends(require_enabled_menu_route)],
 )
 def list_platform_data_jobs(
-    kind: str | None = Query(default=None, pattern="^(export|import)$"),
+    kind: str | None = Query(default=None, pattern="^(export|import|reset)$"),
     job_status: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),

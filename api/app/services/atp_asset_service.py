@@ -1435,7 +1435,12 @@ def _finalize_version_model_fields(db: Session, version: AtpAssetVersion, *, act
     if not _row_field(version, "version_code"):
         version.version_code = version.code
     try:
-        if not sa_inspect(db.get_bind()).has_table("atp_model"):
+        # LP-355：用会话自身连接做表存在性检查。此前用 db.get_bind()（Engine）会让
+        # inspector 另借一条池连接，归还时连接池的 reset-on-return 会对底层 DBAPI
+        # 连接执行 ROLLBACK —— 在 SQLite 内存库（SingletonThreadPool 同一条物理
+        # 连接）下会静默回滚调用方会话里「已 flush 未 commit」的写入，导致同事务内
+        # 先导入的维度/参数在 ATP 模型导入后凭空消失。
+        if not sa_inspect(db.connection()).has_table("atp_model"):
             return
     except Exception:  # noqa: BLE001 - 方言/权限异常一律退回「仅双写 version_code」
         return
@@ -1529,7 +1534,8 @@ def _load_model_row_map(db: Session) -> dict[tuple, Any]:
     用 has_table 守卫，避免 SQLite 内存库 / 兼容视图回退态下 SELECT 报「no such table」。
     """
     try:
-        if not sa_inspect(db.get_bind()).has_table("atp_model"):
+        # 同 _finalize_version_model_fields：走会话连接，避免池连接 reset-on-return 回滚会话事务
+        if not sa_inspect(db.connection()).has_table("atp_model"):
             return {}
     except Exception:  # noqa: BLE001 - 任何方言/权限问题都退回「仅按版本聚合」
         return {}

@@ -35,6 +35,15 @@ class PlatformDataImportReuseRequest(BaseModel):
     source_job_id: str = Field(..., description="要复用的历史导出 job_id")
 
 
+class PlatformDataResetRequest(BaseModel):
+    """清空初始化数据请求（破坏性操作，仅管理员）：勾选要清空的类别 + 二次确认文案。"""
+
+    categories: list[str] = Field(
+        ..., min_length=1, description="要清空的类别：dimensions / system_params / atp_models"
+    )
+    confirm_text: str = Field(..., description="二次确认文案，必须为「清空」")
+
+
 class PlatformDataJobSummary(BaseModel):
     """任务列表项。"""
 

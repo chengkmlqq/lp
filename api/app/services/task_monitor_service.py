@@ -46,6 +46,7 @@ TASK_NAME_LABELS = {
     "app.tasks.log_cleanup_tasks.cleanup_expired_task_logs": "过期任务日志清理",
     "app.tasks.platform_data_tasks.export_platform_data_job": "基础数据包导出",
     "app.tasks.platform_data_tasks.import_platform_data_job": "基础数据包导入",
+    "app.tasks.platform_data_tasks.reset_platform_data_job": "基础数据包清空",
     "app.tasks.scheduled_task_tasks.dispatch_due_scheduled_tasks": "到期定时任务派发",
     "app.tasks.scheduled_task_tasks.execute_scheduled_task_job": "定时任务执行",
     "app.tasks.sync_matlab_engine_task.sync_matlab_engine": "同步 MATLAB 引擎（单模块兼容）",

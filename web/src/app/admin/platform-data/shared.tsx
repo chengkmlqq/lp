@@ -21,7 +21,7 @@ import type { DimensionTypeTreeItem } from "@/types/auth";
 export const TABLE_MIN_SCROLL_Y = 180;
 export const POLL_INTERVAL_MS = 3000;
 
-export type JobKind = "export" | "import";
+export type JobKind = "export" | "import" | "reset";
 // 与后端 PlatformDataJob.status 对齐：终态成功值为 success（非 completed）
 export type JobStatus = "pending" | "running" | "success" | "failed";
 
@@ -58,6 +58,13 @@ export const CATEGORY_LABEL: Record<string, string> = {
   dimensions: "维度",
   system_params: "系统参数",
   atp_models: "ATP 模型",
+};
+
+// 任务类型显示名：导出 / 导入 / 清空（LP-355）
+export const KIND_LABEL: Record<JobKind, string> = {
+  export: "导出",
+  import: "导入",
+  reset: "清空",
 };
 
 // 兜底：未知状态一律按 pending 展示，避免后端新增状态时整表渲染崩溃
@@ -194,7 +201,7 @@ export function PlatformDataJobDetailPane({ jobId }: { jobId: string }) {
         bordered
         items={[
           { key: "id", label: t("任务 ID"), children: <span style={{ wordBreak: "break-all" }}>{data.id}</span> },
-          { key: "kind", label: t("类型"), children: data.kind === "export" ? t("导出") : t("导入") },
+          { key: "kind", label: t("类型"), children: t(KIND_LABEL[data.kind] ?? data.kind) },
           {
             key: "status",
             label: t("状态"),

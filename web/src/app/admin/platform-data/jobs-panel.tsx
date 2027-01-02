@@ -53,6 +53,7 @@ import { ModoPagination } from "@/components/biz/modo-pagination";
 import { readApiError } from "@/lib/api";
 import {
   CATEGORY_LABEL,
+  KIND_LABEL,
   POLL_INTERVAL_MS,
   STATUS_FALLBACK,
   STATUS_META,
@@ -73,8 +74,8 @@ export type PlatformDataJobsPanelHandle = {
 };
 
 type PlatformDataJobsPanelProps = {
-  /** 固定任务类型：导入页只看导入任务；导出页留空展示全部。 */
-  fixedKind?: JobKind;
+  /** 固定任务类型：导入页只看导入+清空任务；导出页留空展示全部。数组时前端过滤（API 只支持单 kind）。 */
+  fixedKind?: JobKind | JobKind[];
   defaultView?: "card" | "list";
   onOpenDetail: (job: JobSummary) => void;
   /** 任务删除成功后回调（外层用于关闭对应详情 Tab）。 */
@@ -110,15 +111,18 @@ export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, Pla
       setLoading(true);
       setError(null);
       try {
+        const kinds = Array.isArray(fixedKind) ? fixedKind : fixedKind ? [fixedKind] : [];
         const params = new URLSearchParams();
         params.set("limit", "200");
         params.set("offset", "0");
-        if (fixedKind) params.set("kind", fixedKind);
+        if (kinds.length === 1) params.set("kind", kinds[0]);
         if (statusFilter) params.set("status", statusFilter);
         const response = await fetchWithAuth(`/api/v1/admin/platform-data/jobs?${params.toString()}`);
         if (!response.ok) throw new Error(await readApiError(response));
         const data = (await response.json()) as { items: JobSummary[]; total: number };
-        setJobs(data.items ?? []);
+        let items = data.items ?? [];
+        if (kinds.length > 1) items = items.filter((job) => kinds.includes(job.kind));
+        setJobs(items);
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught));
         setJobs([]);
@@ -272,7 +276,7 @@ export const PlatformDataJobsPanel = forwardRef<PlatformDataJobsPanelHandle, Pla
         title: t("类型"),
         dataIndex: "kind",
         width: 90,
-        render: (kind: JobKind) => (kind === "export" ? t("导出") : t("导入")),
+        render: (kind: JobKind) => t(KIND_LABEL[kind] ?? kind),
       },
       {
         title: t("状态"),
@@ -511,7 +515,8 @@ function PlatformDataJobCard({
 }) {
   const { t } = useI18n();
   const meta = STATUS_META[job.status] ?? STATUS_FALLBACK;
-  const isExport = job.kind === "export";
+  const kindLabel = KIND_LABEL[job.kind] ?? job.kind;
+  const kindIconName = job.kind === "export" ? "data-export" : job.kind === "reset" ? "delete" : "data-import";
   const categories =
     job.categories && job.categories.length
       ? job.categories.map((code) => t(CATEGORY_LABEL[code] ?? code)).join(" / ")
@@ -526,14 +531,10 @@ function PlatformDataJobCard({
     >
       <div className="flex flex-col">
         <div className="admin-platform-data-job-card-title flex items-center gap-2 px-4 py-3 border-b border-gray-200">
-          {isExport ? (
-            <LpToolIcon name="data-export" size={16} className="text-base text-gray-500" />
-          ) : (
-            <LpToolIcon name="data-import" size={16} className="text-base text-gray-500" />
-          )}
+          <LpToolIcon name={kindIconName} size={16} className="text-base text-gray-500" />
           <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
             <Typography.Text strong className="truncate">
-              {isExport ? t("导出任务") : t("导入任务")} · {job.id.slice(0, 8)}
+              {t(kindLabel + "任务")} · {job.id.slice(0, 8)}
             </Typography.Text>
             <div className="flex flex-shrink-0 items-center gap-2">
               <Badge status={job.status === "success" ? "success" : job.status === "failed" ? "error" : job.status === "running" ? "processing" : "default"} />

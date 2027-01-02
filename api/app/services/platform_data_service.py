@@ -27,6 +27,7 @@ from .atp_asset_service import (
     _preprocess_legacy_members,
     _write_archive_to_storage,
     create_asset,
+    delete_asset,
     export_assets_zip,
     get_asset_by_id,
 )
@@ -376,6 +377,38 @@ def init_import(
     from ..tasks.platform_data_tasks import import_platform_data_job
 
     import_platform_data_job.delay(job.id)
+    return job
+
+
+def init_reset(
+    db: Session,
+    *,
+    categories: list[str],
+    actor_user_id: str | None,
+) -> PlatformDataJob:
+    """创建清空初始化数据任务（破坏性操作）。
+
+    调用方（路由层）须已校验管理员权限与二次确认文案；本函数只校验类别合法性与非空。
+    """
+    if not categories:
+        raise ValueError("请至少选择一个要清空的类别")
+    bad = [c for c in categories if c not in PLATFORM_DATA_CATEGORIES]
+    if bad:
+        raise ValueError(f"不支持的类别: {bad}（可选：{PLATFORM_DATA_CATEGORIES}）")
+
+    job = PlatformDataJob(
+        kind="reset",
+        status="pending",
+        request_payload_json={"categories": categories},
+        create_user=actor_user_id,
+        create_date=_utcnow(),
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    from ..tasks.platform_data_tasks import reset_platform_data_job
+
+    reset_platform_data_job.delay(job.id)
     return job
 
 
@@ -755,6 +788,105 @@ def run_import_job(db: Session, job_id: str) -> None:
         job.finish_date = _utcnow()
         db.commit()
         logger.exception("基础数据包导入失败：job=%s error=%s", job.id, exc)
+        raise
+
+
+# ─────────────────────────────────────────────────────────────
+# 清空初始化数据（celery 内调用）
+# ─────────────────────────────────────────────────────────────
+def _clear_dimensions(db: Session) -> int:
+    """清空全部维度类型与维度项，返回删除总数。先删子表（type_id FK RESTRICT）再删类型。"""
+    items = db.scalars(select(DimensionItem)).all()
+    types = db.scalars(select(DimensionType)).all()
+    count = len(items) + len(types)
+    for obj in items:
+        db.delete(obj)
+    db.flush()
+    # 类型表 parent_id 自引用 FK（ondelete=SET NULL）：全删前先解开父级引用
+    for t in types:
+        t.parent_id = None
+    db.flush()
+    for t in types:
+        db.delete(t)
+    db.flush()
+    return count
+
+
+def _clear_system_params(db: Session) -> int:
+    """清空全部系统参数，返回删除数量。
+
+    参数分类（system_param_categories）保留不删：AI 助手配置等按分类名引用，
+    且导入会按包内 category_name 自动重建，只清参数即可消除包数据残留。
+    """
+    params = db.scalars(select(SystemParam)).all()
+    for obj in params:
+        db.delete(obj)
+    db.flush()
+    return len(params)
+
+
+def _clear_atp_models(db: Session) -> int:
+    """清空全部 ATP 模型（含存储中的模型文件与发布状态），返回删除数量。
+
+    复用 atp_asset_service.delete_asset：逐条删除并清理存储目录，
+    其内部会清理列举缓存并广播 asset.deleted 变更。
+    """
+    asset_ids = db.scalars(select(AtpAssetVersion.id)).all()
+    deleted = 0
+    for asset_id in asset_ids:
+        if delete_asset(db, asset_id):
+            deleted += 1
+        else:
+            logger.warning("基础数据包清空：ATP 模型不存在或已删除，跳过 asset_id=%s", asset_id)
+    return deleted
+
+
+def run_reset_job(db: Session, job_id: str) -> None:
+    job = db.get(PlatformDataJob, job_id)
+    if job is None:
+        logger.warning("基础数据包清空任务不存在：job=%s", job_id)
+        return
+    job.status = "running"
+    db.commit()
+    logger.info("基础数据包清空开始：job=%s status=running", job.id)
+    try:
+        req = job.request_payload_json or {}
+        categories = [c for c in (req.get("categories") or []) if c in PLATFORM_DATA_CATEGORIES]
+        logger.info("基础数据包清空参数：job=%s categories=%s", job.id, categories)
+
+        result: dict[str, Any] = {}
+        if "dimensions" in categories:
+            result["dimensions"] = {"deleted": _clear_dimensions(db)}
+        if "system_params" in categories:
+            result["system_params"] = {"deleted": _clear_system_params(db)}
+        if "atp_models" in categories:
+            result["atp_models"] = {"deleted": _clear_atp_models(db)}
+        db.commit()
+
+        total = sum(int(part["deleted"]) for part in result.values())
+        job.result_summary_json = result
+        job.status = "success"
+        job.finish_date = _utcnow()
+        write_audit_log(
+            db,
+            action="platform_data.reset",
+            actor_user_id=job.create_user,
+            detail=compose_audit_detail(
+                f"job_id={job.id}",
+                f"categories={','.join(categories)}",
+                f"deleted={total}",
+                f"summary={json.dumps(result, ensure_ascii=False)}",
+            ),
+        )
+        db.commit()
+        logger.info("基础数据包清空成功：job=%s counts=%s", job.id, result)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        job.status = "failed"
+        job.error_message = str(exc)[:2000]
+        job.finish_date = _utcnow()
+        db.commit()
+        logger.exception("基础数据包清空失败：job=%s error=%s", job.id, exc)
         raise
 
 

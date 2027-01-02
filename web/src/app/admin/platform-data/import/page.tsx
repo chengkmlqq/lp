@@ -22,15 +22,15 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { Alert, App, Button, Form, Modal, Select, Space, Typography, Upload, type UploadFile } from "antd";
-import { MonitorOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Checkbox, Form, Input, Modal, Select, Space, Typography, Upload, type UploadFile } from "antd";
+import { MonitorOutlined, WarningOutlined } from "@ant-design/icons";
 
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/components/auth-provider";
 import { useAssistantPageContext } from "@/components/assistant/assistant-context";
 import { ModoTabs } from "@/components/biz/modo-tabs";
 import { readApiError } from "@/lib/api";
-import { PlatformDataJobDetailPane, formatDateTime, type JobSummary } from "../shared";
+import { CATEGORY_OPTIONS, PlatformDataJobDetailPane, formatDateTime, type JobSummary } from "../shared";
 import { PlatformDataJobsPanel, type PlatformDataJobsPanelHandle } from "../jobs-panel";
 
 const { Text } = Typography;
@@ -51,6 +51,8 @@ export default function PlatformDataImportPage() {
   const { message } = App.useApp();
 
   const canManage = hasPermission("platform_data.manage");
+  // 清空初始化数据为破坏性操作：仅管理员角色可用（与后端角色码校验一致）
+  const isAdmin = !!user && user.role_codes.includes("admin");
 
   const [detailTabs, setDetailTabs] = useState<DetailTabItem[]>([]);
   const [activeTabKey, setActiveTabKey] = useState<string>(LIST_TAB_KEY);
@@ -205,6 +207,50 @@ export default function PlatformDataImportPage() {
     }
   };
 
+  // ── 清空初始化数据弹窗（LP-355，破坏性操作） ──────────────────────
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetCategories, setResetCategories] = useState<string[]>([]);
+  const [resetConfirmText, setResetConfirmText] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
+
+  const resetResetForm = () => {
+    setResetCategories([]);
+    setResetConfirmText("");
+  };
+
+  const openResetModal = () => {
+    resetResetForm();
+    setResetOpen(true);
+  };
+
+  const handleReset = async () => {
+    if (!resetCategories.length) {
+      message.warning(t("请至少勾选一个要清空的类别"));
+      return;
+    }
+    if (resetConfirmText.trim() !== "清空") {
+      message.warning(t("请输入「清空」以确认执行"));
+      return;
+    }
+    setResetLoading(true);
+    try {
+      const response = await fetchWithAuth(`/api/v1/admin/platform-data/reset`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ categories: resetCategories, confirm_text: resetConfirmText.trim() }),
+      });
+      if (!response.ok) throw new Error(await readApiError(response));
+      message.success(t("已创建清空任务，正在执行…可在「任务监控」页查看结果"));
+      setResetOpen(false);
+      resetResetForm();
+      jobsPanelRef.current?.reload({ resetPage: true });
+    } catch (caught) {
+      message.error(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   if (!initializing && !canManage) {
     return (
       <div className="modo-page-card">
@@ -238,6 +284,11 @@ export default function PlatformDataImportPage() {
             <Link href="/admin/task-monitor">
               <Button icon={<MonitorOutlined />}>{t("任务监控")}</Button>
             </Link>
+            {isAdmin ? (
+              <Button danger icon={<WarningOutlined />} onClick={openResetModal}>
+                {t("清空初始化数据")}
+              </Button>
+            ) : null}
             <Button type="primary" icon={<LpToolIcon name="data-import" size={14} />} onClick={openImportModal}>
               {t("导入数据包")}
             </Button>
@@ -252,7 +303,7 @@ export default function PlatformDataImportPage() {
               <div className="modo-page-card admin-platform-data-list-pane">
                 <PlatformDataJobsPanel
                   ref={jobsPanelRef}
-                  fixedKind="import"
+                  fixedKind={["import", "reset"]}
                   onOpenDetail={openDetail}
                   onJobDeleted={handleJobDeleted}
                   emptyHint={t("导入基础数据包 ZIP 后可在此查看导入任务")}
@@ -333,6 +384,65 @@ export default function PlatformDataImportPage() {
             {t("导入为异步任务，提交后请到「任务监控」页查看执行结果与各分类计数。")}
           </div>
         </Form>
+      </Modal>
+
+      <Modal
+        title={t("清空初始化数据")}
+        open={resetOpen}
+        forceRender
+        width={560}
+        okText={t("清空")}
+        okButtonProps={{
+          danger: true,
+          disabled: !resetCategories.length || resetConfirmText.trim() !== "清空",
+        }}
+        cancelText={t("取消")}
+        confirmLoading={resetLoading}
+        onCancel={() => {
+          if (resetLoading) return;
+          setResetOpen(false);
+        }}
+        onOk={() => void handleReset()}
+      >
+        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+          <Alert
+            type="warning"
+            showIcon
+            message={t("清空初始化数据为高危操作，仅管理员可用。")}
+            description={t("清空后将永久删除所选类别的全部数据且不可恢复，建议先到「数据导出」页导出一份全量包作为备份，再执行清空并重新导入最新包。")}
+          />
+          <Form layout="vertical">
+            <Form.Item label={t("选择要清空的类别")} required>
+              <Checkbox.Group
+                value={resetCategories}
+                onChange={(values) => setResetCategories(values as string[])}
+                options={CATEGORY_OPTIONS.map((option) => ({
+                  value: option.value,
+                  label: t(option.label),
+                }))}
+              />
+              <div style={{ color: "var(--gray-9)", fontSize: 12, marginTop: 4 }}>
+                {t("系统参数可能包含站点本地配置，请谨慎勾选；未勾选的类别不受影响。")}
+              </div>
+            </Form.Item>
+            <Form.Item
+              label={t("二次确认")}
+              required
+              extra={t("输入「清空」以确认执行")}
+            >
+              <Input
+                value={resetConfirmText}
+                onChange={(event) => setResetConfirmText(event.target.value)}
+                placeholder={t("输入「清空」以确认执行")}
+                maxLength={10}
+                allowClear
+              />
+            </Form.Item>
+            <div style={{ color: "var(--gray-9)", fontSize: 12 }}>
+              {t("清空为异步任务，提交后请到「任务监控」页查看执行结果与各类别删除数量。")}
+            </div>
+          </Form>
+        </Space>
       </Modal>
     </div>
   );

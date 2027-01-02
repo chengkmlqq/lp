@@ -16,6 +16,8 @@ class PlatformDataJob(Base):
     - 导出：request_payload_json 记录所选类别 + 筛选条件；artifact_* 指向产出的包。
     - 导入：request_payload_json 记录来源（上传文件 or 复用某 export job_id）；
       artifact_* 指向「收到的包副本」，便于再次导入或审计。
+    - 清空（reset）：request_payload_json 记录要清空的类别；无产物；
+      result_summary_json 记录各类别删除数量，审计写入 platform_data.reset。
     - manifest_json：包清单（内容分类、各分类计数、schema_version、来源站点、checksum）。
     - result_summary_json：导出=文件大小/各分类计数；导入=各分类 created/updated/skipped/failed 计数。
     """
@@ -28,7 +30,7 @@ class PlatformDataJob(Base):
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=lambda: __import__("uuid").uuid4().hex)
-    kind: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # export / import
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, index=True)  # export / import / reset
     status: Mapped[str] = mapped_column(
         String(16),
         default="pending",
